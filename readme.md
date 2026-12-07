@@ -4,6 +4,8 @@ This repository is the source of truth for the Making Spirits Bright production 
 
 V7 is the current supported breakpoint. Superseded V6, spreadsheet, Excel-report, and completed migration material is retained under `archive/` and is not part of production operation.
 
+On the Show PC, laptop and Office PC, open this checkout at `C:\MSB-GitHub\MSB-Production-Database-Project`. All MSB repositories follow the same [Windows repository setup](https://github.com/Gregovate/MSB-Show-Controls#windows-repository-setup).
+
 ## System map
 
 | Path | System | Status |
