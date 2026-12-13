@@ -109,9 +109,39 @@ Autologon64.exe
 6. Restart the PC.
 7. Verify Windows boots directly to the `Light-O-Rama` desktop without prompting for credentials.
 
-> **Verified on MSB-SHOW_PC2:** Sysinternals Autologon is working and the PC logs directly into the `Light-O-Rama` desktop after restart.
+> **Verified on MSB-SHOW-PC2:** Sysinternals Autologon is working and the PC logs directly into the `Light-O-Rama` desktop after restart.
 
 Sysinternals stores the automatic-logon password as an LSA secret rather than as a normal visible password value. An administrator with access to the computer can still recover it, so this mechanism should not be treated as protection against someone who already has administrative or physical access.
+
+### Autologon recovery — 2026-12-13
+
+**Incident:** Automatic sign-in failed after reboot. The actual hostname was verified as `MSB-SHOW-PC2` (hyphens, not an underscore). The local Light-O-Rama account remained enabled. All three selected Winlogon configuration values were blank before recovery. The cause of the missing settings is undetermined; the earlier documented hostname spelling is not proof that a rename caused the failure.
+
+**Read-only diagnosis:** Open PowerShell as Administrator and run:
+
+```powershell
+# Confirm the actual computer name
+hostname
+
+# Inspect only non-secret automatic sign-in settings
+Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' |
+    Select-Object AutoAdminLogon, DefaultUserName, DefaultDomainName
+
+# Verify the local account
+Get-LocalUser -Name 'Light-O-Rama' |
+    Select-Object Name, Enabled, PasswordRequired, PasswordExpires
+```
+
+**Verified recovery procedure:**
+
+1. Run [Microsoft Sysinternals Autologon](https://learn.microsoft.com/en-us/sysinternals/downloads/autologon) (`Autologon64.exe`) as Administrator.
+2. Enter the local username, the actual computer name reported by hostname, and the existing local account password. Never record the password in documentation or command history.
+3. Click **Enable**.
+4. Repeat the Winlogon read-only check above. The verified result was AutoAdminLogon = 1, DefaultUserName = Light-O-Rama, DefaultDomainName = MSB-SHOW-PC2.
+5. Outside active show operation, save work and restart normally.
+6. Confirm automatic sign-in and normal startup. The operator confirmed automatic startup worked after this repair on 2026-12-13.
+
+**Acceptance boundary:** One successful restart after repair is confirmed. A second persistence test and root-cause investigation remain pending. Verify the required show applications and remote access separately if not already checked. Do not disable security services or expose stored credentials to investigate this incident. If it recurs, preserve the read-only evidence before re-enabling Autologon; investigate relevant event logs and policy/configuration changes outside show hours.
 
 ### Temporarily bypass automatic logon
 
@@ -124,7 +154,7 @@ Hold **Shift** during startup/logon to bypass Autologon for that boot.
 The target Windows account model is:
 
 ```text
-Computer name:   MSB-SHOW_PC2
+Computer name:   MSB-SHOW-PC2
 Local account:   Light-O-Rama
 Account type:    Local Administrator
 Microsoft login: None
@@ -135,7 +165,7 @@ For Sysinternals Autologon on this local account, use the computer name as the D
 
 ```text
 Username: Light-O-Rama
-Domain:   MSB-SHOW_PC2
+Domain:   MSB-SHOW-PC2
 Password: <local account password>
 ```
 
@@ -218,7 +248,7 @@ These applications are part of the normal Show PC setup.
 
 | Application | Official source | Setup note |
 |---|---|---|
-| Light-O-Rama ShowTime Sequencing Suite | [Light-O-Rama Software Downloads](https://store.lightorama.com/pages/download-software) | **Installed and verified working on MSB-SHOW_PC2.** Record the exact installed version and license level before final cutover. Do not change major versions merely because a newer release is available. |
+| Light-O-Rama ShowTime Sequencing Suite | [Light-O-Rama Software Downloads](https://store.lightorama.com/pages/download-software) | **Installed and verified working on MSB-SHOW-PC2.** Record the exact installed version and license level before final cutover. Do not change major versions merely because a newer release is available. |
 | GIMP | [GIMP Downloads](https://www.gimp.org/downloads/) | Use the official Windows installer from GIMP.org rather than the Microsoft Store package. |
 | Inkscape | [Inkscape Downloads](https://inkscape.org/release/) | Install the official Windows desktop version for SVG/vector graphics editing used by MSB. |
 | Audacity | [Audacity for Windows](https://www.audacityteam.org/download/windows/) | Install the official standalone Windows x86_64 MSI directly from Audacity (**Download without MuseHub**). Use it only as a local audio editor for trimming, normalization/leveling, format conversion, and preparing timing-grid audio for Light-O-Rama. No Audacity cloud account, Audio.com workflow, MuseHub, or cloud storage is required. |
@@ -282,7 +312,7 @@ Official source:
 
 Install the **Windows x64 User Installer**.
 
-> **Verified on MSB-SHOW_PC2:** VS Code `1.140.0` x64 is installed and available from the command line.
+> **Verified on MSB-SHOW-PC2:** VS Code `1.140.0` x64 is installed and available from the command line.
 
 During installation:
 
@@ -300,7 +330,7 @@ Official source:
 
 Install the **x64** build.
 
-> **Verified on MSB-SHOW_PC2:** Git for Windows `2.56.0.windows.1` is installed, resolves normally from PowerShell after reboot, and `C:\\Program Files\\Git\\cmd` is present in the Machine PATH. Effective line-ending configuration is verified as `core.autocrlf=input` from `C:/Program Files/Git/etc/gitconfig`.
+> **Verified on MSB-SHOW-PC2:** Git for Windows `2.56.0.windows.1` is installed, resolves normally from PowerShell after reboot, and `C:\\Program Files\\Git\\cmd` is present in the Machine PATH. Effective line-ending configuration is verified as `core.autocrlf=input` from `C:/Program Files/Git/etc/gitconfig`.
 
 Use these installer selections for the MSB appliance PC:
 
@@ -339,7 +369,7 @@ Test-Path "C:\Program Files\Git\cmd\git.exe"
 & "C:\Program Files\Git\cmd\git.exe" --version
 ```
 
-On MSB-SHOW_PC2 this is currently confirmed:
+On MSB-SHOW-PC2 this is currently confirmed:
 
 ```text
 C:\Program Files\Git\cmd\git.exe
@@ -348,7 +378,7 @@ git version 2.56.0.windows.1
 
 Do not manually edit PATH until the persistent User and Machine PATH values have been checked.
 
-On MSB-SHOW_PC2, the persistent Machine PATH was verified to contain:
+On MSB-SHOW-PC2, the persistent Machine PATH was verified to contain:
 
 ```text
 C:\Program Files\Git\cmd
@@ -388,7 +418,7 @@ The current MSB repository target for this appliance is **Python 3.13 x64**. Pyt
 
 #### Python Install Manager
 
-On MSB-SHOW_PC2, the Python Install Manager was installed from PowerShell with:
+On MSB-SHOW-PC2, the Python Install Manager was installed from PowerShell with:
 
 ```powershell
 winget install 9NQ7512CXL7T
@@ -407,11 +437,11 @@ py install 3.13
 py list
 ```
 
-> **Verified on MSB-SHOW_PC2:** Python 3.13.16 is installed and is the active/default runtime. `py --version` and `python --version` both return `Python 3.13.16`.
+> **Verified on MSB-SHOW-PC2:** Python 3.13.16 is installed and is the active/default runtime. `py --version` and `python --version` both return `Python 3.13.16`.
 
 ### Python command/path verification
 
-> **Verified on MSB-SHOW_PC2:** Python command resolution is working through the Windows App Execution Aliases installed by the Python Install Manager. No manual Python PATH edit is required.
+> **Verified on MSB-SHOW-PC2:** Python command resolution is working through the Windows App Execution Aliases installed by the Python Install Manager. No manual Python PATH edit is required.
 
 Verified command resolution:
 
@@ -497,7 +527,7 @@ input
 
 The installer may store this setting at system scope, so a blank result from `git config --global core.autocrlf` alone does **not** prove the setting is missing. Use `--show-origin --get` to check the effective configuration.
 
-> **Verified on MSB-SHOW_PC2:** `git config --show-origin --get core.autocrlf` returns `file:C:/Program Files/Git/etc/gitconfig input`.
+> **Verified on MSB-SHOW-PC2:** `git config --show-origin --get core.autocrlf` returns `file:C:/Program Files/Git/etc/gitconfig input`.
 
 Verified advanced-tool versions:
 
@@ -528,7 +558,7 @@ Turn my screen off after:          Allowed / operator preference
 Make my device sleep after:        Never
 ```
 
-> **Verified on MSB-SHOW_PC2:** the PC sleep timeout was changed to **Never**. The monitors are allowed to turn off when idle.
+> **Verified on MSB-SHOW-PC2:** the PC sleep timeout was changed to **Never**. The monitors are allowed to turn off when idle.
 
 Disable hibernation from an elevated PowerShell or Command Prompt:
 
@@ -626,7 +656,7 @@ Computer Configuration
 
 should remain **Not Configured** unless a deliberate update-source policy is later documented.
 
-> **Verified on MSB-SHOW_PC2:** `Configure Automatic Updates` is set to **Disabled** in Local Group Policy. Windows OS updates are therefore operator-controlled for this appliance; Microsoft Defender security intelligence updates remain enabled.
+> **Verified on MSB-SHOW-PC2:** `Configure Automatic Updates` is set to **Disabled** in Local Group Policy. Windows OS updates are therefore operator-controlled for this appliance; Microsoft Defender security intelligence updates remain enabled.
 
 ---
 
@@ -756,11 +786,11 @@ The integrated graphics configuration is **not accepted for the production Show 
 
 A subsequent large-sequence test escalated from lag to an operational hang: Light-O-Rama playback could not be stopped and the Windows UI stopped responding for minutes. This is a **failed performance/operability acceptance condition**. Do not use the large production sequence on integrated Intel graphics again except for controlled comparison testing after recovery.
 
-A cross-machine comparison further isolates the problem: Greg's Yoga laptop performs better with the same large sequence while reading it from Google Drive across the LiteBeam/network path than MSB-SHOW_PC2 does with the sequence stored locally. This makes local disk or Google Drive throughput an implausible primary cause of the tower's severe lag and supports the graphics/rendering bottleneck diagnosis.
+A cross-machine comparison further isolates the problem: Greg's Yoga laptop performs better with the same large sequence while reading it from Google Drive across the LiteBeam/network path than MSB-SHOW-PC2 does with the sequence stored locally. This makes local disk or Google Drive throughput an implausible primary cause of the tower's severe lag and supports the graphics/rendering bottleneck diagnosis.
 
 The Yoga laptop also provides better apparent display resolution/quality than the new tower in its current integrated-graphics configuration. The tower's dual-monitor setup is therefore not accepted until the discrete GPU is installed and both LG 27U421A-B monitors are retested from the graphics card outputs.
 
-> **Procurement status:** MSI GeForce RTX 3050 LP 6G OC ordered for MSB-SHOW_PC2.
+> **Procurement status:** MSI GeForce RTX 3050 LP 6G OC ordered for MSB-SHOW-PC2.
 
 A discrete GPU is required before final Show PC acceptance. The permanent GPU must:
 
@@ -805,7 +835,7 @@ Slot 4: Creative Sound BlasterX AE-5 Plus
 
 ### Current rear-slot observation
 
-A rear photo of MSB-SHOW_PC2 shows, from top to bottom:
+A rear photo of MSB-SHOW-PC2 shows, from top to bottom:
 
 ```text
 rear opening 1: dual USB-A bracket
