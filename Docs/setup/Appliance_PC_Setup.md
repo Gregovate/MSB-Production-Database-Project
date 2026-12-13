@@ -141,7 +141,24 @@ Get-LocalUser -Name 'Light-O-Rama' |
 5. Outside active show operation, save work and restart normally.
 6. Confirm automatic sign-in and normal startup. The operator confirmed automatic startup worked after this repair on 2026-12-13.
 
-**Acceptance boundary:** One successful restart after repair is confirmed. A second persistence test and root-cause investigation remain pending. Verify the required show applications and remote access separately if not already checked. Do not disable security services or expose stored credentials to investigate this incident. If it recurs, preserve the read-only evidence before re-enabling Autologon; investigate relevant event logs and policy/configuration changes outside show hours.
+**Acceptance boundary:** Two consecutive successful restarts after repair are confirmed on 2026-12-13. The LOR Control Panel also opens automatically. Root-cause investigation remains pending. Verify the required show applications and remote access separately if not already checked. Do not disable security services or expose stored credentials to investigate this incident. If it recurs, preserve the read-only evidence before re-enabling Autologon; investigate relevant event logs and policy/configuration changes outside show hours.
+
+### Sound Blaster Command automatic startup
+
+**Required; installation and restart verification pending.**
+
+While signed in as the local Light-O-Rama account:
+
+1. Press Win+R, enter `shell:startup`, and click OK.
+2. Create a new shortcut in the current user's Startup folder.
+3. Set the shortcut target to:
+
+   `"C:\Program Files (x86)\Creative\Sound Blaster Command\Creative.SBCommand.exe"`
+
+4. Name the shortcut **Sound Blaster Command** and finish.
+5. During a planned restart outside show operation, verify that both the LOR Control Panel and Sound Blaster Command open automatically. Confirm the broadcast audio output remains correct.
+
+Do not create duplicate startup entries if the application already has an enabled startup mechanism.
 
 ### Temporarily bypass automatic logon
 
