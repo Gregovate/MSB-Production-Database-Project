@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 CENTRAL = ZoneInfo("America/Chicago")
 CREW = "productioncrew@sheboyganlights.org"
 SETUP = "https://my.sheboyganlights.org/setup/"
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 ADDRESS = re.compile(r"[a-z0-9._%+\-]+@sheboyganlights[.]org")
 
 
@@ -74,6 +74,18 @@ def render(recipient, findings, year, now):
     """Plain text plus escaped email HTML; never attach full audit histories."""
     audience = 'Unclaimed QC repairs' if recipient == CREW else 'Your claimed QC repairs'
     subject = f"MSB QC — {audience} — {now.astimezone(CENTRAL):%Y-%m-%d} ({len(findings)})"
+    # Check current ownership before travel; a digest cannot coordinate live work.
+    before_travel = (
+        "Before heading to the park, log in to QC Repairs Needed to check what "
+        "is still open and claim the repair you plan to handle. This email is "
+        "a snapshot taken at 6:00 AM Central; someone may have already claimed "
+        "or completed an item. Claiming it before you go helps prevent multiple "
+        "people making a trip for the same repair."
+        if recipient == CREW else
+        "Before heading to the park, log in to QC Repairs Needed and check My "
+        "Repairs to confirm your items still need attention. This email is a "
+        "snapshot taken at 6:00 AM Central; an item may have been updated or "
+        "completed since it was sent.")
     instructions = (
         "Open Setup → Perform Work → QC Repairs Needed. "
         + ("Choose Unclaimed and claim an existing issue before working on it. "
@@ -88,7 +100,7 @@ def render(recipient, findings, year, now):
         "complete final area QC sign-off.")
     setup_url = SETUP + f'?view=perform&season_year={int(year)}'
     plain = [audience, f"Season {year} · {now.astimezone(CENTRAL):%b %d, %Y %I:%M %p %Z}",
-             '', instructions, '', 'Open Perform Work: ' + setup_url, '']
+             '', before_travel, '', instructions, '', 'Open Perform Work: ' + setup_url, '']
     rows = []
     for f in findings:
         area = str(f.get('stage_name') or f.get('stage_key') or 'Area not recorded')
@@ -102,7 +114,8 @@ def render(recipient, findings, year, now):
                     f'<td style="white-space:pre-wrap">{escape(problem)}' +
                     (f'<br>Location: {escape(location)}' if location else '') + '</td></tr>')
     html = ('<!doctype html><html><body style="font:16px Arial,sans-serif;color:#172033">'
-            f'<h1 style="font-size:22px">{escape(audience)}</h1><p>{escape(instructions)}</p>'
+            f'<h1 style="font-size:22px">{escape(audience)}</h1>'
+            f'<p><strong>{escape(before_travel)}</strong></p><p>{escape(instructions)}</p>'
             f'<p><a href="{escape(setup_url, quote=True)}">Open Perform Work</a> '
             '→ QC Repairs Needed</p>'
             '<table border="1" cellpadding="8" cellspacing="0" style="border-collapse:collapse;width:100%">'

@@ -44,3 +44,7 @@ No current Production report has yet been read. Runtime preflight must verify Pe
 - [Setup engineering](README.md)
 - [Email integration](../../Email_System_Integration.md)
 - [Shared email authority](https://github.com/Gregovate/MSB-Server-Management/blob/main/docs/server/MSB_Email_System_Engineering.md)
+
+## 2026-12-26 snapshot/travel clarification
+
+Production Crew inbox delivery at 06:00 confirmed by Greg. Three people traveled to repair items from the same snapshot. Both text and HTML now lead with instructions to check live status before traveling; crew recipients must claim their intended repair first. Personal reminders direct claimants to My Repairs. Selection, recipients, receipt keys and schedule remain unchanged. Source-only update; no resend.

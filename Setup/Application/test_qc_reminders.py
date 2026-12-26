@@ -144,3 +144,15 @@ def test_one_uncertain_recipient_does_not_suppress_other(tmp_path):
     assert len(list(tmp_path.glob('*.attempt.json'))) == 2
     for path in tmp_path.glob('*.attempt.json'):
         assert json.loads(path.read_text())['status'] == 'ATTEMPTED_UNCONFIRMED'
+
+@pytest.mark.parametrize("recipient", [CREW, "rick@sheboyganlights.org"])
+def test_travel_warning_precedes_repair_instructions_in_both_formats(recipient):
+    _, plain, html = render(recipient, [finding(60)], 2026, NOW)
+    for body in (plain, html):
+        assert body.index("Before heading to the park") < body.index("Open Setup")
+        assert "snapshot taken at 6:00 AM Central" in body
+    if recipient == CREW:
+        assert "claim the repair you plan to handle" in plain
+        assert "multiple people making a trip" in html
+    else:
+        assert "check My Repairs" in plain
