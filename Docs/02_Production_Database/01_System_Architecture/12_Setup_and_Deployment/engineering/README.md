@@ -1,5 +1,9 @@
 # Setup and Deployment Engineering
 
+## Daily QC reminders — candidate, December 23
+
+[QC reminder contract](Setup_QC_Daily_Reminders.md): 06:00 Central through January 1; unclaimed repairs to Production Crew, claimed repairs only to their owners. Direct-power repair checks and remote test requests to Greg/Rich are covered. No Production activation or email has occurred. Live no-send preview and Server Management #97 activation remain pending.
+
 ## November 11 QC release
 
 [Current QC contract](Setup_Scheduling_Board_Contract_2026-09-17.md#current-agreed-qc-workflow) governs the deployed V0.3.121 workflow. [Release record](../../../../../Setup/Acceptance/Setup_485_QC_Production_Release.md) retains exact source, snapshot and pending live-browser/local-cleanup checks.
