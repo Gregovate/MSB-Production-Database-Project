@@ -170,6 +170,12 @@ Use the [read-only return audit](../../../../../Setup/Database/validation/setup_
 
 Use the Setup sticky day indicator and edge scrolling. Both AM and PM on an existing row accept work across the entire cell, including over another assignment. Inherit the destination Captain and shift. A new crew still needs Captain selection. Keep technician work separate. Retain the visible day and filters across a save and surface rejected moves without discarding the original assignment. Exercise both shifts on existing crews, including rescheduling and the click alternative, before operator review.
 
+## Takedown staffing and Perform Work
+
+Use the existing AM/PM crew rows and Perform Work activity tabs. Planned counts include the Captain and belong to one show, day, Captain and shift. Count a crew once across its tasks. Keep technician effort separate. An unknown headcount is unstaffed. Managers maintain plans.
+
+Use #061 execution identity for Report Work. Retain the scheduled day, shift, Stage task, Captain, actual work date, actual crew including the Captain, elapsed minutes, cumulative percentage, notes and reporting identity for each report. A partial report leaves the task open. Preserve reports on continuation. Explicit 100 percent closes that task, removes it from remaining field work and protects its assignment. Show completed work on request. Preserve both unscheduled tasks and outstanding packing checks. No report verifies contents, changes location, releases material, or completes a Stage inspection implicitly.
+
 ## Release boundary
 
 The report creates no catalog, assignments, movements or mail. Validate SQL on an isolated fixture and current disposable clone. Before operational release require role checks, annual isolation and rollover tests, shared trailer ordering, duplicate/offline replay, physical exception cases, glove and scanner rehearsal, operator SOP and acceptance. Follow existing Server Management runbooks for authorized deployment and recovery. Keep #423 open.
