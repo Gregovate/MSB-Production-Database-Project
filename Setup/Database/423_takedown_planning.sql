@@ -3,7 +3,10 @@ BEGIN;
 CREATE TABLE IF NOT EXISTS ref.takedown_task (
     task_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     stage_id integer NOT NULL REFERENCES ref.stage(stage_id),
-    phase text NOT NULL CHECK (phase IN ('CORDS','PANELS','NETWORK','OTHER')),
+    phase text NOT NULL CHECK (phase IN ('CORDS','PANELS','NETWORK','CONTROLLERS','OTHER')),
+    -- A work requirement, never a user account, permission or qualification.
+    staffing_class text GENERATED ALWAYS AS (CASE WHEN phase IN ('NETWORK','CONTROLLERS')
+        THEN 'TECHNICIAN' ELSE 'GENERAL' END) STORED,
     task_name text NOT NULL CHECK (length(btrim(task_name)) BETWEEN 1 AND 180),
     instructions text NOT NULL DEFAULT '',
     equipment text NOT NULL DEFAULT '',
@@ -82,9 +85,15 @@ BEGIN
     END IF;
     -- Serialize the two tasks together so simultaneous edits cannot reverse their order.
     PERFORM pg_advisory_xact_lock(423,v_stage);
-    IF action='PAIR' THEN
+    IF action='CONTROLLERS' THEN
+        INSERT INTO ref.takedown_task(stage_id,phase,task_name,instructions)
+        VALUES(v_stage,'CONTROLLERS','Remove controllers',
+          'Controller technician only. Confirm release before removal. Keep controller identification intact.')
+        ON CONFLICT (stage_id,phase) WHERE phase <> 'OTHER' DO NOTHING;
+        RETURN;
+    ELSIF action='PAIR' THEN
         INSERT INTO ref.takedown_task(stage_id,phase,task_name,instructions) VALUES
-          (v_stage,'CORDS','Collect cords','Return power cords to the original Stage kits. Leave network cables and RJ45 connectors for the network specialist. Leave the volunteer trailer power cord in place until Takedown is complete.'),
+          (v_stage,'CORDS','Collect cords','Return power cords to the original Stage kits. Leave network cables, RJ45 connectors and controllers for technicians. Leave the volunteer trailer power cord in place until Takedown is complete.'),
           (v_stage,'PANELS','Take down and pack panels','After cords, match each Display to its assigned Container and verify packing.')
         ON CONFLICT (stage_id,phase) WHERE phase <> 'OTHER' DO NOTHING;
         RETURN;
@@ -99,9 +108,8 @@ BEGIN
     IF t.revision IS DISTINCT FROM (p_data->>'revision')::integer THEN
         RAISE EXCEPTION 'Catalog changed. Refresh before editing.' USING ERRCODE='23505';
     END IF;
-    IF t.phase='NETWORK' AND ((action='SCHEDULE' AND p_data->>'captain_person_id' IS NOT NULL)
-        OR (action='EDIT' AND (p_data->>'crew')::integer IS DISTINCT FROM 1)) THEN
-        RAISE EXCEPTION 'Network work requires one specialist, not a volunteer crew' USING ERRCODE='22023';
+    IF t.staffing_class='TECHNICIAN' AND action='SCHEDULE' AND p_data->>'captain_person_id' IS NOT NULL THEN
+        RAISE EXCEPTION 'Technician work cannot be assigned to a volunteer crew' USING ERRCODE='22023';
     END IF;
     IF action='EDIT' THEN
         UPDATE ref.takedown_task SET task_name=btrim(p_data->>'task_name'),
@@ -134,8 +142,9 @@ BEGIN
         VALUES(sid,t.task_id,workday,p_data->>'shift',delivery,captain,
           jsonb_build_object('task_name',t.task_name,'instructions',t.instructions,'equipment',t.equipment,
                              'crew',t.crew,'minutes',t.minutes,'revision',t.revision,
-                             'specialist',CASE WHEN t.phase='NETWORK' THEN
-                                CASE WHEN p_year=2026 THEN 'Rich' ELSE 'Network specialist TBD' END END))
+                             'staffing_class',t.staffing_class,'phase',t.phase,
+                             'specialist',CASE WHEN t.staffing_class='TECHNICIAN' THEN
+                                CASE WHEN t.phase='NETWORK' AND p_year=2026 THEN 'Rich' ELSE 'Unassigned' END END))
         ON CONFLICT (setup_session_id,task_id) DO UPDATE SET work_date=excluded.work_date,
           shift=excluded.shift,delivery_date=excluded.delivery_date,captain_person_id=excluded.captain_person_id,
           task_snapshot=excluded.task_snapshot,scheduled=true,revision=dest.revision+1;

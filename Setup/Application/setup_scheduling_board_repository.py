@@ -1594,7 +1594,7 @@ class SetupSchedulingBoardRepository:
             cur.execute("SELECT person_id,display_name FROM ref.setup_captain_person_list() ORDER BY display_name")
             captains = [dict(row) for row in cur.fetchall()]
             cur.execute("""
-                SELECT t.task_id,t.task_name,t.stage_id,s.stage_name,t.phase,t.instructions,
+                SELECT t.task_id,t.task_name,t.stage_id,s.stage_name,t.phase,t.staffing_class,t.instructions,
                        t.crew,t.minutes,t.equipment,t.active,t.revision,
                        coalesce(p.revision,0) AS plan_revision,p.scheduled,p.task_snapshot,
                        to_char(p.work_date,'YYYY-MM-DD') AS work_date,p.shift,

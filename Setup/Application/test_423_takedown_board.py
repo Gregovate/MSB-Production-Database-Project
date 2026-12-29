@@ -48,8 +48,11 @@ def test_board_browser():
                 data = r.request.post_data_json
                 writes.append(data)
                 if data["action"] == "NETWORK_ALL":
-                    tasks.append(dict(**stage,task_id=3,phase="NETWORK",active=True,task_name="Remove network cables",
+                    tasks.append(dict(**stage,task_id=3,phase="NETWORK",staffing_class="TECHNICIAN",active=True,task_name="Remove network cables",
                                       revision=1,plan_revision=0,crew=1))
+                elif data["action"] == "CONTROLLERS":
+                    tasks.append(dict(**stage,task_id=4,phase="CONTROLLERS",staffing_class="TECHNICIAN",
+                                      active=True,task_name="Remove controllers",revision=1,plan_revision=0))
                 elif data["action"] == "PAIR":
                     for i,phase in enumerate(["CORDS","PANELS"],1):
                         tasks.append(dict(**stage,task_id=i,phase=phase,active=True,task_name=phase.title(),
@@ -62,7 +65,7 @@ def test_board_browser():
             return r.fulfill(json={"board":dict(session=session,stages=[stage],captains=[],tasks=tasks)})
         if r.request.method != "GET":
             return r.abort()
-        return r.fulfill(json=dict(version="V0.3.133-takedown-planning",access=dict(can_read_setup=True,
+        return r.fulfill(json=dict(version="V0.3.133-takedown-technicians",access=dict(can_read_setup=True,
             can_manage_setup=True),seasons=[session],tasks=[],stages=[stage],
             board=dict(session=session,crews=[],tasks=[],work_days=[],dependencies=[],assignments=[],captain_candidates=[])))
     with pw.sync_playwright() as engine:
@@ -75,15 +78,16 @@ def test_board_browser():
         p.goto("https://test.invalid/production.html?view=td-catalog")
         p.wait_for_selector('#td-catalog-view [data-td="PAIR"]')
         assert p.inner_text('[data-view="library"]') == "Reusable Setup Task Catalog"
-        for action in ("NETWORK_ALL","PAIR"):
+        for action in ("NETWORK_ALL","CONTROLLERS","PAIR"):
             p.click(f'#td-catalog-view [data-td="{action}"]')
-            if action == "PAIR":
+            if action != "NETWORK_ALL":
                 p.select_option("dialog[open] select[name=stage_id]","15")
             p.click("dialog[open] [type=submit]")
             p.wait_for_selector("dialog[open]",state="detached")
         p.click('[data-view="td-board"]')
         p.click("#td-board-view summary")
-        p.get_by_text("Rich · Network specialist only",exact=True).last.wait_for()
+        p.get_by_text("Technician · Controllers · Unassigned",exact=True).last.wait_for()
+        p.get_by_text("Technician · Network cables · Rich",exact=True).last.wait_for()
         p.click('#td-board-view [data-td="SCHEDULE"][data-key="3"]')
         assert not p.locator("dialog[open] [name=captain_person_id]").count()
         p.fill("dialog[open] [name=work_date]","2027-01-02")

@@ -4658,7 +4658,7 @@ async function board205LoadTakedown(view) {
     <h2>${catalog ? 'Reusable Takedown Task Catalog' : 'Takedown Scheduling Board'}</h2>
     <div class="td-actions"><label>Stage <select data-stage><option value="">All Stages</option>
       ${options(data.stages,'stage_id','stage_name',tdStage)}</select></label>
-      ${writable && catalog ? button('NETWORK_ALL','Add network work for every Stage') + button('PAIR','Add cords + panels') + button('CREATE','Add custom task') : ''}
+      ${writable && catalog ? button('NETWORK_ALL','Add network work for every Stage') + button('CONTROLLERS','Add controller work') + button('PAIR','Add cords + panels') + button('CREATE','Add custom task') : ''}
       ${button('SWITCH',catalog ? 'Schedule work' : 'Open Takedown catalog')}
       ${button('REFRESH','Refresh')}</div>
     <p class="muted">${!writable ? 'Read only. ' : ''}${catalog ?
@@ -4675,12 +4675,12 @@ async function board205LoadTakedown(view) {
   const card = t => {
     const assigned = !catalog && t.scheduled;
     const task = assigned ? t.task_snapshot : t;
-    const specialist = t.phase === 'NETWORK';
-    const owner = task.specialist || (year === 2026 ? 'Rich' : 'Network specialist TBD');
-    const details = [!specialist && task.crew ? task.crew + ' people' : '',task.minutes ? task.minutes + ' min' : '',task.equipment].filter(Boolean);
+    const specialist = t.staffing_class === 'TECHNICIAN';
+    const owner = task.specialist || (t.phase === 'NETWORK' && year === 2026 ? 'Rich' : 'Unassigned');
+    const details = [task.crew ? task.crew + (specialist ? ' technician(s)' : ' people') : '',task.minutes ? task.minutes + ' min' : '',task.equipment].filter(Boolean);
     return `<article class="td-task"><div class="eyebrow">${esc(t.stage_name)} · ${t.phase === 'OTHER' ? 'Special work' : t.phase}</div>
-      ${specialist ? `<strong class="td-specialist">${esc(owner)} · Network specialist only</strong>` : ''}
-      ${t.phase==='CORDS' ? '<div>Power cords only. Leave network cables and RJ45 connectors for the specialist.</div>' : ''}
+      ${specialist ? `<strong class="td-specialist">Technician · ${t.phase==='NETWORK'?'Network cables':'Controllers'} · ${esc(owner)}</strong>` : ''}
+      ${t.phase==='CORDS' ? '<div>Power cords only. Leave network cables, RJ45 connectors and controllers for technicians.</div>' : ''}
       <strong>${esc(task.task_name)}</strong>${!t.active ? ' · Retired' : ''}
       <div>${esc(details.join(' · '))}</div><p>${esc(task.instructions)}</p>
       ${assigned ? `<div>${specialist ? 'No volunteer crew' : esc(captain(t.captain_person_id)) + ' · Deliver by ' + esc(t.delivery_date)}</div>
@@ -4693,10 +4693,11 @@ async function board205LoadTakedown(view) {
     tdStage = stage.value;
     const tasks = data.tasks.filter(t => (!tdStage || String(t.stage_id) === tdStage) && (catalog || t.active || t.scheduled));
     const network = tasks.filter(t => t.phase==='NETWORK');
-    const regular = tasks.filter(t => t.phase!=='NETWORK');
+    const technicians = tasks.filter(t => t.staffing_class==='TECHNICIAN');
+    const regular = tasks.filter(t => t.staffing_class!=='TECHNICIAN');
     const planned = regular.filter(t => t.scheduled);
     root.querySelector('[data-summary]').textContent = catalog ? tasks.length + ' reusable tasks' :
-      planned.length + ' regular tasks scheduled · ' + (regular.length - planned.length) + ' need scheduling · ' + network.filter(t=>t.scheduled).length + '/' + network.length + ' specialist tasks scheduled';
+      planned.length + ' regular tasks scheduled · ' + (regular.length - planned.length) + ' need scheduling · ' + technicians.filter(t=>t.scheduled).length + '/' + technicians.length + ' technician tasks scheduled';
     if (catalog) {
       list.innerHTML = `<div class="td-cards">${tasks.map(card).join('') || 'Select a Stage and add cords + panels to begin.'}</div>`;
       return;
@@ -4704,9 +4705,9 @@ async function board205LoadTakedown(view) {
     const days = [...new Set(planned.map(t=>t.work_date))].sort();
     const unassigned = data.stages.filter(s => (!tdStage || String(s.stage_id)===tdStage) &&
       !network.some(t => t.active && t.stage_id===s.stage_id));
-    const specialistLane = `<details class="td-day"><summary>Network cable removal · ${year===2026?'Rich':'Specialist only'} · ${network.length} ${network.length === 1 ? 'task' : 'tasks'}</summary>
+    const specialistLane = `<details class="td-day"><summary>Technician work · Network cables and controllers · ${technicians.length}</summary>
       <p>${unassigned.length ? 'Missing active network task at ' + unassigned.map(s=>esc(s.stage_name)).join(', ') : 'Every displayed Stage has a network task.'}</p>
-      <div class="td-cards">${network.map(t => (t.scheduled ? '<strong>'+t.work_date+' · '+t.shift+'</strong>' : '<strong>Needs scheduling</strong>') + card(t)).map(c=>'<div>'+c+'</div>').join('') || 'Add network work in the Takedown catalog.'}</div></details>`;
+      <div class="td-cards">${technicians.map(t => (t.scheduled ? '<strong>'+t.work_date+' · '+t.shift+'</strong>' : '<strong>Needs scheduling</strong>') + card(t)).map(c=>'<div>'+c+'</div>').join('') || 'Add technician work in the Takedown catalog.'}</div></details>`;
     list.innerHTML = specialistLane + `<div class="td-board"><aside><h3>Needs scheduling</h3>
       ${regular.filter(t=>!t.scheduled).map(card).join('') || (regular.length ? 'All scheduled' : 'Add tasks in the Takedown catalog.')}</aside>
       <div><h3>Rolling work days</h3>${days.map(day => `<section class="td-day">
@@ -4735,6 +4736,7 @@ async function board205LoadTakedown(view) {
     const stageField = `<label>Stage<select required name="stage_id"><option value="">Choose Stage</option>
       ${options(data.stages,'stage_id','stage_name',t.stage_id || stage.value)}</select></label>`;
     const fields = action === 'NETWORK_ALL' ? '<p>Add a specialist task at every Stage, including those outside this filter. Existing edits are preserved. No work is scheduled automatically.</p>' :
+      action === 'CONTROLLERS' ? stageField + '<p>Technician · Controllers. Add once for this Stage. No technician is assigned automatically.</p>' :
       action === 'PAIR' ? stageField + '<p>Add missing cords and panels tasks. Existing edits are preserved.</p>' :
       action === 'UNSCHEDULE' ? '<p>Remove this annual assignment and keep the reusable task?</p>' :
       action === 'SCHEDULE' ? `<div class="setup-board205-form-grid">
@@ -4751,12 +4753,12 @@ async function board205LoadTakedown(view) {
        <label>Minutes<input type="number" min="1" name="minutes" value="${t.minutes || ''}"></label></div>
        ${action==='EDIT' ? `<label><input type="checkbox" name="active" ${t.active ? 'checked' : ''}> Active for future scheduling</label>` : ''}`;
     form.querySelector('[data-fields]').innerHTML = fields;
-    if (t.phase === 'NETWORK') {
+    if (t.staffing_class === 'TECHNICIAN') {
       // A Captain is not a proxy for a specialist. Preserve the separate work lane.
       form.elements.captain_person_id?.closest('label').remove();
       form.elements.delivery_date?.closest('label').remove();
-      if (form.elements.crew) form.elements.crew.readOnly = true;
-      message.textContent = year === 2026 ? 'Rich · Network specialist only' : 'Network specialist only';
+      if (form.elements.crew) form.elements.crew.closest('label').firstChild.textContent = 'Technicians';
+      message.textContent = t.phase==='CONTROLLERS' ? 'Technician · Controllers · Unassigned' : 'Technician · Network cables' + (year===2026 ? ' · Rich' : '');
     }
     form.onsubmit = async e => {
       e.preventDefault();
