@@ -24,13 +24,15 @@ Retain the existing Setup Scheduling Board and Pick List architecture for Takedo
 Tom and Mark should not choose Setup or Takedown. Resolve the active show season and operation on the server using the MSB local work date (America/Chicago). Display both in the existing Pick List. Use the annual opening milestone already calculated by setupAnnualMilestoneDates in Setup/Application/setup_next_pass.js as the default Setup cutoff, with a season-specific adjustment if needed. Keep the server and board dates consistent.
 
 - From the scheduled Setup start until opening day, default to Setup.
-- From opening day through December 25, the show is running. Do not infer a routine movement from date alone. Use explicitly scheduled work for exceptions.
-- Starting December 26, default to Takedown for that show through its Takedown closeout, including advance staging and January of the following calendar year. Do not require the show to be over or Food Collection to be released for advance moves.
+- The show runs from opening night through December 31 inclusive. Track show status independently of the movement operation. Starting early Takedown must leave show dates, controls and unrelated Stages unchanged.
+- Santa’s Station is eligible for Takedown after Christmas Eve, starting December 25 local time. Resolve its work and returns as Takedown even while the show runs. An early date alone does not establish that a unit belongs to Santa’s Station.
+- Through December 31 allow other pre-Takedown work according to its scheduled scope, including December 30 advance staging. From December 26 default the material handling view to Takedown without releasing the whole park. Match the scheduled task, Stage or active trip for the scanned unit. Preserve the exceptions for unmanifested west lot arrivals and unexpected Workshop returns. Route ambiguous scans to review.
+- General Takedown begins January 1 of the following calendar year and continues through closeout under the original show season. Keep the Food Collection release and individual task prerequisites in force.
 - Outside these windows or if seasons conflict, flag the missing context for management. Do not silently default to Setup or assign an open-ended Takedown across seasons.
 
 Calendar selection establishes the operation only. Use scan point and unit history to resolve direction. Recheck the date on a tablet left open overnight. Keep the original operation and season on offline scans during replay. Never reclassify a past scan by sync date.
 
-Acceptance for the 2026 show covers November 26 (Setup), November 27 and December 25 (show), December 26 and December 30 (Takedown), and January 1, 2027 (2026 Takedown). Check a delayed Christmas Day scan and the next season's Setup start.
+Acceptance for the 2026 show covers November 26 (Setup), November 27 (opening), December 24 (Santa’s Station still active), December 25 (Santa’s Station eligible, unrelated Stage still active), December 30 (west lot arrival during the show), December 31 (final show and scoped early work), and January 1, 2027 (2026 general Takedown). Check a delayed Christmas Day scan and the next season's Setup start.
 
 ## Material handler scans in the existing Pick List
 
