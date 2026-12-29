@@ -19,9 +19,27 @@ Retain the existing Setup Scheduling Board and Pick List architecture for Takedo
 - Show two independent answers. **Is it in place?** Compare the required stop with a verified physical observation. A planned drop, Home or old Setup scan alone cannot satisfy it. **Is it packed correctly?** Compare the selected physical Container and each actual removable Display with the canonical assignment. Keep discrepancies visible through Workshop receipt and testing. Neither scheduling nor delivery proves contents.
 - Acceptance example: two scheduled tasks need C068. Show one kit with both reasons. Move one task to another day and preserve the remaining demand. Moving a task cannot mark the kit delivered. A confirmed kit drop cannot confirm a Display load.
 
+## Material handler scans in the existing Pick List
+
+Tom and Mark use one Pick List. Set the physical scan point once per work session and keep it visible. At the Workshop both directions use the same entry field. Resolve the next action on the server from the authorized operation, current physical scan point and latest Takedown state for that unit. The schedule supplies destinations. Do not ask handlers to choose a direction or answer Setup unload questions. Manual ID entry follows the same logic.
+
+| Physical scan point and evidence | Handler sees | Effect of accepted scan |
+|---|---|---|
+| Workshop, empty for Takedown with an outstanding pick | Take to park and show the next scheduled stop | Record outbound pick once. Keep arrival outstanding. |
+| West lot, empty physically unloaded | Staged at west lot and show next Stage if known | Record temporary arrival. Allow the already loaded December 30 trailer without a pickup event. Flag missing pickup and never backfill it. |
+| Assigned Stage, empty delivered | In place and show expected Display names and IDs for packing | Confirm placement only. |
+| Park, packing open or unresolved | Hold and show discrepancies | No release or normal receipt. |
+| Food Collection, packed and released | Staged for Workshop | Record actual staging time. Keep outstanding until received. |
+| Workshop, packed and released or Captain released kit | Receive and show permanent Home prominently | Record loaded receipt once even if staging was skipped. Preserve contents and flag missing expected staging for review. Kits may return directly. |
+| Workshop, already received | Already received and show Home | No repeat movement. Physical put-away remains separate. |
+
+The initial unloaded assumption applies only to Takedown packing. It cannot override a later release, establish location, dispatch an unscheduled unit or turn a standalone Display into an empty pick. A valid release takes precedence over old empty flags and stale pick demand. A missing stop, contradictory evidence or revoked release needs review. Allow accountable exceptions for unexpected arrivals. Never guess a destination.
+
+Test mixed direction on the same Workshop tablet, including a released unit with stale demand immediately followed by an empty scheduled unit. Repeat both scans, replay a delayed outbound event after receipt and verify that none reverse direction. Bind offline evidence to original point, operation, event identity and observed state. Show pending until acknowledged. A retry must never become a different action. No departure scan required.
+
 ## December 30 advance staging · Workshop to park
 
-Three field priorities are outbound delivery, packing verification and loaded Workshop receiving. On the morning of December 30, 2026 some Workshop kits and containers go to the **west side of the Food Collection parking lot**. This is temporary inbound staging before the January 1 release. It does not authorize general Stage distribution. Separate this stop from the outbound loaded pickup queue even when both use Food Collection.
+Three field priorities are outbound delivery, packing verification and loaded Workshop receiving. On the morning of December 30, 2026 some Workshop kits and containers go to the **west side of the Food Collection parking lot**. This is temporary staging for empty units before the January 1 release. It does not authorize general Stage distribution. Separate this stop from the loaded return queue even when both use Food Collection.
 
 Use existing #206 material demand and #88 movement identity in the live implementation. Preserve planned work date, future Stage stops, permanent Home and contents. Identify each physical unit at Workshop pickup and separately at west lot arrival. Keep units with no arrival outstanding. Duplicate scans must not advance a unit. Suppress repeat Workshop picks and direct the next distribution from the west lot. Do not infer final delivery, change contents, require unload answers, record a return or mark a task done. Test both kits and Containers, early arrivals, interrupted work and repeated scans. Until deployed, any local review file or paper manifest is independent evidence for later reconciliation, never proof of database synchronization.
 
