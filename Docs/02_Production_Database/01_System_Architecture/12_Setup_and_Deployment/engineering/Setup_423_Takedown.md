@@ -68,7 +68,13 @@ The initial unloaded assumption applies only to Takedown packing. It cannot over
 
 Test mixed direction on the same Workshop tablet, including a released unit with stale demand immediately followed by an empty scheduled unit. Repeat both scans, replay a delayed outbound event after receipt and verify that none reverse direction. Bind offline evidence to original point, operation, event identity and observed state. Show pending until acknowledged. A retry must never become a different action. No departure scan required.
 
-## December 30 advance staging · Workshop to park
+## December 30 readiness · first load to west lot
+
+The first trailer is already loaded without pickup scans. Start with actual arrivals. Santa’s Station reconciliation is deferred and does not block readiness. Keep its historical exceptions out of this load.
+
+For December 30 use one arrival list per load. The current Setup Pick List sends PICKED for park transport and cannot certify west lot arrival. Until the Takedown receipt path is deployed and verified, use a sheet headed with date, load number and Food Collection west lot. One handler calls out the printed Container or Kit ID as each unit is set down. The other records ID, local time, initials and any exception. Count physical units separately and compare with distinct recorded IDs. Note unreadable tags and any units left aboard separately. Resolve duplicates and retain the original sheet for reconciliation. Never invent a Workshop scan to fill the gap.
+
+The next distribution list must use the west lot as the source for observed arrivals, with the assigned Stage still outstanding. Check these IDs against later Workshop picks before loading again.
 
 Three field priorities are outbound delivery, packing verification and loaded Workshop receiving. On the morning of December 30, 2026 some Workshop kits and containers go to the **west side of the Food Collection parking lot**. This is temporary staging for empty units before the January 1 release. It does not authorize general Stage distribution. Separate this stop from the loaded return queue even when both use Food Collection.
 
@@ -117,7 +123,9 @@ Show ready units once on the pickup list. Actual Food Collection staging and Wor
 - Track physical kits only. Repack original kits, flag Ready to Return with pickup location, permit direct Workshop receipt. Inventory contents in spring. For loaded containers record Food Collection staging and separate Workshop receipt. Outstanding means staged without receipt. No trailer departure action or inferred loads. Show Home prominently on receipt. Receipt alone cannot prove put-away or testing.
 - Provide verified contents and unresolved exceptions to #231 testing for 2027 preparation and link genuine repairs to #419. Simple Stage inspection with notes and optional spring recovery remains open for follow-up independently of winter closeout.
 
-## Santa’s Station · December 28 loaded returns
+## Santa’s Station · deferred December 28 reconciliation
+
+After current readiness, review actual returns without reconstructing unobserved trips. For future seasons retain the full early workflow in the reusable catalog, including scheduled demand for empty Containers and kits, delivery to Santa’s Station before packing, verification, release and Workshop receipt.
 
 The operator reported the Setup Empty / Not Empty / Not Sure prompts at Workshop receipt. Setup Return Empty requires EMPTY and can infer Display unloads. Never use that command for loaded Takedown receipts. A separate Workshop Receiving action must select a physical unit, display Home, preserve contents and record actual loaded receipt. Permit accountable exception review for legacy returns without a preceding packing or staging record. No false empty, inferred unload, invented scan, duplicate return or automatic put-away.
 
