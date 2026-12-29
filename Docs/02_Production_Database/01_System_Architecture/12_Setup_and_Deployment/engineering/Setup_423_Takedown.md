@@ -62,6 +62,12 @@ Show ready units once on the pickup list. Actual Food Collection staging and Wor
 - Track physical kits only. Repack original kits, flag Ready to Return with pickup location, permit direct Workshop receipt. Inventory contents in spring. For loaded containers record Food Collection staging and separate Workshop receipt. Outstanding means staged without receipt. No trailer departure action or inferred loads. Show Home prominently on receipt. Receipt alone cannot prove put-away or testing.
 - Provide verified contents and unresolved exceptions to #231 testing for 2027 preparation and link genuine repairs to #419. Simple Stage inspection with notes and optional spring recovery remains open for follow-up independently of winter closeout.
 
+## Santa’s Station · December 28 loaded returns
+
+The operator reported the Setup Empty / Not Empty / Not Sure prompts at Workshop receipt. Setup Return Empty requires EMPTY and can infer Display unloads. Never use that command for loaded Takedown receipts. A separate Workshop Receiving action must select a physical unit, display Home, preserve contents and record actual loaded receipt. Permit accountable exception review for legacy returns without a preceding packing or staging record. No false empty, inferred unload, invented scan, duplicate return or automatic put-away.
+
+Use the [read-only return audit](../../../../../Setup/Database/validation/setup_423_return_audit.sql) to review the entire local day across Stages. Check event time and receipt time independently, including late sync, Display-only events and generated unloads. A pickup request is not a receipt. Preserve pending queues on the original devices. Neither a missing row nor an empty queue proves a scan was never attempted. Review any corrections separately under #70 and #88.
+
 ## Release boundary
 
 The report creates no catalog, assignments, movements or mail. Validate SQL on an isolated fixture and current disposable clone. Before operational release require role checks, annual isolation and rollover tests, shared trailer ordering, duplicate/offline replay, physical exception cases, glove and scanner rehearsal, operator SOP and acceptance. Follow existing Server Management runbooks for authorized deployment and recovery. Keep #423 open.
