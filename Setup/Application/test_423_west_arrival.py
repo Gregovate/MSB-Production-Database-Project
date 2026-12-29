@@ -109,7 +109,9 @@ def test_scanner_and_queue(fixture, request):
         page.route("**/*", route)
         url = "https://test.invalid/pick-list/"
         page.goto(url + "?training=1")
-        page.click("#west-arrival")
+        assert page.locator("#west-arrival").count() == 0
+        page.select_option("#scan-point", "WEST")
+        page.click("#start-pick-mode")
 
         def scan(label):
             page.keyboard.type(label)
@@ -119,7 +121,17 @@ def test_scanner_and_queue(fixture, request):
         page.get_by_text("TRAINING · NOT RECORDED", exact=False).first.wait_for()
         assert not commands
         page.goto(url)
-        page.click("#west-arrival")
+        page.click("#start-pick-mode")
+        assert not page.is_visible("#pick-mode-panel")
+        page.select_option("#scan-point", "WORKSHOP")
+        page.click("#start-pick-mode")
+        assert "WORKSHOP PICK" in page.inner_text("#pick-mode-title")
+        page.click("#stop-pick-mode")
+        assert page.input_value("#scan-point") == ""
+        page.select_option("#scan-point", "WEST")
+        page.click("#start-pick-mode")
+        assert page.is_disabled("#scan-point")
+        assert "WEST LOT" in page.inner_text("#pick-mode-title")
         scan("DISP:12")
         scan("CONT:68")
         scan("CONT:68")

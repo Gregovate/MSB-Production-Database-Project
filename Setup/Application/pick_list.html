@@ -26,8 +26,14 @@
       </select>
     </label>
     <label class="delayed-filter"><input id="show-delayed-picks" type="checkbox" checked> Show delayed picks</label>
-    <button id="start-pick-mode" type="button" class="pick-mode-start">Start Picking</button>
-    <button type="button" hidden id="west-arrival">West lot arrival</button>
+    <label>Scanning at
+      <select id="scan-point" required autocomplete="off">
+        <option value="">Choose location</option>
+        <option value="WORKSHOP">Workshop</option>
+        <option value="WEST" id="west-stop">Food Collection · west lot</option>
+      </select>
+    </label>
+    <button id="start-pick-mode" type="button" class="pick-mode-start">Start Scanning</button>
     <button id="print-button" type="button">Print</button>
     <button id="back-button" type="button">Back to Setup</button>
   </div>
@@ -36,7 +42,7 @@
   <section id="pick-mode-panel" class="pick-mode-panel no-print" hidden aria-live="polite">
     <div class="pick-mode-toolbar">
       <div>
-        <div class="eyebrow">Workshop Pick List execution</div>
+        <div class="eyebrow">Material handling</div>
         <h2 id="pick-mode-title">WORKSHOP PICK — READY</h2>
         <p id="pick-mode-help">Scan a Pick List Container / Display with Zebra, or type/paste the permanent identity.</p>
       </div>
@@ -67,7 +73,7 @@
   <section id="west-log" hidden>
     <h2>Food Collection · west lot</h2>
     <p>Scan each Container or Kit once after unloading. For manual entry use the printed number, then Record. Stage delivery is still open.</p>
-    <p>Scans on this screen only. Check pending entries before leaving. V0.3.131-west-lot</p>
+    <p>Scans on this screen only. Check pending entries before leaving. V0.3.132-single-scanner</p>
     <ol id="west-rows" aria-live="polite"></ol>
   </section>
   <section class="summary" id="summary"></section>
@@ -88,10 +94,10 @@
   </section>
 </main>
 <footer class="no-print">
-  <p>Schedule demand and Manager overrides are planning intent. A workshop scan records an actual PICKED event. Other movement/location observations are recorded through their own explicit workflows. Record Location is a separate field workflow; appearing here does not record a park location.</p>
+  <p>Schedule demand and Manager overrides are planning intent. A workshop scan records an actual PICKED event. A west lot scan records temporary staging only. Record Location is a separate field workflow; appearing here does not record a park location.</p>
 </footer>
 <script src="assets/qrcode.min.js?v=1"></script>
 <script src="assets/setup_pick_list.js?v=2026-11-11.111"></script>
-<script src="assets/setup_pick_mode.js?v=2026-12-29.424"></script>
+<script src="assets/setup_pick_mode.js?v=2026-12-29.425"></script>
 </body>
 </html>

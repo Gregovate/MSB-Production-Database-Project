@@ -62,7 +62,7 @@ Tom and Mark use one Pick List. Set the physical scan point once per work sessio
 
 ### Location precedence for Setup and Takedown
 
-A pick is useful evidence, never a prerequisite for recording a physical location. Accept a valid Container or Kit observation at a known stop even if it was never picked, never scheduled or last seen somewhere else. Use the normal scanner with the current stop visible. The west lot shortcut is temporary. Do not ask the handler to recreate a missed move.
+A pick is useful evidence, never a prerequisite for recording a physical location. Accept a valid Container or Kit observation at a known stop even if it was never picked, never scheduled or last seen somewhere else. Use the normal scanner with the current stop visible. One Start Scanning control serves all supported scan locations. Do not ask the handler to recreate a missed move.
 
 The latest valid physical observation by capture time sets current location. Preserve earlier events, including delayed offline uploads, without letting them overwrite a later scan. Replaying one event ID cannot create another move. A later scan at a different stop is new evidence even when both stops have the same movement status. Keep the actual stop visible if it differs from the planned destination. Remove stale Workshop pickup demand for a unit already in the park, but retain unmet delivery stops. Location alone does not verify packing, release a unit, change Home or complete a task.
 
@@ -76,9 +76,9 @@ The initial unloaded assumption applies only to Takedown packing. It cannot over
 
 Test mixed direction on the same Workshop tablet, including a released unit with stale demand immediately followed by an empty scheduled unit. Repeat both scans, replay a delayed outbound event after receipt and verify that none reverse direction. Bind offline evidence to original point, operation, event identity and observed state. Show pending until acknowledged. A retry must never become a different action. No departure scan required.
 
-## West lot candidate · V0.3.131-west-lot
+## Single scanner candidate · V0.3.132-single-scanner
 
-West lot arrival is available for the selected 2026 show without fixed calendar dates, including December 29 and January 2027. The stop is selected explicitly. The existing Pick List opens **West lot arrival** separately from **Start Picking**. Enter the stop once and scan physical Container or Kit IDs as unloaded. Use Record for a printed ID. Stop Scanner leaves the stop. The server maps the scoped command to an #88 STAGED observation with a fixed location note and TAKEDOWN 2026 marker. An open 2026 session and movement access are required. This records location only. No manifest, contents verification, live Takedown dispatch list, loaded receipt, automatic routing or annual scheduling change is included in this increment.
+West lot arrival is available for the selected 2026 show without fixed calendar dates, including December 29 and January 2027. In the Pick List choose **Workshop** or **Food Collection · west lot** under **Scanning at** and press **Start Scanning**. The location stays fixed until Stop Scanner. Workshop uses existing Setup picks. At the west lot scan Container or Kit IDs as unloaded, including those without a pickup. Use Record for a printed ID. Stop Scanner leaves the stop. The server maps the scoped command to an #88 STAGED observation with a fixed location note and TAKEDOWN 2026 marker. An open 2026 session and movement access are required. This records location only. No manifest, contents verification, live Takedown dispatch list, loaded receipt, automatic routing or annual scheduling change is included in this increment.
 
 ### Disposable review and operator checks
 

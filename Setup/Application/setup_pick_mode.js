@@ -90,7 +90,7 @@
       : 'Training / device test';
     if (trainingEnter) trainingEnter.hidden = trainingMode;
     if (trainingExit) trainingExit.hidden = !trainingMode;
-    if (startButton) startButton.textContent = trainingMode ? 'Start Training Pick' : 'Start Picking';
+    if (startButton) startButton.textContent = trainingMode ? 'Start Training Scan' : 'Start Scanning';
     if (stopButton) stopButton.textContent = trainingMode ? 'Exit Training' : 'Stop Scanner';
     if (pickModeTitle) pickModeTitle.textContent = trainingMode
       ? 'WORKSHOP PICK — TRAINING'
@@ -377,7 +377,7 @@
   }
 
   // Only the physical stop is selected. This is never a Workshop pick.
-  const westButton = document.getElementById('west-arrival');
+  const scanPoint = document.getElementById('scan-point');
   const westLog = document.getElementById('west-log');
   const westRows = document.getElementById('west-rows');
   const westReceipts = new Map();
@@ -437,7 +437,7 @@
 
   function westView(on) {
     atWest = on;
-    westButton.hidden = active || seasonSelect.value !== '2026';
+    scanPoint.disabled = active;
     westLog.hidden = !on;
     document.getElementById('pick-list').closest('section').hidden = on;
     containersPicked.parentElement.hidden = on;
@@ -520,8 +520,12 @@
     }
   }
 
-  function startPicking(event) {
+  function startPicking() {
     if (active) return;
+    // Lock the physical location for this run. The caller never selects a movement type.
+    if (!scanPoint.reportValidity()) return;
+    const west = scanPoint.value === 'WEST';
+    if (west && seasonSelect.value !== '2026') return;
     const access = bridge() && bridge().access ? bridge().access() : {};
     if (!access.can_move_setup_assets) {
       panel.hidden = false;
@@ -538,7 +542,7 @@
       'ready',
       'READY — scan the next Pick List item'
     );
-    westView(event?.currentTarget === westButton);
+    westView(west);
     refreshPanelCounts();
     void refreshQueueState();
     if (atWest && navigator.onLine && !trainingMode) void syncQueue();
@@ -551,6 +555,7 @@
     document.body.classList.remove('pick-mode-active');
     panel.hidden = true;
     resetScanEntry();
+    scanPoint.value = seasonSelect.value === '2026' ? '' : 'WORKSHOP';
     westView(false);
     if (navigator.onLine) void bridge()?.reload?.().catch(() => {});
   }
@@ -612,7 +617,8 @@
     if (active && identity) void handleIdentity(identity, 'TOUCH_SELECT');
   });
   // Changing the season reloads Pick List. Do not change modes on focus.
-  westButton.addEventListener('click', startPicking);
+  document.getElementById('west-stop').disabled = seasonSelect.value !== '2026';
+  scanPoint.value = seasonSelect.value === '2026' ? '' : 'WORKSHOP';
   westView(false);
   startButton.addEventListener('click', startPicking);
   stopButton.addEventListener('click', function () {
