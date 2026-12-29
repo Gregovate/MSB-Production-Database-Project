@@ -19,6 +19,19 @@ Retain the existing Setup Scheduling Board and Pick List architecture for Takedo
 - Show two independent answers. **Is it in place?** Compare the required stop with a verified physical observation. A planned drop, Home or old Setup scan alone cannot satisfy it. **Is it packed correctly?** Compare the selected physical Container and each actual removable Display with the canonical assignment. Keep discrepancies visible through Workshop receipt and testing. Neither scheduling nor delivery proves contents.
 - Acceptance example: two scheduled tasks need C068. Show one kit with both reasons. Move one task to another day and preserve the remaining demand. Moving a task cannot mark the kit delivered. A confirmed kit drop cannot confirm a Display load.
 
+## Automatic operation by show calendar
+
+Tom and Mark should not choose Setup or Takedown. Resolve the active show season and operation on the server using the MSB local work date (America/Chicago). Display both in the existing Pick List. Use the annual opening milestone already calculated by setupAnnualMilestoneDates in Setup/Application/setup_next_pass.js as the default Setup cutoff, with a season-specific adjustment if needed. Keep the server and board dates consistent.
+
+- From the scheduled Setup start until opening day, default to Setup.
+- From opening day through December 25, the show is running. Do not infer a routine movement from date alone. Use explicitly scheduled work for exceptions.
+- Starting December 26, default to Takedown for that show through its Takedown closeout, including advance staging and January of the following calendar year. Do not require the show to be over or Food Collection to be released for advance moves.
+- Outside these windows or if seasons conflict, flag the missing context for management. Do not silently default to Setup or assign an open-ended Takedown across seasons.
+
+Calendar selection establishes the operation only. Use scan point and unit history to resolve direction. Recheck the date on a tablet left open overnight. Keep the original operation and season on offline scans during replay. Never reclassify a past scan by sync date.
+
+Acceptance for the 2026 show covers November 26 (Setup), November 27 and December 25 (show), December 26 and December 30 (Takedown), and January 1, 2027 (2026 Takedown). Check a delayed Christmas Day scan and the next season's Setup start.
+
 ## Material handler scans in the existing Pick List
 
 Tom and Mark use one Pick List. Set the physical scan point once per work session and keep it visible. At the Workshop both directions use the same entry field. Resolve the next action on the server from the authorized operation, current physical scan point and latest movement, contents and release evidence for that unit within the active operation and season. The schedule supplies destinations. Do not ask handlers to choose a direction or answer Setup unload questions. Manual ID entry follows the same logic.
