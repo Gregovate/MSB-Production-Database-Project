@@ -4732,7 +4732,7 @@ async function board205LoadTakedown(view, restore=false) {
     const task = assigned ? t.task_snapshot : t;
     const specialist = t.staffing_class === 'TECHNICIAN';
     const owner = task.specialist || (t.phase === 'NETWORK' && year === 2026 ? 'Rich' : 'Unassigned');
-    const details = [task.crew ? task.crew + (specialist ? ' technician(s)' : ' people estimated') : (specialist?'':'Crew estimate TBD'),task.minutes ? task.minutes + ' min' : '',task.equipment].filter(Boolean);
+    const details = [task.crew ? task.crew + (specialist ? ' technician(s)' : ' people estimated') : (specialist?'':'Crew estimate TBD'),task.minutes ? tdDuration(task.minutes) : '',task.equipment].filter(Boolean);
     return `<article class="td-task ${assigned?'setup-board205-assignment':'setup-board205-task-card'}" draggable="${Boolean(writable && t.active && t.progress!==100)}" data-drag="${t.task_id}">
       <strong>Task ${t.task_id} · ${esc(task.task_name)}</strong>${!t.active ? ' · Retired' : ''}
       <div class="setup-board205-meta">${esc(t.stage_name)} · Stage-level</div>
@@ -5054,7 +5054,7 @@ async function board205LoadTakedown(view, restore=false) {
        <label>Instructions<textarea name="instructions" rows="4">${esc(t.instructions || '')}</textarea></label>
        <label>Lift and equipment notes<input name="equipment" value="${esc(t.equipment || '')}"></label>
        <div class="setup-board205-form-grid"><label>Crew<input type="number" min="1" name="crew" value="${t.crew || ''}"></label>
-       <label>Minutes<input type="number" min="1" name="minutes" value="${t.minutes || ''}"></label></div>
+       ${tdTimeFields(t.minutes)}</div>
        ${action==='EDIT' ? `<label><input type="checkbox" name="active" ${t.active ? 'checked' : ''}> Active for future scheduling</label>` : ''}`;
     form.querySelector('[data-fields]').innerHTML = fields;
     if (t.staffing_class === 'TECHNICIAN') {
@@ -5089,6 +5089,7 @@ async function board205LoadTakedown(view, restore=false) {
         if(!size.value || Number(size.value)===staffing?.count) delete payload.headcount;
         else payload.staff_revision=staffing?.revision||0;
       }
+      if(form.elements.hours)tdTotalMinutes(payload);
       if (action==='EDIT') payload.active = form.elements.active.checked;
       save.disabled = true;
       for(const node of form.querySelectorAll('[data-fields] input,[data-fields] select')) node.disabled=true;
@@ -5109,6 +5110,21 @@ async function board205LoadTakedown(view, restore=false) {
 
 
 // #423 shares the Perform Work tabs, day grouping, assignment details and #061 operator identity.
+// Keep stored minutes unchanged while presenting the same units as Setup.
+function tdDuration(total){
+  if(!total)return '—';
+  return [Math.floor(total/60)?Math.floor(total/60)+' hr':'',total%60?total%60+' min':''].filter(Boolean).join(' ');
+}
+function tdTimeFields(total,actual=false){
+  return `<label>${actual?'Hours worked':'Estimated hours'}<input type="number" inputmode="numeric" min="0" ${actual?'max="24"':''} name="hours" placeholder="0" value="${total?Math.floor(total/60):''}"></label>
+    <label>${actual?'Minutes worked':'Estimated minutes'}<input type="number" inputmode="numeric" min="0" max="59" name="minutes" placeholder="0" value="${total?total%60:''}"></label>`;
+}
+function tdTotalMinutes(payload){
+  const total=Number(payload.hours)*60+Number(payload.minutes);
+  delete payload.hours;
+  payload.minutes=total||null;
+  return total;
+}
 function tdStatus(t){
   if(t.complete)return 'Complete';
   if(t.progress===100)return 'Work reported · awaiting packing';
@@ -5181,9 +5197,10 @@ async function tdRenderWork(host){
         <summary><strong>${esc(t.stage_name)} · ${esc(t.task_snapshot.task_name)}</strong>
           <span>${esc(owner(t))} · ${esc(tdStatus(t))}</span></summary>
         <p>${esc(t.task_snapshot.instructions)}</p>
-        <p>Planned crew ${t.planned_count||'—'} · ${t.task_snapshot.minutes||'—'} min estimated</p>
-        ${(t.reports||[]).map(r=>`<p>${esc(r.actual_date)} · ${esc(r.reporter_name)} · ${r.actual_crew} people · ${r.minutes} min · ${r.percent_done}% · ${esc(r.notes)}</p>`).join('')}
+        <p>Planned crew ${t.planned_count||'—'} · ${tdDuration(t.task_snapshot.minutes)} estimated</p>
+        ${(t.reports||[]).map(r=>`<p>${esc(r.actual_date)} · ${esc(r.reporter_name)} · ${r.actual_crew} people · ${tdDuration(r.minutes)} · ${r.percent_done}% · ${esc(r.notes)}</p>`).join('')}
         ${canWrite && t.progress!==100?'<button type="button" data-report>Report Work</button>':''}
+        ${canWrite&&t.packing_required&&t.units?.some(u=>u.container_id)?'<button type="button" data-pack="">Check Packing</button>':''}
         ${t.packing_required&&!t.units?.length?'<p>Hold · No material assignment for this Stage. Review with a Manager.</p>':''}
         ${(t.units||[]).map(u=>u.container_id?`<p><button type="button" class="secondary" data-pack="${u.container_id}">${code(u.container_id)} · ${unitText(u)}</button> ${esc(u.description)}</p>`:'<p>Hold · Display without a Container.</p>').join('')}
         </details>`;
@@ -5196,6 +5213,9 @@ async function tdRenderWork(host){
   dialog.oncancel=e=>{if(busy)e.preventDefault();};
   get('[data-close]').onclick=()=>{if(!busy)dialog.close();};
   function open(t){
+    fields.onclick=fields.onkeydown=null;
+    dialog.classList.remove('td-scanning');
+    get('[data-close]').textContent='Close';
     get('dialog h2').textContent=t.stage_name+' · '+t.task_snapshot.task_name;
     error.textContent='';
     submit.hidden=false;
@@ -5211,16 +5231,22 @@ async function tdRenderWork(host){
       fields.innerHTML=`<div class="setup-board205-form-grid">
         <label>Actual work date<input name="actual_date" required type="date" value="${t.work_date}"></label>
         <label>Actual crew including Captain<input name="actual_crew" required type="number" min="1"></label>
-        <label>Elapsed minutes this report<input name="minutes" required type="number" min="1" max="1440"></label>
+        ${tdTimeFields(null,true)}
         <label>Overall percent done<input type="number" name="percent_done" required min="${t.progress||1}" max="100"></label></div>
         <label>Notes or remaining work<textarea name="notes" maxlength="2000"></textarea></label>
         ${t.packing_required?'100% records the work. The task stays open until all required units pass Check Packing and are ready for pickup.':''}`;
       form.onsubmit=async event=>{
         event.preventDefault();
         if(busy||!current())return;
+        const report=Object.fromEntries(new FormData(form));
+        const minutes=tdTotalMinutes(report);
+        if(!Number.isInteger(minutes)||minutes<1||minutes>1440){
+          error.textContent='Enter between 1 minute and 24 hours for this report.';
+          return;
+        }
         busy=submit.disabled=true;
         try{
-          await tdFieldSave(year,t,'REPORT',Object.fromEntries(new FormData(form)));
+          await tdFieldSave(year,t,'REPORT',report);
           dialog.close();
           await tdRenderWork(host);
         }catch(err){error.textContent=err.message;}
@@ -5235,21 +5261,38 @@ async function tdRenderWork(host){
   };
   function packing(taskId,id){
     let scanned=false,queue=[],inFlight;
+    dialog.classList.add('td-scanning');
+    get('[data-close]').textContent='Cancel';
+    get('dialog h2').textContent='Check Packing · '+get('dialog h2').textContent;
+    const scanInput=label=>`<label class="td-scan-prompt">${label}<input data-scan autocomplete="off" autocapitalize="off" inputmode="none" enterkeyhint="done"></label>`;
+    // Start at the task when no row was selected. Never infer the unit from a Display.
+    const hint='<small>Online scanner · Cancel keeps saved scans and exits without changing release status.</small>';
     const action=(a,name)=>`<button type="button" data-command="${a}">${name}</button>`;
     function paint(){
       const t=board.tasks.find(t=>t.task_id===taskId);
+      if(!id){
+        fields.innerHTML=scanInput('Scan the Container or Kit first')+hint+
+          t.units.filter(u=>u.container_id).map(u=>`<p>${code(u.container_id)} · ${esc(u.description)} · ${unitText(u)}</p>`).join('');
+        get('[data-scan]').focus();
+        return;
+      }
       const u=t?.units?.find(u=>u.container_id===id);
       if(!u){fields.textContent='Assignment changed. Refresh.';return;}
       const authorized=manager||Boolean(t.captain_person_id && t.captain_person_id===access.captain_person_id);
       const editing=canWrite&&scanned&&u.state==='OPEN';
       const wrong=u.seen.filter(d=>!u.expected.some(x=>x.id===d));
       fields.innerHTML=`<h3>${code(id)} · ${esc(u.description)} · ${unitText(u)}</h3>
+        ${canWrite && (!scanned||editing&&!u.kit)?scanInput(scanned?'Scan each Display':'Scan '+code(id)+' first'):''}
+        ${hint}
+        ${!u.kit?`<p><strong>${u.expected.filter(d=>u.seen.includes(d.id)).length} of ${u.expected.length} Displays scanned</strong></p>`:''}
+        <div class="td-manifest">
         ${u.kit?'Captain confirms the entire repacked kit.':u.expected.map(d=>`<div>${u.seen.includes(d.id)?'✓':'Missing'} · Display ${d.id} · ${esc(d.name)}</div>`).join('')||'<strong>Hold · No Display manifest. Manager review required.</strong>'}
+        </div>
         ${wrong.map(d=>{const x=u.unexpected.find(item=>item.id===d);return `<p>Wrong Display ${d} · ${esc(x?.name||'Unknown')} · ${x?.home?code(x.home):'Check assignment'}
           ${editing?`<button type="button" data-remove="${d}">Physically removed</button>`:''}</p>`;}).join('')}
         ${editing&&!u.kit&&!wrong.length&&!u.issue&&!u.accurate&&u.expected.length&&u.expected.every(x=>u.seen.includes(x.id))?'<p>Check other Containers for duplicate placement. Remove the wrong item and rescan it here.</p>':''}
         ${u.issue?'<strong>Hold · '+esc(u.issue)+'</strong>':''}
-        ${canWrite && (!scanned||editing&&!u.kit)?`<label>${scanned?'Scan each Display':'Scan '+code(id)+' to verify this unit'}<input data-scan autocomplete="off"></label>`:''}
+
         ${editing&&u.kit&&authorized&&!u.kit_confirmed?action('KIT','Confirm filled kit'):''}
         ${editing&&u.kit_confirmed?'Kit confirmed':''}
         ${canWrite && scanned?`<label>${u.state==='CHECKED'?'Pickup spot for release, or reason to reopen':'Exception, removal or reopening note'}<input data-note maxlength="500"></label>
@@ -5264,6 +5307,7 @@ async function tdRenderWork(host){
       queue.push({op,display_id,notes});
       if(busy)return;
       busy=true;
+      get('[data-close]').disabled=true;
       try{
         while(queue.length){
           const entry=queue.shift();
@@ -5286,7 +5330,7 @@ async function tdRenderWork(host){
       }catch(err){
         error.textContent=err.message+' · Refresh and verify before continuing. Unconfirmed entries: '+[inFlight,...queue.map(x=>x.display_id||x.op)].join(', ');
         queue=[];
-      }finally{busy=false;}
+      }finally{busy=false;get('[data-close]').disabled=false;}
     }
     fields.onclick=e=>{
       const b=e.target.closest('button');
@@ -5297,7 +5341,7 @@ async function tdRenderWork(host){
       void record(op,Number(b.dataset.remove)||null,note);
     };
     fields.onkeydown=e=>{
-      if(e.key!=='Enter'||!e.target.matches('[data-scan]'))return;
+      if(!['Enter','Tab'].includes(e.key)||!e.target.matches('[data-scan]')||!e.target.value.trim())return;
       e.preventDefault();
       const raw=e.target.value.trim();
       e.target.value='';
@@ -5305,8 +5349,20 @@ async function tdRenderWork(host){
       if(!match){error.textContent='Scan a Container or Display QR label.';return;}
       const n=Number(match[2]);
       if(!Number.isSafeInteger(n)||n<=0){error.textContent='Invalid label';return;}
+      // Wedge readers can send the first Display before BEGIN_CHECK returns.
+      // Queue behind that write only. A failed begin discards the queue.
+      if(!scanned&&busy&&inFlight==='BEGIN_CHECK'&&match[1].toUpperCase()==='DISP'){
+        if(!board.tasks.find(t=>t.task_id===taskId).units.find(u=>u.container_id===id)?.kit)void record('SCAN',n,null);
+        return;
+      }
       if(!scanned){
-        if(busy || match[1].toUpperCase()!=='CONT'||n!==id){error.textContent='Scan '+code(id)+' first.';return;}
+        const assigned=board.tasks.find(t=>t.task_id===taskId).units;
+        if(match[1].toUpperCase()!=='CONT'||(id && n!==id)||!assigned.some(u=>u.container_id===n)){
+          error.textContent=id?'Scan '+code(id)+' first.':'Scan a Container or Kit assigned to this task first.';
+          return;
+        }
+        if(busy)return;
+        id=n;
         const u=board.tasks.find(t=>t.task_id===taskId).units.find(x=>x.container_id===id);
         if(u.state==='NEW')void record('BEGIN_CHECK',null,null);
         else{scanned=true;error.textContent='Unit matched';paint();}

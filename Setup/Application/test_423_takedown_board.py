@@ -48,7 +48,7 @@ def test_board_browser():
             data=r.request.post_data_json
             t=next(t for t in tasks if t['task_id']==data['task_id'])
             unit=t.setdefault('units',[dict(container_id=80,description='Panels',state='NEW',kit=False,
-                expected=[dict(id=22,name='Panel 22')],seen=[],unexpected=[],revision=0,ready=False)])[0]
+                expected=[dict(id=22,name='Panel 22'),dict(id=23,name='Panel 23')],seen=[],unexpected=[],revision=0,ready=False)])[0]
             t.setdefault('reports',[])
             action=data['action']
             if action=='STAFF':
@@ -59,8 +59,10 @@ def test_board_browser():
             elif action=='BEGIN_CHECK':
                 unit['state']='OPEN'
             elif action=='SCAN':
-                assert data['display_id']==22
-                unit.update(seen=[22],accurate=True)
+                assert data['display_id'] in (22,23)
+                if data['display_id'] not in unit['seen']:
+                    unit['seen'].append(data['display_id'])
+                unit.update(accurate=len(unit['seen'])==2)
             elif action=='END_CHECK':
                 unit['state']='CHECKED'
             elif action=='READY':
@@ -94,7 +96,7 @@ def test_board_browser():
             return r.fulfill(json={"board":dict(session=session,stages=[stage],captains=[dict(person_id=4,display_name="Captain One")],tasks=tasks)})
         if r.request.method != "GET":
             return r.abort()
-        return r.fulfill(json=dict(version="V0.3.140-takedown-work",access=dict(can_read_setup=True,
+        return r.fulfill(json=dict(version="V0.3.141-takedown-work",access=dict(can_read_setup=True,
             can_manage_setup=True),seasons=[session],tasks=[],stages=[stage],
             board=dict(session=session,crews=[],tasks=[],work_days=[],dependencies=[],assignments=[],captain_candidates=[])))
     with pw.sync_playwright() as engine:
@@ -152,6 +154,7 @@ def test_board_browser():
         p.select_option('dialog[open] [name=captain_person_id]','4')
         p.fill('dialog[open] [name=headcount]','6')
         p.click('dialog[open] [type=submit]')
+        p.wait_for_selector("dialog[open]",state="detached")
         p.wait_for_selector('[data-work-day="2027-01-08"] [data-drag="2"]')
         assert len(writes)==before+1 and writes[-1]['task_id']==2
         assert writes[-1]['staff_revision']==0
@@ -212,19 +215,34 @@ def test_board_browser():
         p.click('#td-board-view [data-td="WORK"]')
         p.click('[data-job="2"] summary')
         p.click('[data-job="2"] [data-report]')
-        for field,value in [('actual_crew','4'),('minutes','30'),('percent_done','100')]:
+        for field,value in [('actual_crew','4'),('hours','1'),('minutes','60'),('percent_done','100')]:
             p.fill(f'#td-execution [name="{field}"]',value)
+        assert not p.locator('#td-execution [name=minutes]').evaluate('(el)=>el.checkValidity()')
+        p.fill('#td-execution [name=minutes]','30')
         p.click('#td-execution [type=submit]')
         p.wait_for_selector('[data-job="2"] summary:has-text("awaiting packing")')
         p.click('[data-job="2"] summary')
-        p.click('[data-pack="80"]')
+        assert '1 hr 30 min' in p.inner_text('[data-job="2"]')
+        p.click('[data-job="2"] [data-pack=""]')
         def scan(code):
             p.fill('[data-scan]',code)
             p.press('[data-scan]','Enter')
+        scan('DISP:22')
+        scan('CONT:81')
+        assert not p.locator('[data-command]').count()
+        p.get_by_role('button',name='Cancel',exact=True).click()
+        p.click('[data-job="2"] [data-pack=""]')
         scan('CONT:80')
         p.wait_for_selector('[data-command="ISSUE"]')
         assert not p.locator('[data-command="END_CHECK"]').count()
         scan('DISP:22')
+        p.get_by_text('1 of 2 Displays scanned',exact=True).wait_for()
+        assert not p.locator('[data-command="END_CHECK"]').count()
+        p.click('#td-execution [data-close]')
+        p.click('[data-job="2"] summary')
+        p.click('[data-pack="80"]')
+        scan('CONT:80')
+        scan('https://test.invalid/scan/DISP/23')
         p.click('[data-command="END_CHECK"]')
         p.wait_for_selector('[data-command="READY"]')
         assert 'awaiting packing' in p.inner_text('[data-job="2"] summary')

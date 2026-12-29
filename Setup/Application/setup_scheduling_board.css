@@ -2389,3 +2389,11 @@ html[data-theme="dark"] .setup-board205-grid .setup-board205-cell[data-crew-lett
 #td-execution [data-fields] button{margin:.35rem}
 #td-execution [data-scan]{font-size:1.1rem}
 #td-execution [role=alert]{font-weight:700}
+
+/* Keep the scanner and exit reachable above long Display lists on tablets. */
+#td-execution dialog.td-scanning {width:min(46rem,96vw);max-height:94dvh;overflow:auto}
+#td-execution .td-scanning .td-manifest {max-height:30dvh;overflow:auto;line-height:1.65}
+#td-execution .td-scan-prompt {font-size:1.1rem;font-weight:700}
+#td-execution .td-scan-prompt input {width:100%;min-height:44px;font-size:1.2rem}
+#td-execution .td-scanning button {min-height:44px;margin:4px}
+#td-execution .td-scanning [role=alert] {font-weight:bold}
