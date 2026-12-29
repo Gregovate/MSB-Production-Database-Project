@@ -52,13 +52,21 @@ Tom and Mark use one Pick List. Set the physical scan point once per work sessio
 | Physical scan point and evidence | Handler sees | Effect of accepted scan |
 |---|---|---|
 | Workshop, empty for Takedown with an outstanding pick | Take to park and show the next scheduled stop | Record outbound pick once. Keep arrival outstanding. |
-| Park holding area, empty physically unloaded | Show actual holding location and next Stage if known. Keep Stage delivery open. | Record temporary arrival. Allow the already loaded December 30 trailer without a pickup event. Flag missing pickup and never backfill it. |
+| Park holding area, empty physically unloaded | Show actual holding location and next Stage if known. Keep Stage delivery open. | Record temporary arrival. Accept arrival without a prior pick on every load. Keep the missing pick visible in history without interrupting the handler. |
 | Assigned Stage, empty delivered | In place and show expected Display names and IDs for packing | Confirm placement only. |
 | Park, packing open or unresolved | Hold and show discrepancies | No release or normal receipt. |
 | Stage, final packing passed and unit released | Move to Food Collection for trailer loading | Add to ready queue. Release alone does not prove arrival at Food Collection. |
 | Food Collection, packed and released | Staged for Workshop | Record actual staging time. Keep outstanding until received. |
 | Workshop, packed and released or Captain released kit | Receive and show permanent Home prominently | Record loaded receipt once even if staging was skipped. Preserve contents and flag missing expected staging for review. Kits may return directly. |
 | Workshop, already received | Already received and show Home | No repeat movement. Physical put-away remains separate. |
+
+### Location precedence for Setup and Takedown
+
+A pick is useful evidence, never a prerequisite for recording a physical location. Accept a valid Container or Kit observation at a known stop even if it was never picked, never scheduled or last seen somewhere else. Use the normal scanner with the current stop visible. The west lot shortcut is temporary. Do not ask the handler to recreate a missed move.
+
+The latest valid physical observation by capture time sets current location. Preserve earlier events, including delayed offline uploads, without letting them overwrite a later scan. Replaying one event ID cannot create another move. A later scan at a different stop is new evidence even when both stops have the same movement status. Keep the actual stop visible if it differs from the planned destination. Remove stale Workshop pickup demand for a unit already in the park, but retain unmet delivery stops. Location alone does not verify packing, release a unit, change Home or complete a task.
+
+Acceptance: no pick, 08:45 west lot, 09:15 assigned Stage. Sync the 08:45 observation last. Both observations remain in history, the Stage stays current and no Workshop pick is invented. Repeat with a direct Stage scan without either earlier event and with two distinct holding stops.
 
 ### Direction and duplicate protection
 
