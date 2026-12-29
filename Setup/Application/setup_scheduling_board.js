@@ -4726,6 +4726,34 @@ async function board205LoadTakedown(view, restore=false) {
   }
   const matches=(t,q)=>[t.stage_name,t.phase,t.task_name,t.task_snapshot?.task_name,t.instructions,t.specialist,
     t.phase==='NETWORK'&&year===2026?'Rich':'',captain(t.captain_person_id)].join(' ').toLowerCase().includes(q);
+  // Mirror #423's same-Stage ordering check against the entire annual plan,
+  // even when a search hides the paired task. PostgreSQL still guards concurrent edits.
+  const paired=(t,phase)=>data.tasks.find(other=>other.stage_id===t.stage_id && other.phase===phase);
+  const taskLabel=t=>'Task '+t.task_id+' · '+t.task_name;
+  const when=t=>t.work_date+' '+t.shift;
+  function conflict(t,day,shift,remove=false){
+    if(t.phase==='PANELS' && !remove){
+      const cords=paired(t,'CORDS');
+      if(!cords)return 'Add a cords task for this Stage in the Takedown catalog first.';
+      if(!cords.scheduled)return taskLabel(cords)+(cords.active?
+        ' is unscheduled. Schedule it first. The same shift is allowed, with cords first.':
+        ' is retired. Reactivate and schedule it first.');
+      if(day && day+' '+shift<when(cords))return taskLabel(cords)+' is scheduled '+when(cords)+'. Choose that shift or later for panels.';
+    }
+    if(t.phase==='CORDS'){
+      const panels=paired(t,'PANELS');
+      if(panels?.scheduled && (remove || (day && day+' '+shift>when(panels))))
+        return taskLabel(panels)+' is scheduled '+when(panels)+'. '+(remove?'Unschedule panels first.':'Choose that shift or earlier for cords, or move panels later first.');
+    }
+    return '';
+  }
+  function prerequisite(t){
+    if(t.phase!=='PANELS')return '';
+    const cords=paired(t,'CORDS');
+    if(!cords?.scheduled)return 'Blocked · '+conflict(t);
+    return 'Cords · Task '+cords.task_id+' · '+when(cords)+' · Panels may start in that shift.';
+  }
+
   const card = t => {
     const assigned = t.scheduled;
     const task = assigned ? t.task_snapshot : t;
@@ -4735,6 +4763,7 @@ async function board205LoadTakedown(view, restore=false) {
     return `<article class="td-task ${assigned?'setup-board205-assignment':'setup-board205-task-card'}" draggable="${Boolean(writable && t.active)}" data-drag="${t.task_id}">
       <strong>Task ${t.task_id} · ${esc(task.task_name)}</strong>${!t.active ? ' · Retired' : ''}
       <div class="setup-board205-meta">${esc(t.stage_name)} · Stage-level</div>
+      ${t.phase==='PANELS'?`<div class="setup-board205-meta ${conflict(t)?'setup-board205-warning':''}">${esc(prerequisite(t))}</div>`:''}
       ${specialist ? `<strong class="td-specialist">Technician · ${t.phase==='NETWORK'?'Network cables':'Controllers'} · ${esc(owner)}</strong>` : ''}
       <div class="setup-board205-meta">${esc(details.join(' · '))}</div>
       ${task.instructions?`<div class="setup-board205-meta"><strong>Reusable notes:</strong> ${esc(task.instructions)}</div>`:''}
@@ -4891,10 +4920,11 @@ async function board205LoadTakedown(view, restore=false) {
       captain_person_id:key ? (Number(key)||null) : (t.captain_person_id||null)};
   }
   function openSlot(slot,t){
-    editTask(root.querySelector('[data-td="SCHEDULE"][data-key="'+t.task_id+'"]'),'SCHEDULE');
+    editTask(null,'SCHEDULE',t);
     for(const [name,value] of Object.entries(destination(slot,t))){
       if(form.elements[name]) form.elements[name].value=value??'';
     }
+    form.elements.work_date.dispatchEvent(new Event('input'));
   }
   root.ondrop=async e=>{
     const slot=e.target.closest('[data-slot]');
@@ -4905,7 +4935,7 @@ async function board205LoadTakedown(view, restore=false) {
     e.stopPropagation();
     // As in Setup, an existing crew is already a complete destination.
     // Review changed catalog snapshots or a new Captain before saving.
-    if(!slot.dataset.crew || (t.scheduled && t.task_snapshot.revision!==t.revision)){
+    if(!slot.dataset.crew || conflict(t,slot.dataset.slot,slot.dataset.shift) || (t.scheduled && t.task_snapshot.revision!==t.revision)){
       openSlot(slot,t);
       return;
     }
@@ -4949,7 +4979,7 @@ async function board205LoadTakedown(view, restore=false) {
       dialog.querySelector('h2').textContent = slot.dataset.slot+' · '+slot.dataset.shift;
       form.querySelector('[data-fields]').innerHTML = options.length ?
         '<label>Unscheduled task<select name="choice">'+options.map(t=>
-        '<option value="'+t.task_id+'">'+esc(t.stage_name)+' · '+(t.staffing_class==='TECHNICIAN'?'Technician · ':'')+esc(t.task_name)+'</option>').join('')+'</select></label>' :
+        '<option value="'+t.task_id+'">'+esc(t.stage_name)+' · '+(t.staffing_class==='TECHNICIAN'?'Technician · ':'')+esc(taskLabel(t))+(conflict(t,slot.dataset.slot,slot.dataset.shift)?' · Blocked':'')+'</option>').join('')+'</select></label>' :
         'No unscheduled tasks here. Save starter tasks or choose another Stage.';
       form.querySelector('[role=alert]').textContent='';
       const next=form.querySelector('[type=submit]');
@@ -4990,9 +5020,9 @@ async function board205LoadTakedown(view, restore=false) {
     if (!writable) return;
     editTask(b,action);
   };
-  function editTask(b,action) {
-    if(!b || !current() || !writable) return;
-    const t = action==='HERE'?{stage_id:Number(b.dataset.key)}:data.tasks.find(row=>row.task_id===Number(b.dataset.key)) || {};
+  function editTask(b,action,selected=null) {
+    if(!current() || !writable) return;
+    const t = selected || (action==='HERE'?{stage_id:Number(b.dataset.key)}:data.tasks.find(row=>row.task_id===Number(b.dataset.key)) || {});
     if(action==='HERE') action='CREATE';
     const save = form.querySelector('[type=submit]');
     const message = form.querySelector('[role=alert]');
@@ -5000,7 +5030,9 @@ async function board205LoadTakedown(view, restore=false) {
     save.disabled = false;
     save.textContent = 'Save';
     message.textContent = '';
-    dialog.querySelector('h2').textContent = b.textContent + (t.task_name ? ' · ' + t.task_name : '');
+    const verb=b?.textContent || (t.scheduled?'Reschedule':'Schedule');
+    dialog.querySelector('h2').textContent = t.task_id ? verb+' · '+t.stage_name+' · '+taskLabel(t) : verb;
+    if(action==='SCHEDULE')save.textContent='Save Task '+t.task_id;
     const stageField = `<label>Stage<select required name="stage_id"><option value="">Choose Stage</option>
       ${options(data.stages,'stage_id','stage_name',t.stage_id || stage.value)}</select></label>`;
     const fields = action === 'INITIALIZE' ? '<p>Save '+missing+' missing reusable tasks across all Stages, including those outside this filter? Existing edits and schedules will be kept. No dates or crews will be assigned.</p>' :
@@ -5029,6 +5061,35 @@ async function board205LoadTakedown(view, restore=false) {
       if (form.elements.crew) form.elements.crew.closest('label').firstChild.textContent = 'Technicians';
       message.textContent = t.phase==='CONTROLLERS' ? 'Technician · Controllers · Unassigned' : 'Technician · Network cables' + (year===2026 ? ' · Rich' : '');
     }
+    // Surface ordering before Save. Changing the shift rechecks the selected day.
+    if(action==='SCHEDULE' || action==='UNSCHEDULE'){
+      const update=()=>{
+        const issue=conflict(t,form.elements.work_date?.value,form.elements.shift?.value,action==='UNSCHEDULE');
+        save.disabled=Boolean(issue);
+        message.textContent=issue || (action==='SCHEDULE'?prerequisite(t):'');
+        const cords=t.phase==='PANELS' && paired(t,'CORDS');
+        if(issue && cords?.active && !cords.scheduled){
+          const first=document.createElement('button');
+          first.type='button';
+          first.textContent='Schedule Task '+cords.task_id+' first';
+          first.onclick=()=>{
+            // Carry the proposed slot over for review. Save only the displayed task.
+            const slot=new FormData(form);
+            editTask(null,'SCHEDULE',cords);
+            for(const name of ['work_date','shift','captain_person_id','delivery_date'])
+              form.elements[name].value=slot.get(name)||'';
+            form.elements.work_date.dispatchEvent(new Event('input'));
+          };
+          message.append(document.createElement('br'),first);
+        }
+      };
+      if(t.phase==='PANELS'||t.phase==='CORDS'){
+        form.elements.work_date?.addEventListener('input',update);
+        form.elements.shift?.addEventListener('change',update);
+        update();
+      }
+    }
+
     form.onsubmit = async e => {
       e.preventDefault();
       if (!current() || save.disabled) return;
@@ -5037,12 +5098,14 @@ async function board205LoadTakedown(view, restore=false) {
       for (const field of ['minutes','crew','captain_person_id','delivery_date']) if (payload[field]==='') payload[field]=null;
       if (action==='EDIT') payload.active = form.elements.active.checked;
       save.disabled = true;
+      for(const node of form.querySelectorAll('[data-fields] input,[data-fields] select')) node.disabled=true;
       try {
         await api(endpoint, commandOptions('POST',payload));
         dialog.close();
         if (current()) await board205LoadTakedown(view,true);
       } catch (error) {
         message.textContent = error.message;
+        for(const node of form.querySelectorAll('[data-fields] input,[data-fields] select')) node.disabled=false;
         save.disabled = false;
       }
     };
