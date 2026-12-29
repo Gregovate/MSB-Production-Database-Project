@@ -432,13 +432,13 @@ def test_release_identity_and_offline_shells_are_synchronized():
 
     assert 'PRODUCTION_VERSION = "V0.3.129-qc-peer-gates"' in backend
     assert "const CLIENT_BUILD = 'V0.3.129-qc-peer-gates';" in guard
-    assert "msb-setup-pick-mode-v19-local-calendar" in pick_sw
+    assert "msb-setup-pick-mode-v20-west-lot-423" in pick_sw
     assert "setup_pick_mode.css?v=2026-10-01.5" in pick_sw
     assert "setup_pick_mode.css?v=2026-10-01.5" in pick_html
     assert "setup_pick_list.js?v=2026-11-11.111" in pick_sw
     assert "setup_pick_list.js?v=2026-11-11.111" in pick_html
-    assert "setup_pick_mode.js?v=2026-10-06.1" in pick_sw
-    assert "setup_pick_mode.js?v=2026-10-06.1" in pick_html
+    assert "setup_pick_mode.js?v=2026-12-29.423" in pick_sw
+    assert "setup_pick_mode.js?v=2026-12-29.423" in pick_html
     assert "msb-setup-record-location-v24-local-calendar" in location_sw
     assert "setup_record_location.css?v=2026-10-10.62" in location_sw
     assert "setup_record_location.css?v=2026-10-10.62" in location_html

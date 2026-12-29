@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import psycopg2
 from flask import Blueprint, Response, jsonify, request
@@ -255,6 +256,35 @@ def api_setup_container_contents() -> Response:
     return jsonify(container=contents)
 
 
+def _west_arrival(payload: dict, email: str) -> dict:
+    """Translate only the authorized 2026 advance stop into #88 location evidence."""
+    # A distinct command fails closed on old servers. Never accept client-specified
+    # contents, Stage, destination or pick flags for this temporary stop.
+    if (payload.get("operation") != "TAKEDOWN" or payload.get("season_year") != 2026
+            or payload.get("asset_type") != "CONTAINER" or payload.get("training")
+            or type(payload.get("asset_id")) is not int or payload["asset_id"] <= 0
+            or payload.get("capture_method") not in ("HID_SCAN", "MANUAL_ENTRY")
+            or type(payload.get("offline_captured")) is not bool
+            or str(payload.get("captured_operator_email") or "").lower() != email.lower()
+            or any(key in payload for key in ("destination_stage_id", "destination_location_note",
+                   "display_placement", "unloaded_display_ids", "reconciliation"))):
+        raise SetupCommandError("Check west lot operator, operation, season and Container ID")
+    zone = ZoneInfo("America/Chicago")
+    observed = datetime.fromisoformat(required_timestamp(
+        payload.get("occurred_at"), "occurred_at").replace("Z", "+00:00")).astimezone(zone)
+    now = datetime.now(zone)
+    if (observed.date().isoformat() not in ("2026-12-30", "2026-12-31")
+            or (observed - now).total_seconds() > 300
+            or (not payload["offline_captured"] and observed.date() != now.date())):
+        raise SetupCommandError("Check local scan date for December 30–31 advance staging")
+    result = {key: payload.get(key) for key in (
+        "season_year", "client_event_id", "asset_type", "asset_id", "occurred_at",
+        "device_id", "captured_operator_email", "capture_method", "offline_captured")}
+    return dict(result, movement_action="STAGED",
+                destination_location_note="Food Collection parking lot — west side",
+                notes="TAKEDOWN 2026 | WEST_LOT_ARRIVAL | temporary hold")
+
+
 @setup_movement_api.post("/api/setup/movements")
 def api_setup_movement_record() -> tuple[Response, int] | Response:
     require_setup_command()
@@ -264,6 +294,10 @@ def api_setup_movement_record() -> tuple[Response, int] | Response:
     season_year = positive_int(payload.get("season_year"), "season_year")
     asset_type = normalize_asset_type(payload.get("asset_type"))
     asset_id = positive_int(payload.get("asset_id"), "asset_id")
+    if payload.get("movement_action") == "WEST_LOT_ARRIVAL":
+        payload = _west_arrival(payload, email)
+    elif payload.get("operation") == "TAKEDOWN":
+        raise SetupCommandError("Unsupported Takedown movement")
     movement_action = normalize_action(payload.get("movement_action"))
     offline_captured = bool(payload.get("offline_captured", False))
     if (asset_type == "CONTROLLER") != (movement_action == "CONTROLLER_MOVE"):

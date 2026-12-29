@@ -79,7 +79,7 @@
     }
     networkState.textContent = navigator.onLine
       ? 'ONLINE'
-      : 'OFFLINE — valid picks will queue locally';
+      : 'OFFLINE — scans will queue locally';
   }
 
   function applyTrainingMode() {
@@ -287,6 +287,12 @@
       error.httpStatus = response.status;
       throw error;
     }
+    // A sign-in redirect or an empty 200 response cannot acknowledge an arrival.
+    if (payload.movement_action === 'WEST_LOT_ARRIVAL' &&
+        (!data.movement?.setup_movement_event_id || data.movement.movement_action !== 'STAGED'
+         || data.movement.asset_type !== 'CONTAINER' || Number(data.movement.asset_id) !== payload.asset_id)) {
+      throw new Error('Arrival not acknowledged');
+    }
     return data.movement || {};
   }
 
@@ -370,6 +376,87 @@
     }
   }
 
+  // Only the physical stop is selected. This is never a Workshop pick.
+  const westButton = document.getElementById('west-arrival');
+  const westLog = document.getElementById('west-log');
+  const westRows = document.getElementById('west-rows');
+  const westReceipts = new Map();
+  let atWest = false;
+
+  function advanceWindow() {
+    const day = new Intl.DateTimeFormat('sv-SE', {timeZone: 'America/Chicago'}).format(new Date());
+    return seasonSelect.value === '2026' && ['2026-12-30', '2026-12-31'].includes(day);
+  }
+
+  function showWestResult(payload, state) {
+    const item = westReceipts.get(payload.asset_id);
+    if (item && item.event === payload.client_event_id) {
+      item.row.textContent = 'C' + String(payload.asset_id).padStart(3, '0') + ' · ' + state;
+    }
+  }
+
+  async function recordWest(raw, method) {
+    const text = method === 'MANUAL_ENTRY' ? raw.replace(/^C?(\d+)$/i, 'CONT:$1') : raw;
+    const id = parseIdentity(text);
+    if (!id || id.asset_type !== 'CONTAINER' || method === 'TOUCH_SELECT') {
+      return setFeedback('blocked', 'Scan a physical Container or Kit, or enter its printed number.');
+    }
+    if (!advanceWindow() && !trainingMode) {
+      return setFeedback('blocked', 'Outside advance staging dates. Stop and check the date.');
+    }
+    if (trainingMode) return setFeedback('success', id.identity + ' · TRAINING · NOT RECORDED');
+    if (westReceipts.has(id.asset_id)) {
+      return setFeedback('warning', id.identity + ' · already listed. Check the result below.');
+    }
+    const payload = {...movementPayload(id, method), operation: 'TAKEDOWN',
+      movement_action: 'WEST_LOT_ARRIVAL'};
+    if (!payload.captured_operator_email || !bridge()?.access?.().can_move_setup_assets) {
+      return setFeedback('blocked', 'Sign in with movement access before recording arrivals.');
+    }
+    const row = document.createElement('li');
+    westRows.prepend(row);
+    westReceipts.set(id.asset_id, {row, event: payload.client_event_id});
+    showWestResult(payload, 'Saving…');
+    // Reserve the ID before awaiting IndexedDB so rapid scans cannot race.
+    try {
+      const pending = (await queueRows()).find(r => r.asset_type === 'CONTAINER'
+        && r.asset_id === id.asset_id && r.movement_action === payload.movement_action
+        && r.season_year === payload.season_year);
+      if (pending) {
+        westReceipts.get(id.asset_id).event = pending.client_event_id;
+        showWestResult(pending, pending.queue_status === 'FAILED' ? 'Needs review' : 'Already pending');
+        if (atWest) setFeedback('warning', id.identity + ' · check pending queue');
+        return;
+      }
+      const result = await sendOrQueue(payload);
+      const status = result.queued ? 'Pending sync' : 'West lot recorded';
+      showWestResult(payload, status);
+      if (atWest) setFeedback(result.queued ? 'offline' : 'success', id.identity + ' · ' + status);
+    } catch (error) {
+      showWestResult(payload, 'Check before retry · ' + error.message);
+      westReceipts.delete(id.asset_id);
+      if (atWest) setFeedback('blocked', id.identity + ' · ' + error.message);
+    }
+  }
+
+  function westView(on) {
+    atWest = on;
+    westButton.hidden = active || seasonSelect.value !== '2026' || !(trainingMode || advanceWindow());
+    westLog.hidden = !on;
+    document.getElementById('pick-list').closest('section').hidden = on;
+    containersPicked.parentElement.hidden = on;
+    manualInput.placeholder = on ? 'C034 or 034' : 'CONT:34 or DISP:323';
+    manualInput.inputMode = on ? 'numeric' : 'text';
+    manualGo.textContent = on ? 'Record' : 'Use';
+    if (on) {
+      pickModeTitle.textContent = 'WEST LOT · 2026 TAKEDOWN' + (trainingMode ? ' · TRAINING' : '');
+      setFeedback('ready', 'Scan after unloading · temporary hold only');
+    } else {
+      applyTrainingMode();
+    }
+    updateNetwork();
+  }
+
   function resetScanEntry() {
     clearScanTimer();
     scanBuffer = '';
@@ -380,6 +467,12 @@
     const submitted = String(raw || '').trim();
     resetScanEntry();
 
+    if (!active) return;
+    if (atWest) {
+      // Return keyboard focus to HID capture after a manual Enter.
+      manualInput.blur();
+      return recordWest(submitted, captureMethod);
+    }
     const identity = parseIdentity(submitted);
     if (!identity) {
       setFeedback('blocked', 'INVALID IDENTITY — expected CONT:<id>, DISP:<id>, or a permanent scan URL.');
@@ -431,7 +524,8 @@
     }
   }
 
-  function startPicking() {
+  function startPicking(event) {
+    if (active) return;
     const access = bridge() && bridge().access ? bridge().access() : {};
     if (!access.can_move_setup_assets) {
       panel.hidden = false;
@@ -448,8 +542,10 @@
       'ready',
       'READY — scan the next Pick List item'
     );
+    westView(event?.currentTarget === westButton);
     refreshPanelCounts();
     void refreshQueueState();
+    if (atWest && navigator.onLine && !trainingMode) void syncQueue();
   }
 
   function stopPicking() {
@@ -458,6 +554,9 @@
     clearScanTimer();
     document.body.classList.remove('pick-mode-active');
     panel.hidden = true;
+    resetScanEntry();
+    westView(false);
+    if (navigator.onLine) void bridge()?.reload?.().catch(() => {});
   }
 
   async function syncQueue() {
@@ -469,8 +568,10 @@
         try {
           await postMovement(Object.assign({}, row, {offline_captured: true}));
           await deleteQueue(row.client_event_id);
+          if (row.movement_action === 'WEST_LOT_ARRIVAL') showWestResult(row, 'West lot recorded');
         } catch (error) {
           if (!error.httpStatus || error.httpStatus >= 500) break;
+          if (row.movement_action === 'WEST_LOT_ARRIVAL') showWestResult(row, 'Needs review · ' + error.message);
           await putQueue(Object.assign({}, row, {
             queue_status: 'FAILED',
             last_error: String(error.message || error)
@@ -514,6 +615,10 @@
     const identity = event.detail && event.detail.identity;
     if (active && identity) void handleIdentity(identity, 'TOUCH_SELECT');
   });
+  // Tablets may stay open overnight. Never switch a running scanner's operation.
+  window.addEventListener('focus', () => { if (!active) westView(false); });
+  westButton.addEventListener('click', startPicking);
+  westView(false);
   startButton.addEventListener('click', startPicking);
   stopButton.addEventListener('click', function () {
     if (trainingMode) {

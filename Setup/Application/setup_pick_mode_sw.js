@@ -1,13 +1,13 @@
 'use strict';
 
-const CACHE_NAME = 'msb-setup-pick-mode-v19-local-calendar';
+const CACHE_NAME = 'msb-setup-pick-mode-v20-west-lot-423';
 const SHELL = [
   './',
   'assets/setup_pick_list.css?v=2026-10-05.1',
   'assets/setup_pick_mode.css?v=2026-10-01.5',
   'assets/qrcode.min.js?v=1',
   'assets/setup_pick_list.js?v=2026-11-11.111',
-  'assets/setup_pick_mode.js?v=2026-10-06.1'
+  'assets/setup_pick_mode.js?v=2026-12-29.423'
 ];
 
 self.addEventListener('install', function (event) {
