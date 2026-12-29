@@ -2380,3 +2380,12 @@ html[data-theme="dark"] .setup-board205-grid .setup-board205-cell[data-crew-lett
   body:has(#td-board-view.active-view) .site-header{position:static}
   #td-board-view .setup-board205-board-heading{top:3.6rem}
 }
+
+/* Perform Work hosts one activity at a time. Keep Setup/QC controls intact. */
+#perform-view .td-execution-active > :not(#next-qc-discovery){display:none!important}
+#td-execution[hidden],#td-execution [hidden]{display:none!important}
+#td-execution .next-perform-task{padding:.7rem;margin:.5rem 0}
+#td-execution summary{cursor:pointer}
+#td-execution [data-fields] button{margin:.35rem}
+#td-execution [data-scan]{font-size:1.1rem}
+#td-execution [role=alert]{font-weight:700}

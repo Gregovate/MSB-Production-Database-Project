@@ -2582,11 +2582,13 @@ function nextQcEnsureDiscovery() {
       <div class="next-qc-toolbar">
       <div class="next-qc-tabs" role="group" aria-label="Perform Work activity">
         <button type="button" class="small secondary" id="next-qc-work-tab">Scheduled Work</button>
+        <button type="button" class="small secondary" id="td-perform-tab">Takedown Work</button>
         <button type="button" class="small secondary" id="next-qc-check-tab">QC Check</button>
         <button type="button" class="small secondary" id="next-qc-fixes-tab">QC Repairs Needed</button>
       </div>
       <a id="next-qc-report" class="next-qc-report" target="_blank" rel="noopener" title="All findings and history, including completed areas">Punch list / PDF</a>
       </div>
+      <div id="td-execution" hidden></div>
       <div id="next-qc-content" hidden>
         <div class="next-qc-filterbar" id="next-qc-filterbar">
         <div id="next-qc-area-filters" class="next-qc-tabs" role="group" aria-label="QC auditor assignments"></div>
@@ -2600,6 +2602,10 @@ function nextQcEnsureDiscovery() {
         <p class="muted">Final QC approval remains gated by actual prerequisites and an approved test; repairs alone never complete QC.</p>
       </div>`;
     toolbar.insertBefore(section, toolbar.firstChild);
+    el('td-perform-tab').addEventListener('click', () => {
+      nextQcDiscovery.mode = 'takedown';
+      renderNextExecution();
+    });
     el('next-qc-work-tab').addEventListener('click', () => {
       nextQcDiscovery.mode = 'work';
       renderNextExecution();
@@ -2644,6 +2650,17 @@ function nextQcEnsureDiscovery() {
         void window.setupQcRenderCurrent({preserveDraft:true});
       }
     });
+  }
+  const td=nextQcDiscovery.mode==='takedown';
+  el('td-execution').hidden=!td;
+  el('td-perform-tab').setAttribute('aria-pressed',String(td));
+  toolbar.classList.toggle('td-execution-active',td);
+  if(td){
+    el('next-qc-content').hidden=true;
+    el('next-qc-report').hidden=true;
+    for(const id of ['next-qc-work-tab','next-qc-check-tab','next-qc-fixes-tab']) el(id).setAttribute('aria-pressed','false');
+    void tdRenderWork(el('td-execution'));
+    return;
   }
   const qc = nextQcDiscovery.mode !== 'work';
   const fixes = nextQcDiscovery.mode === 'fixes';

@@ -622,3 +622,18 @@ def takedown_materials_read():
     response = jsonify(materials=repo().takedown_materials(required_year(),manager=manager))
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@setup_scheduling_board_api.post("/api/setup/scheduling-board/takedown/field")
+def takedown_field_save():
+    """Keep staffing Manager-only. The #061 actor function authorizes field reporting."""
+    require_setup_command()
+    data = json_body()
+    action = data.get("action")
+    if data.get("operation") != "TAKEDOWN" or action not in (
+        "STAFF","REPORT","BEGIN_CHECK","SCAN","KIT","ISSUE","RESOLVE","REMOVE","END_CHECK","READY","REOPEN"
+    ):
+        raise SetupCommandError("Choose a Takedown field action")
+    _, email, _ = require_manager() if action == "STAFF" else require_reader()
+    repo().takedown_field(email,required_int(data.get("season_year"),"season_year"),data)
+    return jsonify(saved=True)

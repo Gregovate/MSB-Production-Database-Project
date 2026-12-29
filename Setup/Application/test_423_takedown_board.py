@@ -43,6 +43,31 @@ def test_board_browser():
             return r.abort()
         if path.endswith((".css",".js",".html")):
             return r.fulfill(path=root / path)
+        if path=='field':
+            from setup_scheduling_board_repository import takedown_completion
+            data=r.request.post_data_json
+            t=next(t for t in tasks if t['task_id']==data['task_id'])
+            unit=t.setdefault('units',[dict(container_id=80,description='Panels',state='NEW',kit=False,
+                expected=[dict(id=22,name='Panel 22')],seen=[],unexpected=[],revision=0,ready=False)])[0]
+            t.setdefault('reports',[])
+            action=data['action']
+            if action=='STAFF':
+                t['planned_count']=data['headcount']
+            elif action=='REPORT':
+                t['reports'].append(dict(**data,reporter_name='Captain One'))
+                t['reports'][-1]['percent_done']=int(data['percent_done'])
+            elif action=='BEGIN_CHECK':
+                unit['state']='OPEN'
+            elif action=='SCAN':
+                assert data['display_id']==22
+                unit.update(seen=[22],accurate=True)
+            elif action=='END_CHECK':
+                unit['state']='CHECKED'
+            elif action=='READY':
+                assert data['notes']=='North end'
+                unit.update(ready=True,state='READY',pickup_spot=data['notes'])
+            takedown_completion(t)
+            return r.fulfill(json={'saved':True})
         if path == "takedown":
             if r.request.method == "POST":
                 data = r.request.post_data_json
@@ -67,7 +92,7 @@ def test_board_browser():
             return r.fulfill(json={"board":dict(session=session,stages=[stage],captains=[dict(person_id=4,display_name="Captain One")],tasks=tasks)})
         if r.request.method != "GET":
             return r.abort()
-        return r.fulfill(json=dict(version="V0.3.138-takedown-parallel",access=dict(can_read_setup=True,
+        return r.fulfill(json=dict(version="V0.3.139-takedown-work",access=dict(can_read_setup=True,
             can_manage_setup=True),seasons=[session],tasks=[],stages=[stage],
             board=dict(session=session,crews=[],tasks=[],work_days=[],dependencies=[],assignments=[],captain_candidates=[])))
     with pw.sync_playwright() as engine:
@@ -173,4 +198,55 @@ def test_board_browser():
         p.eval_on_selector(pane,"e=>e.scrollTop=e.scrollHeight")
         p.wait_for_function("!document.querySelector('[data-current-day]').textContent.includes('DAY 1 ·')")
         assert p.eval_on_selector(pane,"e=>Math.abs(e.querySelector('.setup-board205-board-heading').getBoundingClientRect().top-e.getBoundingClientRect().top)<5")
+        # Crew size belongs to a shift, and 100% never releases a unit.
+        p.fill('[data-count-for="2"]','5')
+        p.press('[data-count-for="2"]','Tab')
+        p.wait_for_function("document.querySelector('[data-work-day] .td-staff')?.textContent.includes('5 volunteers')")
+        p.click('#td-board-view [data-td="WORK"]')
+        p.click('[data-job="2"] summary')
+        p.click('[data-job="2"] [data-report]')
+        for field,value in [('actual_crew','4'),('minutes','30'),('percent_done','100')]:
+            p.fill(f'#td-execution [name="{field}"]',value)
+        p.click('#td-execution [type=submit]')
+        p.wait_for_selector('[data-job="2"] summary:has-text("awaiting packing")')
+        p.click('[data-job="2"] summary')
+        p.click('[data-pack="80"]')
+        def scan(code):
+            p.fill('[data-scan]',code)
+            p.press('[data-scan]','Enter')
+        scan('CONT:80')
+        p.wait_for_selector('[data-command="ISSUE"]')
+        assert not p.locator('[data-command="END_CHECK"]').count()
+        scan('DISP:22')
+        p.click('[data-command="END_CHECK"]')
+        p.wait_for_selector('[data-command="READY"]')
+        assert 'awaiting packing' in p.inner_text('[data-job="2"] summary')
+        p.fill('[data-note]','North end')
+        p.click('[data-command="READY"]')
+        p.wait_for_selector('[data-ready] summary:has-text("1 park-wide")')
+        p.click('#td-execution [data-close]')
+        assert not p.locator('[data-job="2"]').count()
+        p.check('#td-execution [data-completed]')
+        assert 'Complete' in p.inner_text('[data-job="2"] summary')
+        p.click('#next-qc-work-tab')
+        assert not p.is_visible('#td-execution')
         browser.close()
+
+
+def test_shared_unit_reopening_and_unknown_assignments():
+    from setup_scheduling_board_repository import takedown_completion
+    shared = {"ready": True}
+    other = {"ready": False}
+    def complete(units, progress=100, phase="PANELS"):
+        task = dict(phase=phase, scheduled=True, reports=[dict(percent_done=progress)], units=units)
+        takedown_completion(task)
+        return task["complete"]
+    assert not complete([]) and not complete([{"ready": None}])
+    assert complete([shared]) and not complete([shared, other])
+    assert not complete([shared], 75)
+    assert complete([shared], phase="CORDS")
+    other["ready"] = True
+    assert complete([shared, other])
+    shared["ready"] = False
+    assert not complete([shared]) and not complete([shared, other])
+    assert complete([], phase="NETWORK")

@@ -1603,7 +1603,46 @@ class SetupSchedulingBoardRepository:
                 LEFT JOIN ops.takedown_plan p ON p.task_id=t.task_id AND p.setup_session_id=%s
                 ORDER BY s.stage_name,t.phase='PANELS',t.phase<>'CORDS',t.task_name,t.task_id
             """, (session["setup_session_id"] if session else None,))
-            return dict(session=session,stages=stages,captains=captains,tasks=[dict(row) for row in cur.fetchall()])
+            tasks = [dict(row) for row in cur.fetchall()]
+            sid = session["setup_session_id"] if session else None
+            cur.execute("SELECT * FROM ops.takedown_staff WHERE setup_session_id=%s", (sid,))
+            staffing = {(str(r["work_date"]),r["shift"],r["captain_key"]):r for r in cur.fetchall()}
+            cur.execute("""
+                SELECT task_id,actual_date::text,actual_crew,minutes,percent_done,notes,reporter_name,
+                       work_date::text,shift,captain_person_id,reported_at::text
+                FROM ops.takedown_report WHERE setup_session_id=%s ORDER BY report_id
+            """,(sid,))
+            reports = {}
+            for row in cur.fetchall():
+                reports.setdefault(row["task_id"], []).append(dict(row))
+            cur.execute("""
+                SELECT r.task_id,r.container_id,k.description,k.kit,k.expected,k.seen,k.issue,k.pickup_spot,
+                       k.kit_confirmed,k.state,k.revision,k.accurate,
+                       (k.state='READY' AND k.accurate AND k.pickup_spot IS NOT NULL) AS ready,
+                       ARRAY(SELECT jsonb_build_object('id',d.display_id,'name',d.display_name,'home',d.container_id)
+                         FROM ref.display d WHERE d.display_id=ANY(k.seen) AND NOT d.display_id=ANY(k.expected_ids)) AS unexpected
+                FROM ops.takedown_required r LEFT JOIN ops.takedown_pack_status k USING(setup_session_id,container_id)
+                WHERE r.setup_session_id=%s ORDER BY r.task_id,r.container_id
+            """,(sid,))
+            units = {}
+            for row in cur.fetchall():
+                units.setdefault(row["task_id"], []).append(dict(row))
+            for task in tasks:
+                key = (task["work_date"],task["shift"],task["captain_person_id"] or 0)
+                staff = staffing.get(key,{}) if task["staffing_class"]=="GENERAL" else {}
+                task.update(planned_count=staff.get("headcount"),staff_revision=staff.get("revision",0),
+                            reports=reports.get(task["task_id"],[]),units=units.get(task["task_id"],[]))
+                takedown_completion(task)
+            return dict(session=session,stages=stages,captains=captains,tasks=tasks)
+
+    def takedown_field(self, email: str, year: int, data: dict) -> None:
+        """Bind the authenticated operator and exact assignment at the database boundary."""
+        from psycopg2.extras import Json
+        with self.write_connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT ops.takedown_field(%s,%s,%s::jsonb)",(email,year,Json(data)))
+            conn.commit()
+
+
 
     def plan_takedown(self, email: str, year: int, data: dict) -> None:
         """All writes go through the Manager command, never direct table DML."""
@@ -1716,3 +1755,12 @@ def takedown_routes(units, reasons, manager=False, season_year=None):
                 u.pop(key,None)
         rows.append(u)
     return rows
+
+
+def takedown_completion(task):
+    """A report is labor evidence. Release is checked live, including shared units."""
+    progress = task["reports"][-1]["percent_done"] if task["reports"] else 0
+    required = task["phase"] in ("PANELS","CORDS")
+    ready = bool(task["units"]) and all(u.get("ready") for u in task["units"])
+    task.update(progress=progress,packing_required=required,
+                complete=bool(task["scheduled"] and progress==100 and (not required or ready)))
