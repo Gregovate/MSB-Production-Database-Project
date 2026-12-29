@@ -26,7 +26,7 @@ def test_pick_to_manager_and_back():
     root=Path(__file__).parent
     stage=dict(stage_id=15,stage_name='Church')
     session=dict(session_status='PLANNING',season_year=2026)
-    u=dict(container_id=68,description='Power kit',linked_stage_ids=[15],container_type_id=2,revision=0,manual=False,location_code='A-01',
+    u=dict(container_id=68,description='Power kit',needed_date=None,linked_stage_ids=[15],container_type_id=2,revision=0,manual=False,location_code='A-01',
            movement_status='RETURNED',last_movement_at='2026-11-20',current_stage_id=None,current_location_note=None)
     writes=[]
     def respond(r):
@@ -71,7 +71,7 @@ def test_pick_to_manager_and_back():
         p.click('[data-unit="68"]')
         assert p.input_value('#override-destination')=='15'
         p.fill('#override-pick-by','2026-12-30')
-        p.fill('#override-needed-for','2027-01-02')
+        assert not p.is_visible('#override-needed-for')
         p.fill('#override-reason','Early delivery')
         p.click('#override-submit')
         p.get_by_text('Saved for Takedown',exact=False).wait_for()
@@ -79,6 +79,9 @@ def test_pick_to_manager_and_back():
         assert p.locator('.material-row').count()==1
         p.click('#production-report-button')
         p.wait_for_selector('.pick-record')
+        assert 'needed_date' not in writes[0]
+        p.select_option('#date-filter','2026-12-30')
+        assert p.locator('.pick-record').count()==1
         assert not p.is_visible('.delayed-filter')
         p.select_option('#pick-status-filter','PARK')
         assert p.locator('.pick-record').count()==0

@@ -794,6 +794,7 @@ function board205StopAutoScroll() {
   if (setupBoard205State.dragAutoScrollFrame != null) {
     window.cancelAnimationFrame(setupBoard205State.dragAutoScrollFrame);
   }
+  setupBoard205State.dragStillActive = null;
   setupBoard205State.dragAutoScrollPane = null;
   setupBoard205State.dragAutoScrollClientY = null;
   setupBoard205State.dragAutoScrollFrame = null;
@@ -803,7 +804,7 @@ function board205AutoScrollTick() {
   setupBoard205State.dragAutoScrollFrame = null;
   const pane = setupBoard205State.dragAutoScrollPane;
   const clientY = setupBoard205State.dragAutoScrollClientY;
-  if (!pane || clientY == null || !setupBoard205State.dragged || !pane.isConnected) {
+  if (!pane || clientY == null || !setupBoard205State.dragStillActive?.() || !pane.isConnected) {
     board205StopAutoScroll();
     return;
   }
@@ -837,11 +838,12 @@ function board205AutoScrollTick() {
   setupBoard205State.dragAutoScrollFrame = window.requestAnimationFrame(board205AutoScrollTick);
 }
 
-function board205AutoScrollPane(pane, event) {
-  if (!pane || !setupBoard205State.dragged) {
+function board205AutoScrollPane(pane, event, active=()=>Boolean(setupBoard205State.dragged)) {
+  if (!pane || !active()) {
     board205StopAutoScroll();
     return;
   }
+  setupBoard205State.dragStillActive = active;
   setupBoard205State.dragAutoScrollPane = pane;
   setupBoard205State.dragAutoScrollClientY = event.clientY;
   if (setupBoard205State.dragAutoScrollFrame == null) {
@@ -2184,15 +2186,19 @@ function board205Day(day) {
 // A day header nested inside a scrolled/clipped day cannot substitute for the
 // always-visible current-day identity in the right-hand scheduling pane.
 function board205UpdateStickyDay() {
-  const heading = document.querySelector('.setup-board205-board-heading');
+  const heading = document.querySelector('#setup-board205-right .setup-board205-board-heading');
   const label = document.getElementById('setup-board205-current-day');
-  const pane = document.querySelector('.setup-board205-right');
+  const pane = document.getElementById('setup-board205-right');
   const days = [...document.querySelectorAll('#setup-board205-days .setup-board205-day[data-day-id]')];
+  board205ShowDay(heading,label,pane,days,'No matching Setup Days');
+}
+
+function board205ShowDay(heading,label,pane,days,emptyText){
   if (!heading || !label || !pane) return;
   const height = heading.getBoundingClientRect().height;
   pane.style.setProperty('--setup-board205-sticky-heading-height', height + 'px');
   if (!days.length) {
-    label.textContent = 'No matching Setup Days';
+    label.textContent = emptyText;
     return;
   }
   // Changes when the following day reaches the bottom of the shared sticky
@@ -2213,7 +2219,7 @@ function board205UpdateStickyDay() {
 
 let board205StickyDayWindowBound = false;
 function board205BindStickyDay() {
-  const pane = document.querySelector('.setup-board205-right');
+  const pane = document.getElementById('setup-board205-right');
   if (!pane) return;
   if (pane.dataset.stickyDayBound !== 'true') {
     pane.dataset.stickyDayBound = 'true';
@@ -4537,7 +4543,7 @@ function board205InstallView() {
     board205CollapseScheduledSearchResults();
     board205RevealScheduledAssignment(first);
   });
-  document.querySelectorAll('.setup-board205-backlog, .setup-board205-right').forEach((pane) => {
+  document.querySelectorAll('#setup-board205-backlog, #setup-board205-right').forEach((pane) => {
     pane.addEventListener('dragover', (event) => board205AutoScrollPane(pane, event), true);
   });
   document.getElementById('setup-board205-print')?.addEventListener('click', () => window.print());
@@ -4628,7 +4634,7 @@ if (document.getElementById('schedule-view')?.classList.contains('active-view'))
 // never enter Setup's drag, assignment or completion handlers.
 let tdRequest = 0;
 let tdStage = '';
-async function board205LoadTakedown(view) {
+async function board205LoadTakedown(view, restore=false) {
   const root = document.getElementById(view + '-view');
   const year = Number(appState.seasonYear);
   const token = ++tdRequest;
@@ -4637,7 +4643,15 @@ async function board205LoadTakedown(view) {
   const esc = board205Esc;
   const current = () => token === tdRequest && year === Number(appState.seasonYear)
     && root.classList.contains('active-view');
-  root.textContent = 'Loading Takedown planning…';
+  const prior=restore && !catalog ? {
+    board:root.querySelector('.setup-board205-board').scrollTop,
+    queue:root.querySelector('.setup-board205-backlog').scrollTop,
+    pane:root.querySelector('[data-tablet-pane]').dataset.tabletPane,
+    sort:root.querySelector('[data-sort]').value,empty:root.querySelector('[data-empty]').checked,
+    find:root.querySelector('[data-find]').value,query:root.querySelector('[data-query]').value,
+    tech:Boolean(root.querySelector('[data-list] details[open]'))
+  }:null;
+  if(!prior) root.textContent = 'Loading Takedown planning…';
   let data;
   try {
     data = (await api(endpoint + '?season_year=' + year)).board;
@@ -4679,11 +4693,11 @@ async function board205LoadTakedown(view) {
       <label class="setup-board205-search">Task name${searchBox}</label>${button('CLEAR','Clear')}</div>
       <div class="setup-board205-queue" data-queue></div></aside>
       <div class="setup-board205-right"><section class="card setup-board205-planning-header">
-      ${header}<p role="status" data-summary></p>
+      ${header}<p role="status" data-summary></p><strong data-placement role="alert"></strong>
       <div class="setup-board205-actions">${button('SWITCH','Open Takedown catalog')}${button('PICKS','Takedown Pick List')}${button('REFRESH','Refresh')}
       <label><input type="checkbox" checked data-empty> Empty days</label></div></section>
       <section class="card setup-board205-board"><div class="setup-board205-board-heading"><div class="setup-board205-board-title-row">
-      <h3>Rolling Work Days</h3><label class="setup-board205-scheduled-search">Find scheduled task<input data-find type="search" placeholder="Stage, task name, or Captain"></label></div></div>
+      <h3>Rolling Work Days</h3><strong class="setup-board205-current-day" data-current-day></strong><label class="setup-board205-scheduled-search">Find scheduled task<input data-find type="search" placeholder="Stage, task name, or Captain"></label></div></div>
       <div class="setup-board205-days" data-list></div></section></div></div></div>`}
 
     <dialog class="setup-board205-dialog"><form><h2></h2><div data-fields></div>
@@ -4729,6 +4743,19 @@ async function board205LoadTakedown(view) {
         (t.active ? button('SCHEDULE',assigned ? 'Reschedule' : 'Schedule',t.task_id) : '') +
         (assigned ? button('UNSCHEDULE','Unschedule',t.task_id) : '')}</div></article>`;
   };
+  const board=root.querySelector('.setup-board205-board');
+  function updateDay(){
+    if(board && current())board205ShowDay(board.querySelector('.setup-board205-board-heading'),
+      board.querySelector('[data-current-day]'),board,[...list.querySelectorAll('[data-work-day]')],'No matching days');
+  }
+  if(board){
+    board.onscroll=updateDay;
+    list.addEventListener('toggle',updateDay,true);
+    // Bind once per pane, detach window listeners when it is replaced.
+    root.tdEvents?.abort();
+    root.tdEvents=new AbortController();
+    for(const type of ['resize','scroll']) window.addEventListener(type,updateDay,{passive:true,signal:root.tdEvents.signal});
+  }
   function render() {
     tdStage = stage.value;
     const tasks = data.tasks.filter(t => matches(t,query.value.trim().toLowerCase()) && (!tdStage || String(t.stage_id) === tdStage) && (catalog || t.active || t.scheduled));
@@ -4785,7 +4812,7 @@ async function board205LoadTakedown(view) {
       const groups=[...new Set(work.map(group))];
       function group(t){return t.staffing_class==='TECHNICIAN'?'TECH':t.captain_person_id||'TBD';}
       const weekday=new Date(day+'T12:00:00Z').toLocaleDateString('en-US',{weekday:'short',timeZone:'UTC'}).toUpperCase();
-      return `<section class="setup-board205-day" data-work-day="${day}">
+      return `<section class="setup-board205-day" data-work-day="${day}" data-day-label="TAKEDOWN DAY ${i+1} · ${weekday} · ${day}">
         <div class="setup-board205-day-header"><strong>TAKEDOWN DAY ${i+1} · ${weekday} · ${day}</strong>
         <span class="setup-board205-badge">${work.length?'PLANNED':'EMPTY'}</span></div>
         <div class="td-staff">${shifts.map(h=>h+': '+work.filter(t=>t.shift===h).length+' tasks').join(' · ')}</div>
@@ -4797,41 +4824,127 @@ async function board205LoadTakedown(view) {
           const letter=String.fromCharCode(65+j);
           return `<div class="setup-board205-crew-row"><div class="setup-board205-crew-label" data-crew-letter="${letter}">
           <strong>${key==='TECH'?'Technicians':'Crew '+letter+' · '+esc(captain(key))}</strong></div>
-          ${shifts.map(h=>`<div class="setup-board205-cell" data-crew-letter="${letter}">${work.filter(t=>group(t)===key && t.shift===h).map(card).join('')}</div>`).join('')}</div>`;
+          ${shifts.map(h=>`<div class="setup-board205-cell" data-crew-letter="${letter}" data-slot="${day}" data-shift="${h}" data-crew="${key}">
+            ${writable?`<button type="button" class="small secondary" data-add-slot>+ ${h} task</button>`:''}
+            ${work.filter(t=>group(t)===key && t.shift===h).map(card).join('')}</div>`).join('')}</div>`;
         }).join('')}</div></div></section>`;
     }).join('');
+    updateDay();
   }
   for(const tab of root.querySelectorAll('[data-td-pane]')) tab.onclick=()=>{
+    requestAnimationFrame(updateDay);
     root.querySelector('.setup-board205-main').dataset.tabletPane=tab.dataset.tdPane;
     for(const node of root.querySelectorAll('[data-td-pane]')) node.setAttribute('aria-pressed',String(node===tab));
   };
   const query=root.querySelector('[data-query]');
   query.oninput=render;
   for(const node of root.querySelectorAll('[data-sort],[data-empty],[data-find]')) node.oninput=render;
+  // Share Setup edge scrolling. Keep the dragged Takedown ID out of Setup's assignment state.
+  let dragged=null, target=null, pending=false;
+  const feedback=root.querySelector('[data-placement]');
+  function accepts(slot,t){
+    return slot && t && (!slot.dataset.crew ||
+      (slot.dataset.crew==='TECH')===(t.staffing_class==='TECHNICIAN'));
+  }
+  function highlight(slot){
+    if(target===slot)return;
+    target?.classList.remove('drop-target');
+    target=slot;
+    target?.classList.add('drop-target');
+  }
+  function finishDrag(){
+    highlight(null);
+    dragged=null;
+    board205StopAutoScroll();
+    root.querySelector('.dragging')?.classList.remove('dragging');
+  }
   root.ondragstart=e=>{
     const row=e.target.closest('[data-drag]');
-    if(row) e.dataTransfer.setData('application/x-msb-takedown',row.dataset.drag);
+    if(!row || pending || !current() || !writable)return;
+    dragged=data.tasks.find(t=>t.task_id===Number(row.dataset.drag) && t.active);
+    if(!dragged)return;
+    e.dataTransfer.effectAllowed='move';
+    e.dataTransfer.setData('application/x-msb-takedown',row.dataset.drag);
+    row.classList.add('dragging');
   };
-  root.ondragover=e=>{if(e.target.closest('[data-slot]')) e.preventDefault();};
-  root.ondrop=e=>{
+  root.ondragend=finishDrag;
+  root.ondragleave=e=>{
+    if(!root.contains(e.relatedTarget)){highlight(null);board205StopAutoScroll();}
+  };
+  root.ondragover=e=>{
+    if(!dragged)return;
     const slot=e.target.closest('[data-slot]');
-    if(!slot) return;
+    const pane=e.target.closest('.setup-board205-board,.setup-board205-backlog');
+    board205AutoScrollPane(pane,e,()=>Boolean(dragged && current()));
+    if(!accepts(slot,dragged)){highlight(null);return;}
     e.preventDefault();
-    const id=Number(e.dataTransfer.getData('application/x-msb-takedown'));
-    const source=root.querySelector('[data-td="SCHEDULE"][data-key="'+id+'"]');
-    if(!source || !current() || dialog.open) return;
-    source.click();
-    form.elements.work_date.value=slot.dataset.slot;
-    form.elements.shift.value=slot.dataset.shift;
+    e.dataTransfer.dropEffect='move';
+    highlight(slot);
   };
+  function destination(slot,t){
+    const key=slot.dataset.crew;
+    const day=slot.dataset.slot;
+    // A same-day shift move must not change an earlier material request.
+    const delivery=t.scheduled && t.delivery_date<t.work_date && t.delivery_date<=day ? t.delivery_date : null;
+    return {work_date:day,shift:slot.dataset.shift,delivery_date:delivery,
+      captain_person_id:key ? (Number(key)||null) : (t.captain_person_id||null)};
+  }
+  function openSlot(slot,t){
+    editTask(root.querySelector('[data-td="SCHEDULE"][data-key="'+t.task_id+'"]'),'SCHEDULE');
+    for(const [name,value] of Object.entries(destination(slot,t))){
+      if(form.elements[name]) form.elements[name].value=value??'';
+    }
+  }
+  root.ondrop=async e=>{
+    const slot=e.target.closest('[data-slot]');
+    const t=dragged;
+    finishDrag();
+    if(!accepts(slot,t) || pending || !current() || !writable)return;
+    e.preventDefault();
+    e.stopPropagation();
+    // As in Setup, an existing crew is already a complete destination.
+    // Review changed catalog snapshots or a new Captain before saving.
+    if(!slot.dataset.crew || (t.scheduled && t.task_snapshot.revision!==t.revision)){
+      openSlot(slot,t);
+      return;
+    }
+    const dest=destination(slot,t);
+    if(t.scheduled && t.work_date===dest.work_date && t.shift===dest.shift &&
+      (t.captain_person_id||null)===dest.captain_person_id)return;
+    pending=true;
+    feedback.textContent='Saving '+t.task_name+'…';
+    try{
+      await api(endpoint,commandOptions('POST',{operation:'TAKEDOWN',season_year:year,
+        action:'SCHEDULE',task_id:t.task_id,stage_id:t.stage_id,revision:t.revision,
+        plan_revision:t.plan_revision,...dest}));
+      if(current())await board205LoadTakedown(view,true);
+    }catch(error){
+      feedback.textContent=error.message;
+    }finally{pending=false;}
+  };
+
   stage.onchange = render;
+  if(prior){
+    query.value=prior.query;
+    root.querySelector('[data-find]').value=prior.find;
+    root.querySelector('[data-sort]').value=prior.sort;
+    root.querySelector('[data-empty]').checked=prior.empty;
+    root.querySelector('[data-td-pane="'+prior.pane+'"]').click();
+  }
   render();
+  if(prior){
+    list.querySelector('details').open=prior.tech;
+    board.scrollTop=prior.board;
+    root.querySelector('.setup-board205-backlog').scrollTop=prior.queue;
+    updateDay();
+  }
   root.querySelector('[data-close]').onclick = () => dialog.close();
   // Save against the version opened. Never replay an edit across a season change.
   root.onclick = event => {
-    const slot = event.target.closest('button[data-slot]');
+    if(pending)return;
+    const slot = event.target.closest('button[data-slot],[data-add-slot]')?.closest('[data-slot]');
     if (slot && writable && current() && !dialog.open) {
-      const options = data.tasks.filter(t=>matches(t,query.value.trim().toLowerCase()) && t.active && !t.scheduled && (!tdStage || String(t.stage_id)===tdStage));
+      const options = data.tasks.filter(t=>accepts(slot,t) && matches(t,query.value.trim().toLowerCase()) && t.active && !t.scheduled && (!tdStage || String(t.stage_id)===tdStage));
       dialog.querySelector('h2').textContent = slot.dataset.slot+' · '+slot.dataset.shift;
       form.querySelector('[data-fields]').innerHTML = options.length ?
         '<label>Unscheduled task<select name="choice">'+options.map(t=>
@@ -4845,9 +4958,7 @@ async function board205LoadTakedown(view) {
         e.preventDefault();
         const selected=form.elements.choice.value;
         // Keep focus in this dialog while moving from the picker to the assignment.
-        editTask(root.querySelector('[data-td="SCHEDULE"][data-key="'+selected+'"]'), 'SCHEDULE');
-        form.elements.work_date.value=slot.dataset.slot;
-        form.elements.shift.value=slot.dataset.shift;
+        openSlot(slot,options.find(t=>t.task_id===Number(selected)));
       };
       dialog.showModal();
       return;
@@ -4928,7 +5039,7 @@ async function board205LoadTakedown(view) {
       try {
         await api(endpoint, commandOptions('POST',payload));
         dialog.close();
-        if (current()) await board205LoadTakedown(view);
+        if (current()) await board205LoadTakedown(view,true);
       } catch (error) {
         message.textContent = error.message;
         save.disabled = false;

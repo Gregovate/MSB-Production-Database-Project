@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS ops.takedown_override (
     container_id integer NOT NULL REFERENCES ref.container(container_id),
     stage_id integer NOT NULL REFERENCES ref.stage(stage_id),
     delivery_date date NOT NULL,
-    needed_date date NOT NULL CHECK (needed_date >= delivery_date),
+    needed_date date CHECK (needed_date >= delivery_date),
     reason text NOT NULL CHECK (length(btrim(reason)) BETWEEN 1 AND 500),
     active boolean NOT NULL DEFAULT true, revision integer NOT NULL DEFAULT 1,
     PRIMARY KEY (setup_session_id,container_id),
@@ -54,6 +54,8 @@ CREATE TABLE IF NOT EXISTS ops.takedown_override (
     created_by text NOT NULL DEFAULT current_user, updated_by text NOT NULL DEFAULT current_user,
     created_by_person_id integer REFERENCES ref.person, updated_by_person_id integer REFERENCES ref.person
 );
+-- Manual demand has a Pick By date. Do not invent a work date for it.
+ALTER TABLE ops.takedown_override ALTER COLUMN needed_date DROP NOT NULL;
 REVOKE ALL ON ops.takedown_override FROM PUBLIC;
 GRANT SELECT ON ops.takedown_override TO fieldwiring_app;
 DO $audit$
@@ -103,14 +105,14 @@ BEGIN
             WHERE setup_session_id=sid AND container_id=(p_data->>'container_id')::integer
                 AND revision=(p_data->>'revision')::integer AND active;
         ELSE
-            workday := (p_data->>'needed_date')::date;
+            workday := nullif(p_data->>'needed_date','')::date;
             delivery := (p_data->>'delivery_date')::date;
-            IF workday IS NULL OR delivery IS NULL OR delivery>workday OR
+            IF delivery IS NULL OR delivery>workday OR
                 extract(year FROM delivery) NOT IN (p_year,p_year+1) OR
                 extract(year FROM workday) NOT IN (p_year,p_year+1) OR
                 extract(dow FROM delivery)=0 OR extract(dow FROM workday)=0 OR
                 nullif(btrim(p_data->>'reason'),'') IS NULL THEN
-                RAISE EXCEPTION 'Check the reason, dates and Sunday exclusion' USING ERRCODE='22023';
+                RAISE EXCEPTION 'Check the reason, Pick By and Sunday exclusion' USING ERRCODE='22023';
             END IF;
             INSERT INTO ops.takedown_override AS dest
                 (setup_session_id,container_id,stage_id,delivery_date,needed_date,reason)

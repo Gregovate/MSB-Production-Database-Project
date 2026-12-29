@@ -2363,3 +2363,20 @@ html[data-theme="dark"] .setup-board205-grid .setup-board205-cell[data-crew-lett
   #td-board-view .setup-board205-right{display:grid;grid-template-rows:auto minmax(0,1fr);height:100%;min-height:0}
   #td-board-view .setup-board205-board{overflow-y:auto;min-height:0;height:100%}
 }
+
+/* Same sticky identity and visible drop feedback as the Setup workspace. */
+#td-board-view .setup-board205-cell.drop-target,
+#td-board-view .setup-board205-new-crew-drop.drop-target{outline:3px solid #159675;outline-offset:-4px;background-color:color-mix(in srgb,#16ad87 18%,var(--panel,#fff))}
+#td-board-view [data-drag=""]{cursor:default}
+#td-board-view [draggable="true"]{cursor:grab}
+#td-board-view [data-placement]:not(:empty){display:block;padding:.4rem;background:#fff2d9;color:#712e09}
+@media screen{
+  #td-board-view .setup-board205-board{padding-top:0}
+  #td-board-view .setup-board205-board-heading{position:sticky;top:0;z-index:20;background:var(--panel,#fff)}
+  #td-board-view .setup-board205-day-header{position:static}
+  #td-board-view .setup-board205-board-title-row{padding:.25rem 0}
+}
+@media screen and (max-width:1100px){
+  body:has(#td-board-view.active-view) .site-header{position:static}
+  #td-board-view .setup-board205-board-heading{top:3.6rem}
+}

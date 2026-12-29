@@ -59,13 +59,13 @@ def test_board_browser():
                                           revision=1,plan_revision=0))
                 elif data["action"] == "SCHEDULE":
                     t = next(t for t in tasks if t["task_id"]==data["task_id"])
-                    t.update(scheduled=True,work_date=data["work_date"],shift=data["shift"],
+                    t.update(scheduled=True,captain_person_id=int(data.get('captain_person_id') or 0) or None,work_date=data["work_date"],shift=data["shift"],
                              delivery_date=data["work_date"],task_snapshot=t.copy())
                 return r.fulfill(json={"saved":True})
-            return r.fulfill(json={"board":dict(session=session,stages=[stage],captains=[],tasks=tasks)})
+            return r.fulfill(json={"board":dict(session=session,stages=[stage],captains=[dict(person_id=4,display_name="Captain One")],tasks=tasks)})
         if r.request.method != "GET":
             return r.abort()
-        return r.fulfill(json=dict(version="V0.3.135-takedown-layout",access=dict(can_read_setup=True,
+        return r.fulfill(json=dict(version="V0.3.136-takedown-shifts",access=dict(can_read_setup=True,
             can_manage_setup=True),seasons=[session],tasks=[],stages=[stage],
             board=dict(session=session,crews=[],tasks=[],work_days=[],dependencies=[],assignments=[],captain_candidates=[])))
     with pw.sync_playwright() as engine:
@@ -118,7 +118,32 @@ def test_board_browser():
         p.click('dialog[open] [type=submit]')
         assert p.input_value('dialog[open] [name=work_date]')=='2027-01-01'
         assert p.input_value('dialog[open] [name=shift]')=='PM'
+        p.select_option('dialog[open] [name=captain_person_id]','4')
         p.click('dialog[open] [type=submit]')
         p.wait_for_selector("dialog[open]",state="detached")
         assert writes[-1]['task_id']==1 and writes[-1]['season_year']==2026
+        # Target real existing cells, including the empty opposite shift and a nested card.
+        p.set_viewport_size({'width':1490,'height':1080})
+        cell='[data-slot="2027-01-01"][data-crew="4"]'
+        am=cell+'[data-shift="AM"]'
+        pm=cell+'[data-shift="PM"]'
+        p.wait_for_selector(pm+' [data-drag="1"]')
+        p.drag_and_drop(pm+' [data-drag="1"]',am)
+        p.wait_for_selector(am+' [data-drag="1"]')
+        p.click(pm+' [data-add-slot]')
+        p.select_option('dialog[open] select[name="choice"]','2')
+        p.click('dialog[open] [type=submit]')
+        assert p.input_value('dialog[open] [name=shift]')=='PM'
+        assert p.input_value('dialog[open] [name=captain_person_id]')=='4'
+        p.click('dialog[open] [data-close]')
+        p.drag_and_drop('aside [data-drag="2"]',pm)
+        p.wait_for_selector(pm+' [data-drag="2"]')
+        assert writes[-1]['shift']=='PM' and writes[-1]['captain_person_id']==4
+        p.drag_and_drop(pm+' [data-drag="2"]',am+' [data-drag="1"] strong')
+        p.wait_for_selector(am+' [data-drag="2"]')
+        assert writes[-1]['shift']=='AM' and writes[-1]['captain_person_id']==4
+        pane='#td-board-view .setup-board205-board'
+        p.eval_on_selector(pane,"e=>e.scrollTop=e.scrollHeight")
+        p.wait_for_function("!document.querySelector('[data-current-day]').textContent.includes('DAY 1 ·')")
+        assert p.eval_on_selector(pane,"e=>Math.abs(e.querySelector('.setup-board205-board-heading').getBoundingClientRect().top-e.getBoundingClientRect().top)<5")
         browser.close()

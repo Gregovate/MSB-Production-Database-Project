@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'msb-setup-pick-mode-v24-takedown-layout';
+const CACHE_NAME = 'msb-setup-pick-mode-v25-takedown-shifts';
 const SHELL = [
   './',
   'assets/setup_pick_list.css?v=2026-10-05.1',

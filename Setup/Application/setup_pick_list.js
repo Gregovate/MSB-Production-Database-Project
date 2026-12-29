@@ -820,7 +820,7 @@
   const groups = {WORKSHOP:'Workshop picks',PARK:'In-park moves',VERIFY:'Verify location',
     HOLD:'Hold · standalone display or volunteer trailer power',SHARED:'Shared stops · review order',IN_TRANSIT:'In transit',IN_PLACE:'At required Stage'};
   function renderTD() {
-    const all=readiness.items.filter(u=>!dateFilter.value || u.stops.some(s=>s.needed_date===dateFilter.value));
+    const all=readiness.items.filter(u=>!dateFilter.value || u.stops.some(s=>(s.needed_date||s.delivery_date)===dateFilter.value));
     const rows=all.filter(u=>!pickStatusFilter.value || u.route===pickStatusFilter.value);
     const stage=id=>readiness.stages.find(s=>s.stage_id===id)?.stage_name || 'Check Stage';
     statusLine.textContent='Takedown · '+seasonSelect.value+' show · '+rows.length+' physical units';
@@ -841,10 +841,10 @@
           <div class="pick-state">${u.manual?'Manager override':'Scheduled'}</div></td>
           <td><strong>${esc(u.location_code||'Unknown')}</strong><div>Last known · ${esc(from)} · ${esc(formatObservedAt(u.last_movement_at))}</div></td>
           <td>${key==='SHARED'?'Review order':esc(stage(next.stage_id))}</td>
-          <td>${esc(next.delivery_date)}</td><td>${esc(next.needed_date)}</td>
+          <td>${esc(next.delivery_date)}</td><td>${esc(next.needed_date||"—")}</td>
           <td class="qr-cell"><div class="pick-qr" data-payload="${esc(qr)}"></div></td></tr>
           <tr class="pick-reasons-row"><td colspan="6"><details class="reasons"><summary>${esc(next.reason)} · ${u.stops.length} request(s)</summary>
-          ${u.stops.map(s=>`<p>${esc(stage(s.stage_id))} · Deliver by ${esc(s.delivery_date)} · Needed ${esc(s.needed_date)} · ${esc(s.reason)}</p>`).join('')}</details></td></tr></tbody>`;
+          ${u.stops.map(s=>`<p>${esc(stage(s.stage_id))} · Deliver by ${esc(s.delivery_date)}${s.needed_date?" · Needed "+esc(s.needed_date):""} · ${esc(s.reason)}</p>`).join('')}</details></td></tr></tbody>`;
       }).join('')+'</table></div>';
     }).join('') || '<p>No Takedown demand for this selection. Schedule a Stage or request a Manager override.</p>';
     renderQrCodes();
@@ -860,9 +860,10 @@
     readiness.physical_items=readiness.items.filter(u=>u.route==='WORKSHOP').map(u=>({
       physical_type:'CONTAINER',physical_id:u.container_id,current_observation:{movement_status:'RETURNED'}
     }));
+    dateFilter.closest('label').firstChild.textContent='Work date / manual Pick By ';
     const prior=dateFilter.value;
     dateFilter.replaceChildren(new Option('All scheduled dates',''));
-    for(const d of [...new Set(readiness.items.flatMap(u=>u.stops.map(s=>s.needed_date)))].sort()) dateFilter.add(new Option(d,d));
+    for(const d of [...new Set(readiness.items.flatMap(u=>u.stops.map(s=>s.needed_date||s.delivery_date)))].sort()) dateFilter.add(new Option(d,d));
     dateFilter.value=prior;
     const priorRoute=pickStatusFilter.value;
     pickStatusFilter.replaceChildren(new Option('All material',''),...Object.entries(groups).map(([k,v])=>new Option(v,k)));

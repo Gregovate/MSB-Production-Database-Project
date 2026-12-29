@@ -581,7 +581,7 @@
           <div class="material-stage"><strong>${esc(stage(stop?.stage_id)||'No planned destination')}</strong>
           <div class="muted">Linked · ${esc(u.linked_stage_ids?.map(stage).join(', ')||'None')}</div></div>
           <div class="material-timing"><strong>Pick By</strong><div>${esc(stop?.delivery_date||'Not scheduled')}</div>
-          <strong>Needed For</strong><div>${esc(stop?.needed_date||'—')}</div></div>
+          ${stop?.needed_date?'<strong>Needed For</strong><div>'+esc(stop.needed_date)+'</div>':''}</div>
           <div class="material-home"><strong>Current</strong><div>${esc(u.current_stage||u.current_location_note||u.movement_status||'Unknown')}</div></div>
           <div class="material-contents"><strong>Needed for</strong>${u.stops.map(s=>'<div>'+esc(stage(s.stage_id))+' · '+esc(s.reason)+'</div>').join('')||'<div>Unscheduled</div>'}</div>
           <div class="actions"><button data-unit="${u.container_id}">${u.manual?'Edit override':'Add to Pick List'}</button>
@@ -618,7 +618,7 @@
       const payload={operation:'TAKEDOWN',season_year:Number(requestedSeason),action:cancel?'CANCEL_OVERRIDE':'OVERRIDE',
         container_id:u.container_id,revision:u.revision};
       if(!cancel) Object.assign(payload,{stage_id:destinationInput.value,delivery_date:pickByInput.value,
-        needed_date:neededForInput.value,reason:reasonInput.value});
+        reason:reasonInput.value});
       for(const node of form.elements)node.disabled=true;
       try{
         const r=await fetch(endpoint,commandOptions('POST',payload));
@@ -642,8 +642,11 @@
       formMessage.textContent='';
       destinationInput.replaceChildren(new Option('Select destination Stage',''),...data.stages.map(s=>new Option(s.stage_name,s.stage_id)));
       destinationInput.value=u.manual?u.stage_id:stageFilter.value||(u.ids.length===1?u.ids[0]:'');
-      neededForInput.required=true;
-      neededForInput.value=u.stops[0]?.needed_date||'';
+      // A manual pick is independent of a crew assignment or scheduled work date.
+      neededForInput.required=false;
+      neededForInput.disabled=true;
+      neededForInput.closest('label').style.display='none';
+      reasonInput.placeholder='Reason for this pick';
       pickByInput.value=u.stops[0]?.delivery_date||'';
       reasonInput.value=u.manual?u.reason:'';
       dialog.showModal();
