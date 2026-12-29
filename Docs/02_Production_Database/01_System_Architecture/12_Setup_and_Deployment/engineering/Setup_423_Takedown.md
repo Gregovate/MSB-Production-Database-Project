@@ -41,6 +41,14 @@ Run [the review query](../../../../../Setup/Database/validation/setup_423_takedo
 
 Seed an independent reusable Takedown Catalog once from reviewed Setup knowledge. Preserve source IDs across merges and splits. Never insert Takedown rows into the unfiltered Setup launch set or reuse its 2026 estimate triggers. Full Manager editing must include create, duplicate, retire, scope, ordering, descriptions, procedures, resources, estimates, dependencies, Displays, containers and kits after scheduling starts. Carry corrections into 2027 Takedown. Keep day, Captain, actuals, one-off work and completed history seasonal. Never rerun conversion over edits. Review dependency direction and cycles after exclusions and consolidation. Eliminate locates and hookup details. Retain disconnect work. Return Who House before reconfiguring the Arch Trailer, then allow remaining pickups. One trailer cannot serve two crews simultaneously.
 
+## Check Packing · December 29 operator sequence
+
+This clarifies the timing of the scan-each requirement for #423. Use the existing Scan and Perform Work infrastructure. Place the empty unit at the Stage and let the crew fill it first. The designated checker then scans the Container and each removable Display physically on it. Match against authoritative contents. Keep the Container selected through rapid scans and preserve duplicate, missing, damaged, unreadable and unexpected evidence. Show the intended Container when known. Only an explicit physical removal clears a wrong item from the observed contents. Preserve that event and require a fresh scan into the correct unit. Never change permanent assignments.
+
+For a filled kit, the Captain scans its label and confirms the repacked kit as a whole. No cord or kit inventory item scans. Both flows support notes, explicit exception disposition, ending the check and reopening a held check. Ending a check never dispatches the unit. Partial stops on a shared trailer remain resumable. Require a reconciled final check, responsible operator and pickup spot before a separate Ready for Food Collection action. Reopening a check withdraws stale readiness. Verify Captain authority on the server and protect against duplicate releases and concurrent edits.
+
+Show ready units once on the pickup list. Actual Food Collection staging and Workshop receipt remain distinct scans. Preserve the approved direct kit return exception when applicable. A partial review export cannot certify production readiness. Test wrong scan, physical removal, rescan, missing items, interrupted checks, kits, role denial and replay before live use.
+
 ## Field acceptance contract
 
 - Use existing Setup and Scan. Show each physical unit once. Confirm pallets already in the park by scan. Keep a Home, last observed position and approved destination separate. Plan successive stops or a central pickup. Hold ambiguous shared units for review.
