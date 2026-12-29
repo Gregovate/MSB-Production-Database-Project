@@ -3,16 +3,25 @@
 | Document control | Value |
 |---|---|
 | Owner | Setup and Deployment #122, Takedown #423 |
-| Reviewed | 2026-12-28 |
+| Reviewed | 2026-12-29 |
 | Status | Proposed for field review. Read-only review report first. No runtime acceptance or deployment. |
 
 [Scheduling Board](Setup_Scheduling_Board_Contract_2026-09-17.md) governs shared planning.
 [Movement](Setup_88_Pick_Mode_Movement_Design_2026-09-29.md) owns physical evidence.
 For #423 the October 19 scan-each decision supersedes the October 7 proposal permitting bulk confirmation.
 
+## Implementation decision · December 29
+
+Retain the existing Setup Scheduling Board and Pick List architecture for Takedown. The HTML in the MSB Database shared drive under `takedown_testing` is a manager review copy only. Do not deploy it as a separate scheduler, picking application, scanner or system of record. Local edits do not synchronize. The 659 Display rows in that copy cannot establish complete inventories.
+
+- Keep the familiar day, Captain, equipment and rescheduling controls in `Setup/Application/setup_scheduling_board.js` and the existing board repository. Keep `Setup/Application/pick_list.html`, the material readiness API and `SetupMaterialReadinessRepository` as the scheduled demand path under #206. The existing `season_year` request alone cannot distinguish both operations. Resolve the authorized operation and show season together on the server before reading or changing work, demand, overrides, cached results or queued events. Preserve existing Setup callers. Reject ambiguous or mismatched Takedown writes. Test both operations for 2026 on the same clone.
+- A Captain schedules work once. Derive the Workshop list from that schedule. Use the established material resolver for Displays, direct Containers and kits. Group each physical unit once per pick while retaining all requesting tasks, Stages and ordered stops. Schedule delivery ahead of the work day when needed. If a task moves, recompute outstanding demand without erasing movement history or losing another crew's request. A unit already in the park needs its current position verified before deciding whether to move it.
+- Show two independent answers. **Is it in place?** Compare the required stop with a verified physical observation. A planned drop, Home or old Setup scan alone cannot satisfy it. **Is it packed correctly?** Compare the selected physical Container and each actual removable Display with the canonical assignment. Keep discrepancies visible through Workshop receipt and testing. Neither scheduling nor delivery proves contents.
+- Acceptance example: two scheduled tasks need C068. Show one kit with both reasons. Move one task to another day and preserve the remaining demand. Moving a task cannot mark the kit delivered. A confirmed kit drop cannot confirm a Display load.
+
 ## First shift
 
-Friday January 1, 2027 belongs to **show season 2026, Takedown**. Meet at the Workshop at 8:30 AM, leave at 8:45. Clear Food Collection first. A Captain must confirm the area is usable before releasing distribution. The 11:30 to noon target depends on staffing. Stage empty containers and kits for January 2 onward. Skip Sundays. Plan by day and Captain, reschedule for weather and attendance. Do not schedule collection based on a guessed drop.
+Friday January 1, 2027 belongs to **show season 2026, Takedown**. Meet at the Workshop at 8:30 AM, leave at 8:45. Clear the road by removing the car counter arches. Record where the arches are set aside, clear of staging and trailer access. Leave the car counter huts (C159 and C160) in place. Release Food Collection once the road, staging area and trailer loading access are clear. Keep C034 collection outstanding until Who House returns and the Arch Trailer is reconfigured. Verify the staged arches at loading. A Captain must confirm the area is usable before releasing distribution. The 11:30 to noon target depends on staffing. Stage empty containers and kits for January 2 onward. Skip Sundays. Plan by day and Captain, reschedule for weather and attendance. Do not schedule collection based on a guessed drop.
 
 ## Manager review before conversion
 
