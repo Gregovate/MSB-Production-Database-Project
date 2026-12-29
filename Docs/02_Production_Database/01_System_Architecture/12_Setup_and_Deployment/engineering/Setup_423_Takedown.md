@@ -178,6 +178,12 @@ Use #061 execution identity for Report Work. Retain the scheduled day, shift, St
 
 Use the #206 Stage material links and a single check per seasonal physical unit. Preserve scan, exception, physical removal, whole-kit confirmation, check end, explicit release with pickup spot, and reopen evidence. Require current operator authority and revision. A held check is never a pickup. Do not invent item scans for kits. Show the ready queue and keep transport separate.
 
+## December 29 browser review • staffing and location evidence
+
+Enter planned people including the Captain on the scheduling dialog. Use one headcount per season, date, shift and Captain (including TBD). Show existing staffing and distinguish unknown from zero. Save assignment and staffing atomically with stale edit protection. Blank leaves staffing unchanged. Show the count on each assigned card, counting each crew once in summaries.
+
+Show the route on each Pick List row and name the requested Stages on shared stops. A Setup pick alone does not prove Takedown transit. Use the current movement's Takedown Workshop pick marker. Keep unconfirmed positions in Verify location. For 2026 Entrance Arch C151, C152 and C153 the Display and Container labels identify the same physical segment. Suppress empty dispatch, preserve verification and return tracking. Retain general identity normalization for off-season review.
+
 ## Release boundary
 
 The report creates no catalog, assignments, movements or mail. Validate SQL on an isolated fixture and current disposable clone. Before operational release require role checks, annual isolation and rollover tests, shared trailer ordering, duplicate/offline replay, physical exception cases, glove and scanner rehearsal, operator SOP and acceptance. Follow existing Server Management runbooks for authorized deployment and recovery. Keep #423 open.
