@@ -44,3 +44,9 @@ footer{text-align:center;font-size:.82rem;opacity:.7}
   .material-row{grid-template-columns:1fr;grid-template-areas:"identity" "status" "stage" "timing" "home" "contents" "actions"}
   .form-grid{grid-template-columns:1fr}.reason-field{grid-column:auto}
 }
+
+/* Preserve the seven Setup columns without pushing the override action off a laptop. */
+.material-row > *, .filters label, .filters select, .form-grid > * {min-width:0;overflow-wrap:anywhere}
+@media (min-width:1151px) {
+  .material-row{grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr) minmax(0,1fr) minmax(0,.9fr) minmax(0,1.1fr) minmax(0,1.15fr) auto}
+}

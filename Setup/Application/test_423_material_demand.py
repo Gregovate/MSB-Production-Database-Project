@@ -67,6 +67,7 @@ def test_pick_to_manager_and_back():
         p.fill('#search-filter','C010')
         assert p.locator('.material-row').count()==0
         p.fill('#search-filter','C068')
+        assert p.evaluate("document.querySelector('[data-unit]').getBoundingClientRect().right <= innerWidth")
         p.click('[data-unit="68"]')
         assert p.input_value('#override-destination')=='15'
         p.fill('#override-pick-by','2026-12-30')
@@ -78,6 +79,7 @@ def test_pick_to_manager_and_back():
         assert p.locator('.material-row').count()==1
         p.click('#production-report-button')
         p.wait_for_selector('.pick-record')
+        assert not p.is_visible('.delayed-filter')
         p.select_option('#pick-status-filter','PARK')
         assert p.locator('.pick-record').count()==0
         p.select_option('#pick-status-filter','WORKSHOP')

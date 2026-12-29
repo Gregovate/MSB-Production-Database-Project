@@ -158,3 +158,6 @@ button,select{font:inherit;padding:.55rem .7rem}
 /* Keep the authenticated picker visible beside Back to Setup, including the
    compact active-scanner header. This is passive information, not a control. */
 .pick-user-identity{font-weight:700;overflow-wrap:anywhere;max-width:100%}
+
+/* Setup delays have no meaning on the Takedown route list. */
+.controls .delayed-filter[hidden]{display:none}
