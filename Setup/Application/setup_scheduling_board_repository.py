@@ -1576,3 +1576,38 @@ class SetupSchedulingBoardRepository:
             conn.commit()
             return result
 
+
+    def takedown_board(self, year: int) -> dict[str, Any]:
+        """#423: keep reusable knowledge distinct from the selected year's plan."""
+        with self.connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("""
+                SELECT setup_session_id, season_year, session_status
+                FROM ops.setup_session WHERE season_year=%s
+            """, (year,))
+            session = cur.fetchone()
+            cur.execute("""
+                SELECT s.stage_id,s.stage_name, count(t.setup_task_id) AS source_count
+                FROM ref.stage s LEFT JOIN ref.setup_task t ON t.stage_id=s.stage_id AND t.active_flag
+                GROUP BY s.stage_id,s.stage_name ORDER BY s.stage_name
+            """)
+            stages = [dict(row) for row in cur.fetchall()]
+            cur.execute("SELECT person_id,display_name FROM ref.setup_captain_person_list() ORDER BY display_name")
+            captains = [dict(row) for row in cur.fetchall()]
+            cur.execute("""
+                SELECT t.task_id,t.task_name,t.stage_id,s.stage_name,t.phase,t.instructions,
+                       t.crew,t.minutes,t.equipment,t.active,t.revision,
+                       coalesce(p.revision,0) AS plan_revision,p.scheduled,p.task_snapshot,
+                       to_char(p.work_date,'YYYY-MM-DD') AS work_date,p.shift,
+                       to_char(p.delivery_date,'YYYY-MM-DD') AS delivery_date,p.captain_person_id
+                FROM ref.takedown_task t JOIN ref.stage s USING(stage_id)
+                LEFT JOIN ops.takedown_plan p ON p.task_id=t.task_id AND p.setup_session_id=%s
+                ORDER BY s.stage_name,t.phase='PANELS',t.phase<>'CORDS',t.task_name,t.task_id
+            """, (session["setup_session_id"] if session else None,))
+            return dict(session=session,stages=stages,captains=captains,tasks=[dict(row) for row in cur.fetchall()])
+
+    def plan_takedown(self, email: str, year: int, data: dict) -> None:
+        """All writes go through the Manager command, never direct table DML."""
+        from psycopg2.extras import Json
+        with self.write_connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT ops.plan_takedown(%s,%s,%s::jsonb)", (email,year,Json(data)))
+            conn.commit()

@@ -56,7 +56,9 @@
 
   <nav class="tabs" aria-label="Setup Session views">
     <button class="tab active" data-view="review" type="button">2025 Verification</button>
-    <button class="tab" data-view="library" type="button">Reusable Task Catalog</button>
+    <button class="tab" data-view="library" type="button">Reusable Setup Task Catalog</button>
+    <button class="tab" data-view="td-catalog" type="button">Reusable Takedown Task Catalog</button>
+    <button class="tab" data-view="td-board" type="button">Takedown Scheduling Board</button>
     <button class="tab" data-view="extra-materials" type="button">Extra Materials / Inventory</button>
   </nav>
 
@@ -187,7 +189,7 @@
       <div class="section-title">
         <div>
           <div class="eyebrow">Permanent reusable Setup knowledge</div>
-          <h2>Reusable Task Catalog</h2>
+          <h2>Reusable Setup Task Catalog</h2>
         </div>
         <button id="show-add-task" type="button" class="manager-only">Add Task</button>
       </div>
@@ -217,6 +219,8 @@
     </div>
   </section>
 
+  <section id="td-catalog-view" class="view"></section>
+  <section id="td-board-view" class="view"></section>
   <section id="extra-materials-view" class="view">
     <div class="card">
       <div class="section-title">

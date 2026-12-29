@@ -1,0 +1,95 @@
+"""#423 protected Takedown planning: capability and full page browser fixtures."""
+from pathlib import Path
+import os
+from types import SimpleNamespace
+
+import pytest
+from flask import Flask
+import setup_scheduling_board_api as board_api
+from setup_api import SetupCommandError
+
+
+def test_manager_boundary(monkeypatch):
+    app = Flask(__name__)
+    app.register_blueprint(board_api.setup_scheduling_board_api)
+    posted = []
+    monkeypatch.setattr(board_api, "repo", lambda: SimpleNamespace(plan_takedown=lambda *args: posted.append(args)))
+    command = dict(operation="TAKEDOWN", season_year=2026, action="NETWORK_ALL")
+    def deny():
+        raise SetupCommandError("Manager only")
+    monkeypatch.setattr(board_api, "require_manager", deny)
+    def submit(data):
+        return app.test_client().post("/api/setup/scheduling-board/takedown", json=data,
+                                      headers={"X-MSB-Setup-Command":"1"}).status_code
+    assert submit(command) == 403
+    monkeypatch.setattr(board_api, "require_manager", lambda: (None, "manager@example.invalid", {}))
+    assert submit(dict(command, operation="SETUP")) == 403
+    assert not posted
+    assert submit(command) == 200
+    assert posted == [("manager@example.invalid",2026,command)]
+
+
+def test_board_browser():
+    """Run the production HTML and scripts against local fixtures, with no live writes."""
+    pw = pytest.importorskip("playwright.sync_api")
+    root = Path(__file__).resolve().parent
+    session = dict(season_year=2026,setup_session_id=11,active_flag=True,session_status="PLANNING")
+    stage = dict(stage_id=15,stage_name="15-Church-Bells-CH",stage_key="CH")
+    tasks = []
+    writes = []
+    def route(r):
+        path = r.request.url.split("?")[0].split("/")[-1]
+        if not r.request.url.startswith("https://test.invalid/"):
+            return r.abort()
+        if path.endswith((".css",".js",".html")):
+            return r.fulfill(path=root / path)
+        if path == "takedown":
+            if r.request.method == "POST":
+                data = r.request.post_data_json
+                writes.append(data)
+                if data["action"] == "NETWORK_ALL":
+                    tasks.append(dict(**stage,task_id=3,phase="NETWORK",active=True,task_name="Remove network cables",
+                                      revision=1,plan_revision=0,crew=1))
+                elif data["action"] == "PAIR":
+                    for i,phase in enumerate(["CORDS","PANELS"],1):
+                        tasks.append(dict(**stage,task_id=i,phase=phase,active=True,task_name=phase.title(),
+                                          revision=1,plan_revision=0))
+                elif data["action"] == "SCHEDULE":
+                    t = next(t for t in tasks if t["task_id"]==data["task_id"])
+                    t.update(scheduled=True,work_date=data["work_date"],shift=data["shift"],
+                             delivery_date=data["work_date"],task_snapshot=t.copy())
+                return r.fulfill(json={"saved":True})
+            return r.fulfill(json={"board":dict(session=session,stages=[stage],captains=[],tasks=tasks)})
+        if r.request.method != "GET":
+            return r.abort()
+        return r.fulfill(json=dict(version="V0.3.133-takedown-planning",access=dict(can_read_setup=True,
+            can_manage_setup=True),seasons=[session],tasks=[],stages=[stage],
+            board=dict(session=session,crews=[],tasks=[],work_days=[],dependencies=[],assignments=[],captain_candidates=[])))
+    with pw.sync_playwright() as engine:
+        if not os.getenv("MSB_TEST_CHROMIUM") and not Path(engine.chromium.executable_path).exists():
+            pytest.skip("Set MSB_TEST_CHROMIUM for full page review")
+        browser = engine.chromium.launch(executable_path=os.getenv("MSB_TEST_CHROMIUM"))
+        p = browser.new_page()
+        p.set_default_timeout(7000)
+        p.route("**/*",route)
+        p.goto("https://test.invalid/production.html?view=td-catalog")
+        p.wait_for_selector('#td-catalog-view [data-td="PAIR"]')
+        assert p.inner_text('[data-view="library"]') == "Reusable Setup Task Catalog"
+        for action in ("NETWORK_ALL","PAIR"):
+            p.click(f'#td-catalog-view [data-td="{action}"]')
+            if action == "PAIR":
+                p.select_option("dialog[open] select[name=stage_id]","15")
+            p.click("dialog[open] [type=submit]")
+            p.wait_for_selector("dialog[open]",state="detached")
+        p.click('[data-view="td-board"]')
+        p.click("#td-board-view summary")
+        p.get_by_text("Rich · Network specialist only",exact=True).last.wait_for()
+        p.click('#td-board-view [data-td="SCHEDULE"][data-key="3"]')
+        assert not p.locator("dialog[open] [name=captain_person_id]").count()
+        p.fill("dialog[open] [name=work_date]","2027-01-02")
+        p.click("dialog[open] [type=submit]")
+        p.wait_for_selector("dialog[open]",state="detached")
+        assert writes[-1]["season_year"]==2026 and writes[-1]["work_date"]=="2027-01-02"
+        assert "captain_person_id" not in writes[-1]
+        assert p.locator("#td-board-view aside .td-task").count()==2
+        browser.close()

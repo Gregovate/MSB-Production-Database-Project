@@ -27,7 +27,7 @@
     wrap.className = 'setup-return-library-wrap';
     wrap.hidden = true;
     wrap.innerHTML = `
-      <button id="setup-return-library" type="button" class="secondary">← Back to Reusable Task Catalog</button>
+      <button id="setup-return-library" type="button" class="secondary">← Back to Reusable Setup Task Catalog</button>
       <span class="muted">Return to the same reusable task and Catalog position.</span>
     `;
     host.insertAdjacentElement('beforebegin', wrap);
@@ -515,7 +515,7 @@
     if (!task || !appState.access?.can_manage_setup || !historicalReconstructionSelected()) return;
 
     const confirmed = window.confirm(
-      `Delete "${task.task_name}" completely from the ${appState.seasonYear} reconstruction and the Reusable Task Catalog?\n\n`
+      `Delete "${task.task_name}" completely from the ${appState.seasonYear} reconstruction and the Reusable Setup Task Catalog?\n\n`
       + 'This is intended for reconstruction mistakes only. The database will refuse the delete if actual work/progress or movement evidence exists. Material assignments must be moved or reassigned first.\n\n'
       + 'This cannot be undone.'
     );

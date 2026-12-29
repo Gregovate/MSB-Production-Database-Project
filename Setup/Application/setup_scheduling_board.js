@@ -1,6 +1,6 @@
 /* Setup #205 rolling Scheduling Board.
    This upgrades the legacy V0.3 Plan / Schedule surface without changing the
-   Reusable Task Catalog or the #132 Report Work implementation. */
+   Reusable Setup Task Catalog or the #132 Report Work implementation. */
 
 const setupBoard205State = {
   board: { session: null, work_days: [], crews: [], captain_candidates: [], work_orders: [], tasks: [], assignments: [], dependencies: [] },
@@ -4399,7 +4399,7 @@ function board205InstallView() {
           <button id="setup-board205-add-season-only" type="button" class="secondary">
             Season Task Only — this season
           </button>
-          <p class="muted">Creates annual work only. It does not enter the Reusable Task Catalog.</p>
+          <p class="muted">Creates annual work only. It does not enter the Reusable Setup Task Catalog.</p>
         </div>
         <menu><button type="button" class="secondary setup-board205-dialog-cancel">Cancel</button></menu>
       </form>
@@ -4408,7 +4408,7 @@ function board205InstallView() {
     <dialog id="setup-board205-season-dialog" class="setup-board205-dialog">
       <form id="setup-board205-season-form">
         <h3 id="setup-board205-season-heading">Add Season Task</h3>
-        <p class="muted"><strong>THIS SEASON ONLY.</strong> This work belongs only to the annual Setup Session and does not enter the Reusable Task Catalog.</p>
+        <p class="muted"><strong>THIS SEASON ONLY.</strong> This work belongs only to the annual Setup Session and does not enter the Reusable Setup Task Catalog.</p>
         <label>Task name<input id="setup-board205-season-name" type="text" required></label>
         <div class="setup-board205-form-grid">
           <label>Stage<select id="setup-board205-season-stage"></select></label>
@@ -4611,6 +4611,8 @@ function board205InstallView() {
 const board205PriorLoadSeason = loadSeason;
 loadSeason = async function loadSeasonWithSchedulingBoard(year) {
   await board205PriorLoadSeason(year);
+  const current = currentSetupViewName();
+  if (current === 'td-board' || current === 'td-catalog') await board205LoadTakedown(current);
   if (document.getElementById('schedule-view')?.classList.contains('active-view')) {
     await board205Load();
   }
@@ -4621,3 +4623,158 @@ if (document.getElementById('schedule-view')?.classList.contains('active-view'))
   void board205Load();
 }
 
+
+// #423: use #205 navigation, API, shift controls and card styling. Takedown IDs
+// never enter Setup's drag, assignment or completion handlers.
+let tdRequest = 0;
+let tdStage = '';
+async function board205LoadTakedown(view) {
+  const root = document.getElementById(view + '-view');
+  const year = Number(appState.seasonYear);
+  const token = ++tdRequest;
+  const endpoint = 'api/setup/scheduling-board/takedown';
+  const catalog = view === 'td-catalog';
+  const esc = board205Esc;
+  const current = () => token === tdRequest && year === Number(appState.seasonYear)
+    && root.classList.contains('active-view');
+  root.textContent = 'Loading Takedown planning…';
+  let data;
+  try {
+    data = (await api(endpoint + '?season_year=' + year)).board;
+  } catch (error) {
+    if (current()) root.textContent = 'Takedown planning unavailable. ' + error.message;
+    return;
+  }
+  if (!current()) return;
+  const writable = appState.access?.can_manage_setup && data.session &&
+    !['COMPLETE','HISTORICAL_VERIFICATION'].includes(data.session.session_status);
+  const button = (action, title, id = '') =>
+    `<button type="button" data-td="${action}" data-key="${id}">${title}</button>`;
+  const captain = id => data.captains.find(c => c.person_id === id)?.display_name || 'Captain TBD';
+  const options = (rows,id,name,selected) => rows.map(r =>
+    `<option value="${r[id]}" ${String(selected) === String(r[id]) ? 'selected' : ''}>${esc(r[name])}</option>`).join('');
+  root.innerHTML = `<div class="panel td-planning">
+    <div class="eyebrow">${year} show · Takedown · ${catalog ? 'Reusable across seasons' : 'Annual plan'}</div>
+    <h2>${catalog ? 'Reusable Takedown Task Catalog' : 'Takedown Scheduling Board'}</h2>
+    <div class="td-actions"><label>Stage <select data-stage><option value="">All Stages</option>
+      ${options(data.stages,'stage_id','stage_name',tdStage)}</select></label>
+      ${writable && catalog ? button('NETWORK_ALL','Add network work for every Stage') + button('PAIR','Add cords + panels') + button('CREATE','Add custom task') : ''}
+      ${button('SWITCH',catalog ? 'Schedule work' : 'Open Takedown catalog')}
+      ${button('REFRESH','Refresh')}</div>
+    <p class="muted">${!writable ? 'Read only. ' : ''}${catalog ?
+      'Add the pair for a Stage or create special work. Changes carry forward. Reschedule to apply changes to existing assignments.' :
+      'Cords first, then panels. Delivery dates are planning only. This board does not yet send picks to the Workshop.'}</p>
+    <p role="status" data-summary></p><div data-list></div>
+    <dialog class="setup-board205-dialog"><form><h2></h2><div data-fields></div>
+      <p role="alert"></p><menu><button type="button" data-close>Cancel</button><button type="submit">Save</button></menu>
+    </form></dialog></div>`;
+  const stage = root.querySelector('[data-stage]');
+  const list = root.querySelector('[data-list]');
+  const dialog = root.querySelector('dialog');
+  const form = dialog.querySelector('form');
+  const card = t => {
+    const assigned = !catalog && t.scheduled;
+    const task = assigned ? t.task_snapshot : t;
+    const specialist = t.phase === 'NETWORK';
+    const owner = task.specialist || (year === 2026 ? 'Rich' : 'Network specialist TBD');
+    const details = [!specialist && task.crew ? task.crew + ' people' : '',task.minutes ? task.minutes + ' min' : '',task.equipment].filter(Boolean);
+    return `<article class="td-task"><div class="eyebrow">${esc(t.stage_name)} · ${t.phase === 'OTHER' ? 'Special work' : t.phase}</div>
+      ${specialist ? `<strong class="td-specialist">${esc(owner)} · Network specialist only</strong>` : ''}
+      ${t.phase==='CORDS' ? '<div>Power cords only. Leave network cables and RJ45 connectors for the specialist.</div>' : ''}
+      <strong>${esc(task.task_name)}</strong>${!t.active ? ' · Retired' : ''}
+      <div>${esc(details.join(' · '))}</div><p>${esc(task.instructions)}</p>
+      ${assigned ? `<div>${specialist ? 'No volunteer crew' : esc(captain(t.captain_person_id)) + ' · Deliver by ' + esc(t.delivery_date)}</div>
+        ${task.revision !== t.revision ? '<strong>Catalog changed since scheduling</strong>' : ''}` : ''}
+      <div class="td-actions">${!writable ? '' : catalog ? button('EDIT','Edit',t.task_id)+(specialist ? '' : button('CREATE','Duplicate',t.task_id)) :
+        (t.active ? button('SCHEDULE',assigned ? 'Reschedule' : 'Schedule',t.task_id) : '') +
+        (assigned ? button('UNSCHEDULE','Unschedule',t.task_id) : '')}</div></article>`;
+  };
+  function render() {
+    tdStage = stage.value;
+    const tasks = data.tasks.filter(t => (!tdStage || String(t.stage_id) === tdStage) && (catalog || t.active || t.scheduled));
+    const network = tasks.filter(t => t.phase==='NETWORK');
+    const regular = tasks.filter(t => t.phase!=='NETWORK');
+    const planned = regular.filter(t => t.scheduled);
+    root.querySelector('[data-summary]').textContent = catalog ? tasks.length + ' reusable tasks' :
+      planned.length + ' regular tasks scheduled · ' + (regular.length - planned.length) + ' need scheduling · ' + network.filter(t=>t.scheduled).length + '/' + network.length + ' specialist tasks scheduled';
+    if (catalog) {
+      list.innerHTML = `<div class="td-cards">${tasks.map(card).join('') || 'Select a Stage and add cords + panels to begin.'}</div>`;
+      return;
+    }
+    const days = [...new Set(planned.map(t=>t.work_date))].sort();
+    const unassigned = data.stages.filter(s => (!tdStage || String(s.stage_id)===tdStage) &&
+      !network.some(t => t.active && t.stage_id===s.stage_id));
+    const specialistLane = `<details class="td-day"><summary>Network cable removal · ${year===2026?'Rich':'Specialist only'} · ${network.length} ${network.length === 1 ? 'task' : 'tasks'}</summary>
+      <p>${unassigned.length ? 'Missing active network task at ' + unassigned.map(s=>esc(s.stage_name)).join(', ') : 'Every displayed Stage has a network task.'}</p>
+      <div class="td-cards">${network.map(t => (t.scheduled ? '<strong>'+t.work_date+' · '+t.shift+'</strong>' : '<strong>Needs scheduling</strong>') + card(t)).map(c=>'<div>'+c+'</div>').join('') || 'Add network work in the Takedown catalog.'}</div></details>`;
+    list.innerHTML = specialistLane + `<div class="td-board"><aside><h3>Needs scheduling</h3>
+      ${regular.filter(t=>!t.scheduled).map(card).join('') || (regular.length ? 'All scheduled' : 'Add tasks in the Takedown catalog.')}</aside>
+      <div><h3>Rolling work days</h3>${days.map(day => `<section class="td-day">
+        <h3>${esc(board205CompactWorkDate(day))} · ${day}</h3><div class="td-shifts">
+        ${['AM','PM'].map(shift=>`<div><strong>${shift}</strong>${planned.filter(t=>t.work_date===day && t.shift===shift).map(card).join('')}</div>`).join('')}
+        </div></section>`).join('') || 'Scheduled tasks will appear here by day and shift.'}</div></div>`;
+  }
+  stage.onchange = render;
+  render();
+  root.querySelector('[data-close]').onclick = () => dialog.close();
+  // Save against the version opened. Never replay an edit across a season change.
+  root.onclick = event => {
+    const b = event.target.closest('button[data-td]');
+    if (!b || !current() || dialog.open) return;
+    const action = b.dataset.td;
+    if (action === 'SWITCH') return void navigateSetupView(catalog ? 'td-board' : 'td-catalog');
+    if (action === 'REFRESH') return void board205LoadTakedown(view);
+    if (!writable) return;
+    const t = data.tasks.find(row=>row.task_id===Number(b.dataset.key)) || {};
+    const save = form.querySelector('[type=submit]');
+    const message = form.querySelector('[role=alert]');
+    const assigned = t.scheduled;
+    save.disabled = false;
+    message.textContent = '';
+    dialog.querySelector('h2').textContent = b.textContent + (t.task_name ? ' · ' + t.task_name : '');
+    const stageField = `<label>Stage<select required name="stage_id"><option value="">Choose Stage</option>
+      ${options(data.stages,'stage_id','stage_name',t.stage_id || stage.value)}</select></label>`;
+    const fields = action === 'NETWORK_ALL' ? '<p>Add a specialist task at every Stage, including those outside this filter. Existing edits are preserved. No work is scheduled automatically.</p>' :
+      action === 'PAIR' ? stageField + '<p>Add missing cords and panels tasks. Existing edits are preserved.</p>' :
+      action === 'UNSCHEDULE' ? '<p>Remove this annual assignment and keep the reusable task?</p>' :
+      action === 'SCHEDULE' ? `<div class="setup-board205-form-grid">
+        <label>Work day<input type="date" required name="work_date" value="${assigned ? t.work_date : ''}"></label>
+        <label>Shift<select name="shift"><option>AM</option><option ${assigned && t.shift==='PM' ? 'selected' : ''}>PM</option></select></label>
+        <label>Captain<select name="captain_person_id"><option value="">Captain TBD</option>${options(data.captains,'person_id','display_name',assigned ? t.captain_person_id : '')}</select></label>
+        <label>Deliver by (blank uses work day)<input type="date" name="delivery_date" value="${assigned ? t.delivery_date : ''}"></label></div>
+        <p>Use the current catalog instructions and estimates. Sundays are excluded.</p>` :
+      `${action==='CREATE' ? stageField : esc(t.stage_name)}
+       <label>Task name<input name="task_name" maxlength="180" required value="${esc(t.task_name || '')}${action==='CREATE' && t.task_name ? ' copy' : ''}"></label>
+       <label>Instructions<textarea name="instructions" rows="4">${esc(t.instructions || '')}</textarea></label>
+       <label>Lift and equipment notes<input name="equipment" value="${esc(t.equipment || '')}"></label>
+       <div class="setup-board205-form-grid"><label>Crew<input type="number" min="1" name="crew" value="${t.crew || ''}"></label>
+       <label>Minutes<input type="number" min="1" name="minutes" value="${t.minutes || ''}"></label></div>
+       ${action==='EDIT' ? `<label><input type="checkbox" name="active" ${t.active ? 'checked' : ''}> Active for future scheduling</label>` : ''}`;
+    form.querySelector('[data-fields]').innerHTML = fields;
+    if (t.phase === 'NETWORK') {
+      // A Captain is not a proxy for a specialist. Preserve the separate work lane.
+      form.elements.captain_person_id?.closest('label').remove();
+      form.elements.delivery_date?.closest('label').remove();
+      if (form.elements.crew) form.elements.crew.readOnly = true;
+      message.textContent = year === 2026 ? 'Rich · Network specialist only' : 'Network specialist only';
+    }
+    form.onsubmit = async e => {
+      e.preventDefault();
+      if (!current() || save.disabled) return;
+      const payload = {operation:'TAKEDOWN',season_year:year,action,task_id:t.task_id,stage_id:t.stage_id,
+        revision:t.revision,plan_revision:t.plan_revision,...Object.fromEntries(new FormData(form))};
+      for (const field of ['minutes','crew','captain_person_id','delivery_date']) if (payload[field]==='') payload[field]=null;
+      if (action==='EDIT') payload.active = form.elements.active.checked;
+      save.disabled = true;
+      try {
+        await api(endpoint, commandOptions('POST',payload));
+        dialog.close();
+        if (current()) await board205LoadTakedown(view);
+      } catch (error) {
+        message.textContent = error.message;
+        save.disabled = false;
+      }
+    };
+    dialog.showModal();
+  };
+}

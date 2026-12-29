@@ -58,7 +58,7 @@
     const returnThroughCatalogOrigin = Boolean(returnButton && returnWrap && !returnWrap.hidden);
 
     const confirmed = window.confirm(
-      `Delete "${task.task_name}" completely from the Reusable Task Catalog?\n\n`
+      `Delete "${task.task_name}" completely from the Reusable Setup Task Catalog?\n\n`
       + 'Use this for reconstruction mistakes, duplicates, and bad task definitions that must not be propagated into 2026. '
       + 'The database will refuse deletion if actual work has been reported or material assignments still need to be moved.\n\n'
       + 'This cannot be undone.'

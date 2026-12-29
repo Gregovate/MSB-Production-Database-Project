@@ -2326,3 +2326,20 @@ html[data-theme="dark"] .setup-board205-grid .setup-board205-cell[data-crew-lett
   flex: 0 0 24px;
   margin: 0;
 }
+
+/* Takedown reuses the scheduling dialog and adapts its two shifts to a narrow tablet. */
+.td-planning{padding:1rem}
+.td-actions{display:flex;align-items:end;gap:.5rem;flex-wrap:wrap;margin-top:.55rem}
+.td-cards,.td-board,.td-shifts{display:grid;gap:1rem;align-items:start}
+.td-cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr))}
+.td-board{grid-template-columns:minmax(17rem,30%) minmax(0,1fr)}
+.td-shifts{grid-template-columns:repeat(2,minmax(0,1fr))}
+.td-task,.td-day{border:1px solid #8095a877;border-radius:.6rem;margin:.55rem 0;padding:.85rem;overflow-wrap:anywhere}
+.td-day{border-top:4px solid #167798}
+.td-task p{white-space:pre-line}
+.td-planning [data-fields] label{display:grid;gap:.25rem;margin:.6rem 0}
+.td-planning [data-fields] label:has(input[type=checkbox]){display:flex;align-items:center}
+.td-planning [data-fields] input:not([type=checkbox]),.td-planning select,.td-planning textarea{max-width:100%;min-width:0}
+@media(max-width:800px){.td-board,.td-shifts{grid-template-columns:1fr}}
+
+.td-specialist{display:block;color:inherit;border-left:4px solid #d59726;padding:.35rem .55rem;background:#d597261c;margin:.35rem 0}.td-day summary{cursor:pointer;font-weight:700}
