@@ -1611,3 +1611,98 @@ class SetupSchedulingBoardRepository:
         with self.write_connect() as conn, conn.cursor() as cur:
             cur.execute("SELECT ops.plan_takedown(%s,%s,%s::jsonb)", (email,year,Json(data)))
             conn.commit()
+
+    def takedown_materials(self, year: int, *, manager: bool = False) -> dict[str, Any]:
+        """#423 material demand. Never borrow Setup's manual requests or treat Home as a scan."""
+        with self.connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("SELECT setup_session_id,season_year,session_status FROM ops.setup_session WHERE season_year=%s", (year,))
+            session = cur.fetchone()
+            if not session:
+                return dict(session=None,items=[],stages=[])
+            sid = session["setup_session_id"]
+            cur.execute("SELECT stage_id,stage_name FROM ref.stage ORDER BY stage_name")
+            stages = [dict(row) for row in cur.fetchall()]
+            cur.execute("""
+                SELECT c.container_id,c.description,c.container_type_id,c.location_code,
+                       cs.current_stage_id,s.stage_name AS current_stage,cs.current_location_note,
+                       cs.movement_status,cs.last_movement_at,
+                       coalesce(o.revision,0) AS revision,o.active AS manual,o.stage_id,
+                       to_char(o.delivery_date,'YYYY-MM-DD') AS delivery_date,
+                       to_char(o.needed_date,'YYYY-MM-DD') AS needed_date,o.reason
+                FROM ref.container c
+                LEFT JOIN ops.setup_container_state cs ON cs.container_id=c.container_id AND cs.setup_session_id=%s
+                LEFT JOIN ref.stage s ON s.stage_id=cs.current_stage_id
+                LEFT JOIN ops.takedown_override o ON o.container_id=c.container_id AND o.setup_session_id=%s
+                ORDER BY c.container_id
+            """,(sid,sid))
+            units = [dict(row) for row in cur.fetchall()]
+            # Stage-level deduplication keeps one request per phase and stop.
+            # Unresolved and shared physical identities must stay visible for review.
+            cur.execute("""
+                WITH source AS (
+                    SELECT t.stage_id,t.setup_task_id,t.lor_scene_id
+                    FROM ref.setup_task t JOIN ops.setup_session_task a USING(setup_task_id)
+                    WHERE a.setup_session_id=%s AND a.included_flag AND t.active_flag
+                ), displays AS (
+                    SELECT s.stage_id,d.display_id FROM source s JOIN ref.setup_task_display d USING(setup_task_id)
+                    UNION
+                    SELECT s.stage_id,d.display_id FROM source s JOIN ref.lor_scene_display d USING(lor_scene_id)
+                    WHERE NOT EXISTS (SELECT FROM ref.setup_task_display a WHERE a.setup_task_id=s.setup_task_id)
+                ), links AS (
+                    SELECT s.stage_id,k.container_id FROM source s JOIN ref.setup_task_container_support k USING(setup_task_id)
+                    UNION
+                    SELECT a.stage_id,d.container_id FROM displays a JOIN ref.display d USING(display_id)
+                    JOIN ref.display_status st USING(display_status_id)
+                    WHERE upper(st.display_status_name)='ACTIVE' AND d.container_id IS NOT NULL
+                )
+                SELECT l.container_id,l.stage_id,p.task_snapshot->>'task_name' AS reason,
+                       to_char(p.delivery_date,'YYYY-MM-DD') AS delivery_date,
+                       to_char(p.work_date,'YYYY-MM-DD') AS needed_date
+                FROM links l JOIN ref.container c USING(container_id)
+                JOIN ref.takedown_task t ON t.stage_id=l.stage_id AND
+                    t.phase=CASE WHEN c.container_type_id=2 THEN 'CORDS' ELSE 'PANELS' END
+                JOIN ops.takedown_plan p ON p.task_id=t.task_id
+                WHERE p.setup_session_id=%s AND p.scheduled
+                ORDER BY p.delivery_date,p.work_date,l.stage_id
+            """,(sid,sid))
+            reasons = [dict(row) for row in cur.fetchall()]
+        return dict(session=session,stages=stages,items=takedown_routes(units,reasons,manager,year))
+
+
+def takedown_routes(units, reasons, manager=False, season_year=None):
+    """One physical ID, all reasons. Overrides set the next stop without erasing later work."""
+    by_id = {}
+    for reason in reasons:
+        by_id.setdefault(reason["container_id"], []).append(reason)
+    rows = []
+    for original in units:
+        u = dict(original)
+        stops = list(by_id.get(u["container_id"], []))
+        if u["manual"]:
+            stops.insert(0, {key:u[key] for key in ("stage_id","reason","delivery_date","needed_date")})
+        if not stops and not manager:
+            continue
+        u["stops"] = stops
+        state = u["movement_status"]
+        u["route"] = "VERIFY"
+        if not stops:
+            u["route"] = "UNSCHEDULED"
+        elif state == "RETURNED" and u["last_movement_at"]:
+            u["route"] = "WORKSHOP"
+        elif state in ("PICKED","LOADED","IN_TRANSIT"):
+            u["route"] = "IN_TRANSIT"
+        elif state and u["last_movement_at"] and u["current_stage_id"]:
+            u["route"] = "IN_PLACE" if u["current_stage_id"] == stops[0]["stage_id"] else "PARK"
+        elif state == "STAGED" and u["current_location_note"] == "Food Collection parking lot — west side":
+            u["route"] = "PARK"
+        # Known standalone Angels and the volunteer trailer feed are never
+        # ordinary empty deliveries. Leave other unusual assignments for review.
+        if season_year == 2026 and u["container_id"] in (94,95,99,100,134):
+            u["route"] = "HOLD"
+        elif len({s["stage_id"] for s in stops}) > 1 and not u["manual"]:
+            u["route"] = "SHARED"
+        if not manager:
+            for key in ("reason","stage_id","delivery_date","needed_date","revision"):
+                u.pop(key,None)
+        rows.append(u)
+    return rows

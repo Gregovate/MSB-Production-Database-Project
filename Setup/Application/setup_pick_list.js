@@ -453,6 +453,7 @@
   }
 
   function containersPickedCount(date = dateFilter?.value || '') {
+    if (td) return (readiness?.items||[]).filter(u=>u.route==='IN_TRANSIT').length;
     return scopedPhysicalItems(date).filter(
       (item) => item.physical_type === 'CONTAINER'
         && Boolean(item.current_observation?.has_pick_event)
@@ -491,6 +492,13 @@
   }
 
   function settlePicked(identity, movement) {
+    if (td) {
+      const unit=readiness.items.find(u=>u.container_id===identity.asset_id);
+      if (unit) unit.route='IN_TRANSIT';
+      readiness.physical_items=readiness.physical_items.filter(i=>i.physical_id!==identity.asset_id);
+      renderTD();
+      return;
+    }
     const key = physicalItemKey(identity.asset_type, identity.asset_id);
     settledPickEvidence.set(key, {
       movement_status: String(movement?.movement_status || movement?.movement_action || 'PICKED').toUpperCase(),
@@ -796,8 +804,62 @@
     return items;
   }
 
+  // Keep demand by operation. A stale October override is never a Takedown request.
+  const operation = document.getElementById('td-operation');
+  const localDay = new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Chicago'}).format(new Date());
+  const defaultTD = seasonFromUrl()==='2026' && localDay>='2026-12-26';
+  const td = qs.get('operation') ? qs.get('operation')==='TAKEDOWN' : defaultTD;
+  operation.value = td ? 'TAKEDOWN' : 'SETUP';
+  operation.onchange = () => {
+    const url = new URL(location.href);
+    url.searchParams.set('operation',operation.value);
+    location.href = url.toString();
+  };
+  const manage = document.getElementById('td-manage');
+  manage.onclick = () => {location.href='../material-status/?operation=TAKEDOWN&season_year='+seasonSelect.value;};
+  const groups = {WORKSHOP:'Workshop picks',PARK:'In-park moves',VERIFY:'Verify location',
+    HOLD:'Hold · standalone display or volunteer trailer power',SHARED:'Shared stops · review order',IN_TRANSIT:'In transit',IN_PLACE:'At required Stage'};
+  function renderTD() {
+    const rows=readiness.items.filter(u=>!dateFilter.value || u.stops.some(s=>s.needed_date===dateFilter.value));
+    const stage=id=>readiness.stages.find(s=>s.stage_id===id)?.stage_name || 'Check Stage';
+    statusLine.textContent='Takedown · '+seasonSelect.value+' show · '+rows.length+' physical units';
+    document.querySelector('.section-heading .eyebrow').textContent='Takedown Scheduling Board + Manager requests';
+    document.querySelector('.section-heading h2').textContent='Containers and kits';
+    summary.innerHTML=Object.entries(groups).map(([key,title])=>
+      `<div><strong>${rows.filter(u=>u.route===key).length}</strong><br>${title}</div>`).join('');
+    pickList.innerHTML=Object.entries(groups).map(([key,title])=>{
+      const units=rows.filter(u=>u.route===key);
+      if (!units.length) return '';
+      return `<h2>${title} · ${units.length}</h2>` + units.map(u=>{
+        const from=u.route==='WORKSHOP' ? 'Workshop' : u.current_stage || u.current_location_note || u.movement_status || 'Unknown';
+        return `<article class="panel"><strong>C${String(u.container_id).padStart(3,'0')} · ${esc(u.description)}</strong>
+          <div>Last known · ${esc(from)} · ${esc(formatObservedAt(u.last_movement_at))} · Home ${esc(u.location_code || 'unknown')}</div>
+          ${u.stops.map((s,i)=>`<p>${u.manual && i===0?'Manager override · ':''}<strong>${esc(stage(s.stage_id))}</strong> · Deliver by ${esc(s.delivery_date)} · Needed ${esc(s.needed_date)} · ${esc(s.reason)}</p>`).join('')}</article>`;
+      }).join('');
+    }).join('') || '<p>No Takedown demand for this selection. Schedule a Stage or request a Manager override.</p>';
+    generatedAt.textContent=navigator.onLine?'':'Offline · cached planning data';
+  }
+  async function loadTD(year) {
+    const response=await fetch('../api/setup/scheduling-board/takedown/materials?season_year='+year,{cache:'no-store'});
+    const data=await response.json();
+    if (!response.ok || !data.materials || String(data.materials.session?.season_year)!==year)
+      throw new Error(data.error||'Check Takedown season');
+    readiness=data.materials;
+    readiness.physical_items=readiness.items.filter(u=>u.route==='WORKSHOP').map(u=>({
+      physical_type:'CONTAINER',physical_id:u.container_id,current_observation:{movement_status:'RETURNED'}
+    }));
+    const prior=dateFilter.value;
+    dateFilter.replaceChildren(new Option('All scheduled dates',''));
+    for(const d of [...new Set(readiness.items.flatMap(u=>u.stops.map(s=>s.needed_date)))].sort()) dateFilter.add(new Option(d,d));
+    dateFilter.value=prior;
+    pickStatusFilter.closest('label').hidden=true;
+    showDelayedPicks.closest('label').hidden=true;
+    renderTD();
+  }
+
   function render() {
     if (!readiness) return;
+    if (td) return renderTD();
     const date = dateFilter.value;
     const items = renderItems(date);
     renderSummary(date);
@@ -809,6 +871,7 @@
 
   async function load() {
     const year = seasonSelect.value;
+    if (td) return loadTD(year);
     statusLine.textContent = 'Loading live scheduled material demand…';
     const response = await fetch(`../api/setup/material-readiness?season_year=${encodeURIComponent(year)}`, {cache: 'no-store'});
     const data = await response.json();
@@ -825,6 +888,7 @@
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
     access = data.access || {};
+    manage.hidden = !access.can_manage_setup || qs.get('training')==='1';
     const identity = document.getElementById('pick-user-identity');
     if (identity) {
       // Display only the existing server-authenticated identity; textContent
@@ -848,8 +912,7 @@
   seasonSelect.addEventListener('change', () => {
     const url = new URL(location.href);
     url.searchParams.set('season_year', seasonSelect.value);
-    history.replaceState({}, '', url);
-    load().catch(showError);
+    location.href = url.toString();
   });
   dateFilter.addEventListener('change', render);
   pickStatusFilter?.addEventListener('change', render);
@@ -887,6 +950,7 @@
   }
 
   window.MSBSetupPickList = Object.freeze({
+    takedown: td,
     reload: () => load(),
     readiness: () => readiness,
     access: () => access,

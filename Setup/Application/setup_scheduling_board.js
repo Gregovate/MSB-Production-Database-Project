@@ -4660,10 +4660,11 @@ async function board205LoadTakedown(view) {
       ${options(data.stages,'stage_id','stage_name',tdStage)}</select></label>
       ${writable && catalog ? button('NETWORK_ALL','Add network work for every Stage') + button('CONTROLLERS','Add controller work') + button('PAIR','Add cords + panels') + button('CREATE','Add custom task') : ''}
       ${button('SWITCH',catalog ? 'Schedule work' : 'Open Takedown catalog')}
+      ${!catalog ? button('PICKS','Takedown Pick List') : ''}
       ${button('REFRESH','Refresh')}</div>
     <p class="muted">${!writable ? 'Read only. ' : ''}${catalog ?
       'Add the pair for a Stage or create special work. Changes carry forward. Reschedule to apply changes to existing assignments.' :
-      'Cords first, then panels. Delivery dates are planning only. This board does not yet send picks to the Workshop.'}</p>
+      'Cords first, then panels. Ten proposed work days skip Sundays. Use Schedule for other dates.'}</p>
     <p role="status" data-summary></p><div data-list></div>
     <dialog class="setup-board205-dialog"><form><h2></h2><div data-fields></div>
       <p role="alert"></p><menu><button type="button" data-close>Cancel</button><button type="submit">Save</button></menu>
@@ -4672,6 +4673,22 @@ async function board205LoadTakedown(view) {
   const list = root.querySelector('[data-list]');
   const dialog = root.querySelector('dialog');
   const form = dialog.querySelector('form');
+  // Offer only missing definitions. Opening a tab is read-only.
+  const starters = data.stages.map(s => {
+    const existing = new Set(data.tasks.filter(t=>t.stage_id===s.stage_id).map(t=>t.phase));
+    const names = [];
+    if (Number(s.source_count)>0) {
+      if (!existing.has('CORDS')) names.push('Collect power cords into original kits');
+      if (!existing.has('PANELS')) names.push('Take down and pack panels');
+    }
+    if (!existing.has('NETWORK')) names.push('Technician · Network cables');
+    return {...s,names};
+  }).filter(s=>s.names.length);
+  const missing = starters.reduce((n,s)=>n+s.names.length,0);
+  const calendar = [];
+  for (const cursor=new Date(Date.UTC(year+1,0,1)); calendar.length<10; cursor.setUTCDate(cursor.getUTCDate()+1)) {
+    if (cursor.getUTCDay()!==0) calendar.push(cursor.toISOString().slice(0,10));
+  }
   const card = t => {
     const assigned = !catalog && t.scheduled;
     const task = assigned ? t.task_snapshot : t;
@@ -4696,23 +4713,33 @@ async function board205LoadTakedown(view) {
     const technicians = tasks.filter(t => t.staffing_class==='TECHNICIAN');
     const regular = tasks.filter(t => t.staffing_class!=='TECHNICIAN');
     const planned = regular.filter(t => t.scheduled);
-    root.querySelector('[data-summary]').textContent = catalog ? tasks.length + ' reusable tasks' :
+    root.querySelector('[data-summary]').textContent = catalog ? tasks.length + ' saved reusable tasks · ' + missing + ' suggested across all Stages' :
       planned.length + ' regular tasks scheduled · ' + (regular.length - planned.length) + ' need scheduling · ' + technicians.filter(t=>t.scheduled).length + '/' + technicians.length + ' technician tasks scheduled';
+    const suggestions = starters.filter(s=>!tdStage || String(s.stage_id)===tdStage);
+    const seed = !suggestions.length ? '' : `<section class="td-day"><h3>Suggested Stage tasks · not saved</h3>
+      <p>Power cords, then panels for Stages with active Setup tasks. Network work is separate. Add controller work where needed.</p>
+      ${writable ? button('INITIALIZE','Save '+missing+' missing tasks across all Stages') : ''}
+      <details ${catalog && !tasks.length ? 'open' : ''}><summary>Review suggested work by Stage</summary>
+      <div class="td-cards">${suggestions.map(s=>`<article class="td-task"><strong>${esc(s.stage_name)}</strong>
+        ${s.names.map(n=>'<div>'+esc(n)+'</div>').join('')}</article>`).join('')}</div></details></section>`;
     if (catalog) {
-      list.innerHTML = `<div class="td-cards">${tasks.map(card).join('') || 'Select a Stage and add cords + panels to begin.'}</div>`;
+      list.innerHTML = seed + `<div class="td-cards">${tasks.map(card).join('') || ''}</div>`;
       return;
     }
-    const days = [...new Set(planned.map(t=>t.work_date))].sort();
+    const days = [...new Set([...calendar,...tasks.filter(t=>t.scheduled).map(t=>t.work_date)])].sort();
     const unassigned = data.stages.filter(s => (!tdStage || String(s.stage_id)===tdStage) &&
       !network.some(t => t.active && t.stage_id===s.stage_id));
     const specialistLane = `<details class="td-day"><summary>Technician work · Network cables and controllers · ${technicians.length}</summary>
       <p>${unassigned.length ? 'Missing active network task at ' + unassigned.map(s=>esc(s.stage_name)).join(', ') : 'Every displayed Stage has a network task.'}</p>
       <div class="td-cards">${technicians.map(t => (t.scheduled ? '<strong>'+t.work_date+' · '+t.shift+'</strong>' : '<strong>Needs scheduling</strong>') + card(t)).map(c=>'<div>'+c+'</div>').join('') || 'Add technician work in the Takedown catalog.'}</div></details>`;
-    list.innerHTML = specialistLane + `<div class="td-board"><aside><h3>Needs scheduling</h3>
-      ${regular.filter(t=>!t.scheduled).map(card).join('') || (regular.length ? 'All scheduled' : 'Add tasks in the Takedown catalog.')}</aside>
-      <div><h3>Rolling work days</h3>${days.map(day => `<section class="td-day">
-        <h3>${esc(board205CompactWorkDate(day))} · ${day}</h3><div class="td-shifts">
-        ${['AM','PM'].map(shift=>`<div><strong>${shift}</strong>${planned.filter(t=>t.work_date===day && t.shift===shift).map(card).join('')}</div>`).join('')}
+    list.innerHTML = seed + specialistLane + `<div class="td-board"><aside><h3>Needs scheduling</h3>
+      ${regular.filter(t=>!t.scheduled).map(card).join('') || (regular.length ? 'All scheduled' : 'Save the suggested tasks or add a custom task.')}</aside>
+      <div><h3>Rolling work days</h3>${days.map(day => `<section class="td-day" data-work-day="${day}">
+        <h3>${new Date(day+'T12:00:00Z').toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric',year:'numeric',timeZone:'UTC'})}</h3><div class="td-shifts">
+        ${['AM','PM'].map(shift=>`<div><strong>${shift}</strong>
+        ${writable ? '<button type="button" data-slot="'+day+'" data-shift="'+shift+'">+ Schedule</button>' : ''}
+        ${technicians.filter(t=>t.scheduled && t.work_date===day && t.shift===shift).map(t=>'<p class="td-specialist">'+esc(t.stage_name)+' · '+esc(t.task_snapshot.task_name)+' · '+esc(t.task_snapshot.specialist)+'</p>').join('')}
+        ${planned.filter(t=>t.work_date===day && t.shift===shift).map(card).join('')}</div>`).join('')}
         </div></section>`).join('') || 'Scheduled tasks will appear here by day and shift.'}</div></div>`;
   }
   stage.onchange = render;
@@ -4720,9 +4747,36 @@ async function board205LoadTakedown(view) {
   root.querySelector('[data-close]').onclick = () => dialog.close();
   // Save against the version opened. Never replay an edit across a season change.
   root.onclick = event => {
+    const slot = event.target.closest('button[data-slot]');
+    if (slot && writable && current() && !dialog.open) {
+      const options = data.tasks.filter(t=>t.active && !t.scheduled && (!tdStage || String(t.stage_id)===tdStage));
+      dialog.querySelector('h2').textContent = slot.dataset.slot+' · '+slot.dataset.shift;
+      form.querySelector('[data-fields]').innerHTML = options.length ?
+        '<label>Unscheduled task<select name="choice">'+options.map(t=>
+        '<option value="'+t.task_id+'">'+esc(t.stage_name)+' · '+(t.staffing_class==='TECHNICIAN'?'Technician · ':'')+esc(t.task_name)+'</option>').join('')+'</select></label>' :
+        'No unscheduled tasks here. Save starter tasks or choose another Stage.';
+      form.querySelector('[role=alert]').textContent='';
+      const next=form.querySelector('[type=submit]');
+      next.textContent='Continue';
+      next.disabled=!options.length;
+      form.onsubmit=e=>{
+        e.preventDefault();
+        const selected=form.elements.choice.value;
+        dialog.close();
+        root.querySelector('[data-td="SCHEDULE"][data-key="'+selected+'"]').click();
+        form.elements.work_date.value=slot.dataset.slot;
+        form.elements.shift.value=slot.dataset.shift;
+      };
+      dialog.showModal();
+      return;
+    }
     const b = event.target.closest('button[data-td]');
     if (!b || !current() || dialog.open) return;
     const action = b.dataset.td;
+    if (action === 'PICKS') {
+      window.location.href='pick-list/?operation=TAKEDOWN&season_year='+year;
+      return;
+    }
     if (action === 'SWITCH') return void navigateSetupView(catalog ? 'td-board' : 'td-catalog');
     if (action === 'REFRESH') return void board205LoadTakedown(view);
     if (!writable) return;
@@ -4731,11 +4785,13 @@ async function board205LoadTakedown(view) {
     const message = form.querySelector('[role=alert]');
     const assigned = t.scheduled;
     save.disabled = false;
+    save.textContent = 'Save';
     message.textContent = '';
     dialog.querySelector('h2').textContent = b.textContent + (t.task_name ? ' · ' + t.task_name : '');
     const stageField = `<label>Stage<select required name="stage_id"><option value="">Choose Stage</option>
       ${options(data.stages,'stage_id','stage_name',t.stage_id || stage.value)}</select></label>`;
-    const fields = action === 'NETWORK_ALL' ? '<p>Add a specialist task at every Stage, including those outside this filter. Existing edits are preserved. No work is scheduled automatically.</p>' :
+    const fields = action === 'INITIALIZE' ? '<p>Save '+missing+' missing reusable tasks across all Stages, including those outside this filter? Existing edits and schedules will be kept. No dates or crews will be assigned.</p>' :
+      action === 'NETWORK_ALL' ? '<p>Add a specialist task at every Stage, including those outside this filter. Existing edits are preserved. No work is scheduled automatically.</p>' :
       action === 'CONTROLLERS' ? stageField + '<p>Technician · Controllers. Add once for this Stage. No technician is assigned automatically.</p>' :
       action === 'PAIR' ? stageField + '<p>Add missing cords and panels tasks. Existing edits are preserved.</p>' :
       action === 'UNSCHEDULE' ? '<p>Remove this annual assignment and keep the reusable task?</p>' :

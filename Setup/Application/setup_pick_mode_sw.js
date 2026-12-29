@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'msb-setup-pick-mode-v22-single-scanner-423';
+const CACHE_NAME = 'msb-setup-pick-mode-v23-takedown-demand';
 const SHELL = [
   './',
   'assets/setup_pick_list.css?v=2026-10-05.1',
@@ -33,6 +33,7 @@ self.addEventListener('activate', function (event) {
 function isSetupReadRequest(request) {
   if (request.method !== 'GET') return false;
   const url = new URL(request.url);
+  if (url.pathname.endsWith('/api/setup/scheduling-board/takedown/materials')) return !url.searchParams.has('manager');
   return url.pathname.indexOf('/api/setup/material-readiness') >= 0
     || url.pathname.indexOf('/api/setup/access') >= 0;
 }
@@ -44,7 +45,7 @@ async function networkFirst(request) {
     if (response.ok) await cache.put(request, response.clone());
     return response;
   } catch (error) {
-    const cached = await cache.match(request, {ignoreSearch: true});
+    const cached = await cache.match(request, {ignoreSearch: !request.url.includes('/takedown/materials')});
     if (cached) return cached;
     throw error;
   }

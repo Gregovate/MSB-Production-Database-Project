@@ -40,10 +40,26 @@ CREATE TABLE IF NOT EXISTS ops.takedown_plan (
 );
 COMMENT ON TABLE ref.takedown_task IS 'Reusable Takedown work independent of the Setup catalog.';
 COMMENT ON TABLE ops.takedown_plan IS 'Annual Takedown planning only. Never evidence of material movement or completion.';
+-- Seasonal Manager demand is independent of October Setup overrides.
+CREATE TABLE IF NOT EXISTS ops.takedown_override (
+    setup_session_id bigint NOT NULL REFERENCES ops.setup_session,
+    container_id integer NOT NULL REFERENCES ref.container(container_id),
+    stage_id integer NOT NULL REFERENCES ref.stage(stage_id),
+    delivery_date date NOT NULL,
+    needed_date date NOT NULL CHECK (needed_date >= delivery_date),
+    reason text NOT NULL CHECK (length(btrim(reason)) BETWEEN 1 AND 500),
+    active boolean NOT NULL DEFAULT true, revision integer NOT NULL DEFAULT 1,
+    PRIMARY KEY (setup_session_id,container_id),
+    created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+    created_by text NOT NULL DEFAULT current_user, updated_by text NOT NULL DEFAULT current_user,
+    created_by_person_id integer REFERENCES ref.person, updated_by_person_id integer REFERENCES ref.person
+);
+REVOKE ALL ON ops.takedown_override FROM PUBLIC;
+GRANT SELECT ON ops.takedown_override TO fieldwiring_app;
 DO $audit$
 DECLARE rel regclass;
 BEGIN
-    FOREACH rel IN ARRAY ARRAY['ref.takedown_task'::regclass, 'ops.takedown_plan'::regclass] LOOP
+    FOREACH rel IN ARRAY ARRAY['ref.takedown_task'::regclass, 'ops.takedown_plan'::regclass,'ops.takedown_override'::regclass] LOOP
         EXECUTE format('DROP TRIGGER IF EXISTS takedown_insert_actor ON %s',rel);
         EXECUTE format('DROP TRIGGER IF EXISTS takedown_update_actor ON %s',rel);
         EXECUTE format('CREATE TRIGGER takedown_insert_actor BEFORE INSERT ON %s FOR EACH ROW EXECUTE FUNCTION ref.set_actor_on_insert()',rel);
@@ -72,6 +88,44 @@ BEGIN
       FOR SHARE;
     -- A single Manager action covers even Stages without scheduled Setup work.
     -- The phase is immutable so edits cannot convert it into volunteer work.
+    IF action='INITIALIZE' THEN
+        -- Reuse the exact same templates and attribution as individual edits.
+        PERFORM ops.plan_takedown(p_email,p_year,jsonb_build_object('action','NETWORK_ALL'));
+        FOR v_stage IN SELECT DISTINCT st.stage_id FROM ref.setup_task st
+            WHERE st.active_flag AND st.stage_id IS NOT NULL ORDER BY st.stage_id LOOP
+            PERFORM ops.plan_takedown(p_email,p_year,jsonb_build_object('action','PAIR','stage_id',v_stage));
+        END LOOP;
+        RETURN;
+    END IF;
+    IF action IN ('OVERRIDE','CANCEL_OVERRIDE') THEN
+        IF action='CANCEL_OVERRIDE' THEN
+            UPDATE ops.takedown_override SET active=false,revision=revision+1
+            WHERE setup_session_id=sid AND container_id=(p_data->>'container_id')::integer
+                AND revision=(p_data->>'revision')::integer AND active;
+        ELSE
+            workday := (p_data->>'needed_date')::date;
+            delivery := (p_data->>'delivery_date')::date;
+            IF workday IS NULL OR delivery IS NULL OR delivery>workday OR
+                extract(year FROM delivery) NOT IN (p_year,p_year+1) OR
+                extract(year FROM workday) NOT IN (p_year,p_year+1) OR
+                extract(dow FROM delivery)=0 OR extract(dow FROM workday)=0 OR
+                nullif(btrim(p_data->>'reason'),'') IS NULL THEN
+                RAISE EXCEPTION 'Check the reason, dates and Sunday exclusion' USING ERRCODE='22023';
+            END IF;
+            INSERT INTO ops.takedown_override AS dest
+                (setup_session_id,container_id,stage_id,delivery_date,needed_date,reason)
+            SELECT sid,(p_data->>'container_id')::integer,v_stage,delivery,workday,btrim(p_data->>'reason')
+            WHERE (p_data->>'revision')::integer=0 OR EXISTS (
+                SELECT FROM ops.takedown_override o WHERE o.setup_session_id=sid
+                AND o.container_id=(p_data->>'container_id')::integer)
+            ON CONFLICT(setup_session_id,container_id) DO UPDATE SET
+                stage_id=excluded.stage_id,delivery_date=excluded.delivery_date,needed_date=excluded.needed_date,
+                reason=excluded.reason,active=true,revision=dest.revision+1
+            WHERE dest.revision=(p_data->>'revision')::integer;
+        END IF;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Override changed. Refresh before editing.' USING ERRCODE='23505'; END IF;
+        RETURN;
+    END IF;
     IF action='NETWORK_ALL' THEN
         INSERT INTO ref.takedown_task(stage_id,phase,task_name,instructions,crew)
           SELECT stage_id,'NETWORK','Remove network cables',

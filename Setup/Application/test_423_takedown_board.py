@@ -34,7 +34,7 @@ def test_board_browser():
     pw = pytest.importorskip("playwright.sync_api")
     root = Path(__file__).resolve().parent
     session = dict(season_year=2026,setup_session_id=11,active_flag=True,session_status="PLANNING")
-    stage = dict(stage_id=15,stage_name="15-Church-Bells-CH",stage_key="CH")
+    stage = dict(stage_id=15,source_count=4,stage_name="15-Church-Bells-CH",stage_key="CH")
     tasks = []
     writes = []
     def route(r):
@@ -65,7 +65,7 @@ def test_board_browser():
             return r.fulfill(json={"board":dict(session=session,stages=[stage],captains=[],tasks=tasks)})
         if r.request.method != "GET":
             return r.abort()
-        return r.fulfill(json=dict(version="V0.3.133-takedown-technicians",access=dict(can_read_setup=True,
+        return r.fulfill(json=dict(version="V0.3.134-takedown-demand",access=dict(can_read_setup=True,
             can_manage_setup=True),seasons=[session],tasks=[],stages=[stage],
             board=dict(session=session,crews=[],tasks=[],work_days=[],dependencies=[],assignments=[],captain_candidates=[])))
     with pw.sync_playwright() as engine:
@@ -78,7 +78,9 @@ def test_board_browser():
         p.goto("https://test.invalid/production.html?view=td-catalog")
         p.wait_for_selector('#td-catalog-view [data-td="PAIR"]')
         assert p.inner_text('[data-view="library"]') == "Reusable Setup Task Catalog"
-        for action in ("NETWORK_ALL","CONTROLLERS","PAIR"):
+        assert 'Save 3 missing tasks' in p.inner_text('#td-catalog-view')
+        assert not writes
+        for action in ("NETWORK_ALL" ,"CONTROLLERS","PAIR"):
             p.click(f'#td-catalog-view [data-td="{action}"]')
             if action != "NETWORK_ALL":
                 p.select_option("dialog[open] select[name=stage_id]","15")
@@ -96,4 +98,14 @@ def test_board_browser():
         assert writes[-1]["season_year"]==2026 and writes[-1]["work_date"]=="2027-01-02"
         assert "captain_person_id" not in writes[-1]
         assert p.locator("#td-board-view aside .td-task").count()==2
+        assert p.locator('[data-work-day]').count()==10
+        assert not p.locator('[data-work-day="2027-01-03"]').count()
+        p.click('[data-slot="2027-01-01"][data-shift="PM"]')
+        p.select_option('dialog[open] select[name="choice"]','1')
+        p.click('dialog[open] [type=submit]')
+        assert p.input_value('dialog[open] [name=work_date]')=='2027-01-01'
+        assert p.input_value('dialog[open] [name=shift]')=='PM'
+        p.click('dialog[open] [type=submit]')
+        p.wait_for_selector("dialog[open]",state="detached")
+        assert writes[-1]['task_id']==1 and writes[-1]['season_year']==2026
         browser.close()

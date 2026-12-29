@@ -17,6 +17,7 @@
     <label>Season
       <select id="season-select"></select>
     </label>
+    <button id="td-manage" type="button">Takedown Manager override</button>
     <button id="refresh-button" type="button">Refresh</button>
     <button id="production-report-button" type="button">Container Movement</button>
     <button id="back-button" type="button">Back to Setup</button>
@@ -81,6 +82,25 @@
     <div id="unresolved-list" class="unresolved-list"></div>
   </section>
 </main>
+<dialog id="td-manage-dialog" aria-labelledby="td-title">
+  <form id="td-demand">
+    <h2 id="td-title">Takedown Manager override</h2>
+    <p>Schedule a Container or Kit without a task. Planning never records a scan.</p>
+    <div class="form-grid">
+      <label>Find by printed ID or description<input id="td-search" type="search" autocomplete="off"></label>
+      <label>Container or Kit<select id="td-unit" required></select></label>
+      <label>Deliver to Stage<select name="stage_id" required></select></label>
+      <label>Deliver by<input name="delivery_date" type="date" required></label>
+      <label>Needed for<input name="needed_date" type="date" required></label>
+      <label>Reason<input name="reason" required maxlength="500"></label>
+    </div>
+    <p id="td-current"></p><p id="td-result" role="status"></p>
+    <button type="button" id="td-close">Close</button>
+    <button type="button" id="td-remove" hidden>Cancel override</button>
+    <button type="submit" id="td-save">Save override</button>
+    <button type="button" id="td-list">Open Takedown Pick List</button>
+  </form>
+</dialog>
 
 <dialog id="override-dialog">
   <form id="override-form" method="dialog">

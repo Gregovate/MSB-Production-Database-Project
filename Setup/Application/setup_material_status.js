@@ -558,3 +558,85 @@
 
   load().catch(showError);
 })();
+
+// Takedown planning shares the Manager surface, never the Setup override command.
+(() => {
+  const el = id => document.getElementById(id);
+  const dialog = el('td-manage-dialog');
+  const form = el('td-demand');
+  const search = el('td-search');
+  const units = el('td-unit');
+  const result = el('td-result');
+  const remove = el('td-remove');
+  const save = el('td-save');
+  const endpoint = '../api/setup/scheduling-board/takedown';
+  let year, items = [], busy = false;
+  const selected = () => items.find(u=>String(u.container_id)===units.value);
+  function show() {
+    const u = selected();
+    save.disabled = busy || !u;
+    remove.hidden = !u?.manual;
+    el('td-current').textContent = u ? 'Home ' + (u.location_code || 'unknown') +
+      ' · Last observation ' + (u.current_stage || u.current_location_note || u.movement_status || 'unknown') +
+      (u.manual ? ' · Existing override' : '') : 'Choose a physical unit.';
+    for (const field of ['stage_id','delivery_date','needed_date','reason']) {
+      form.elements[field].value = u?.manual ? u[field] : '';
+    }
+  }
+  function filter() {
+    const q = search.value.trim().toLowerCase();
+    const rows = items.filter(u=>('c'+String(u.container_id).padStart(3,'0')+' '+u.container_id+' '+u.description).toLowerCase().includes(q));
+    units.replaceChildren(new Option('Choose unit ('+rows.length+')',''));
+    for (const u of rows) units.add(new Option('C'+String(u.container_id).padStart(3,'0')+' · '+u.description+(u.manual?' · Override':''),u.container_id));
+    if (rows.length===1) units.selectedIndex=1;
+    show();
+  }
+  async function open() {
+    if (dialog.open) return;
+    year = el('season-select').value;
+    el('td-title').textContent = year+' Takedown Manager override';
+    dialog.showModal();
+    items=[]; search.value=''; filter(); result.textContent='Loading…';
+    try {
+      const r = await fetch(endpoint+'/materials?manager=1&season_year='+year,{cache:'no-store'});
+      const json = await r.json();
+      if (!r.ok) throw new Error(json.error||'Cannot load Takedown materials');
+      const data = json.materials;
+      if (!data.session || ['COMPLETE','HISTORICAL_VERIFICATION'].includes(data.session.session_status)) throw new Error('No open session for this season.');
+      items=data.items;
+      form.elements.stage_id.replaceChildren(new Option('Choose Stage',''),...data.stages.map(s=>new Option(s.stage_name,s.stage_id)));
+      filter();
+      result.textContent='';
+      search.focus();
+    } catch(error) {result.textContent=error.message;}
+  }
+  async function send(cancel) {
+    const u=selected();
+    if (!u || busy || (cancel && !confirm('Cancel only the manual request for C'+u.container_id+'? Scheduled demand remains.'))) return;
+    busy=true;
+    const fields=Object.fromEntries(new FormData(form));
+    for (const node of form.elements) node.disabled=true;
+    result.textContent='Saving…';
+    try {
+      const payload={...fields,operation:'TAKEDOWN',season_year:Number(year),action:cancel?'CANCEL_OVERRIDE':'OVERRIDE',
+        container_id:u.container_id,revision:u.revision};
+      const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-MSB-Setup-Command':'1'},body:JSON.stringify(payload)});
+      const json=await r.json();
+      if (!r.ok || !json.saved) throw new Error(json.error||'Save not confirmed');
+      Object.assign(u,fields,{manual:!cancel,revision:u.revision+1});
+      const key=units.value;
+      filter();units.value=key;show();
+      result.textContent='C'+u.container_id+(cancel?' · Override cancelled':' · Saved for Takedown. Open the list to check its route.');
+    } catch(error) {result.textContent=error.message;}
+    finally {busy=false;for(const node of form.elements) node.disabled=false;save.disabled=!selected();}
+  }
+  el('td-manage').onclick=open;
+  el('td-close').onclick=()=>dialog.close();
+  el('td-list').onclick=()=>{location.href='../pick-list/?operation=TAKEDOWN&season_year='+year;};
+  dialog.oncancel=e=>{if(busy)e.preventDefault();};
+  form.onsubmit=e=>{e.preventDefault();void send(false);};
+  search.oninput=filter;
+  units.onchange=show;
+  remove.onclick=()=>send(true);
+  if(new URLSearchParams(location.search).get('operation')==='TAKEDOWN') void open();
+})();

@@ -235,7 +235,7 @@
     try {
       const rows = await queueRows();
       queuedPickKeys = new Set(rows.filter(function (row) {
-        return row.movement_action === 'PICKED';
+        return row.movement_action === 'PICKED' || row.movement_action === 'TAKEDOWN_PICK';
       }).map(function (row) {
         return assetKey(row.asset_type, row.asset_id);
       }));
@@ -293,6 +293,9 @@
          || data.movement.asset_type !== 'CONTAINER' || Number(data.movement.asset_id) !== payload.asset_id)) {
       throw new Error('Arrival not acknowledged');
     }
+    if (payload.movement_action === 'TAKEDOWN_PICK' &&
+        (!data.movement?.setup_movement_event_id || data.movement.movement_action !== 'PICKED'
+         || Number(data.movement.asset_id) !== payload.asset_id)) throw new Error('Pickup not acknowledged');
     return data.movement || {};
   }
 
@@ -350,7 +353,12 @@
     }
 
     try {
-      const result = await sendOrQueue(movementPayload(identity, captureMethod));
+      const command = movementPayload(identity, captureMethod);
+      if (bridge()?.takedown) {
+        command.operation='TAKEDOWN';
+        command.movement_action='TAKEDOWN_PICK';
+      }
+      const result = await sendOrQueue(command);
       if (result.queued) {
         setFeedback('offline', identity.identity + ' — PICK QUEUED OFFLINE');
       } else {
