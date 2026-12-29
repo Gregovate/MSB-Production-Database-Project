@@ -184,6 +184,11 @@ Enter planned people including the Captain on the scheduling dialog. Use one hea
 
 Show the route on each Pick List row and name the requested Stages on shared stops. A Setup pick alone does not prove Takedown transit. Use the current movement's Takedown Workshop pick marker. Keep unconfirmed positions in Verify location. For 2026 Entrance Arch C151, C152 and C153 the Display and Container labels identify the same physical segment. Suppress empty dispatch, preserve verification and return tracking. Retain general identity normalization for off-season review.
 
+## December 29 • elapsed time and Check Packing
+
+Use separate whole Hours and Minutes (0–59) for Takedown estimates and reports. Keep the existing total minutes contract and 1–1440 minute report bounds. Show elapsed time in hours and minutes.
+Launch packing scanner mode from the scheduled task or its unit row. Accept the existing scanner keyboard labels and permanent URLs. Require the assigned Container or Kit label before any item. Show expected Display IDs and names with progress. Only verified complete contents allow End check. A Kit uses whole-kit confirmation. Cancel exits without ending a check or releasing a unit, retaining acknowledged observations for resumption. Keep pickup release explicit. Do not alter movement history or issue a movement from packing.
+
 ## Release boundary
 
 The report creates no catalog, assignments, movements or mail. Validate SQL on an isolated fixture and current disposable clone. Before operational release require role checks, annual isolation and rollover tests, shared trailer ordering, duplicate/offline replay, physical exception cases, glove and scanner rehearsal, operator SOP and acceptance. Follow existing Server Management runbooks for authorized deployment and recovery. Keep #423 open.
