@@ -273,10 +273,11 @@ def _west_arrival(payload: dict, email: str) -> dict:
     observed = datetime.fromisoformat(required_timestamp(
         payload.get("occurred_at"), "occurred_at").replace("Z", "+00:00")).astimezone(zone)
     now = datetime.now(zone)
-    if (observed.date().isoformat() not in ("2026-12-30", "2026-12-31")
-            or (observed - now).total_seconds() > 300
+    # Validate the capture clock, not a fixed list of permitted work days.
+    # Offline events retain the observation date across midnight and New Year.
+    if ((observed - now).total_seconds() > 300
             or (not payload["offline_captured"] and observed.date() != now.date())):
-        raise SetupCommandError("Check local scan date for December 30–31 advance staging")
+        raise SetupCommandError("Check the tablet clock and local scan time for west lot arrival")
     result = {key: payload.get(key) for key in (
         "season_year", "client_event_id", "asset_type", "asset_id", "occurred_at",
         "device_id", "captured_operator_email", "capture_method", "offline_captured")}

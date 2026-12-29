@@ -10,7 +10,7 @@
 <body>
 <header class="page-header">
   <div>
-    <div class="eyebrow">Live 2026 Setup</div>
+    <div class="eyebrow">Material handling · Setup &amp; Takedown</div>
     <h1>Rolling Pick List</h1>
     <p id="status-line">Loading live scheduled material demand…</p>
   </div>
@@ -27,7 +27,7 @@
     </label>
     <label class="delayed-filter"><input id="show-delayed-picks" type="checkbox" checked> Show delayed picks</label>
     <button id="start-pick-mode" type="button" class="pick-mode-start">Start Picking</button>
-    <button type="button" hidden id="west-arrival">West lot arrival · Dec 30–31</button>
+    <button type="button" hidden id="west-arrival">West lot arrival</button>
     <button id="print-button" type="button">Print</button>
     <button id="back-button" type="button">Back to Setup</button>
   </div>
@@ -67,7 +67,7 @@
   <section id="west-log" hidden>
     <h2>Food Collection · west lot</h2>
     <p>Scan each Container or Kit once after unloading. For manual entry use the printed number, then Record. Stage delivery is still open.</p>
-    <p>Scans on this screen only. Check pending entries before leaving. Build 423.1</p>
+    <p>Scans on this screen only. Check pending entries before leaving. V0.3.131-west-lot</p>
     <ol id="west-rows" aria-live="polite"></ol>
   </section>
   <section class="summary" id="summary"></section>
@@ -81,7 +81,7 @@
 
   <section class="panel">
     <div class="section-heading">
-      <div><div class="eyebrow">Generated from the live Scheduling Board</div><h2>Physical items to pull / stage</h2></div>
+      <div><div class="eyebrow">Setup Scheduling Board · Workshop picks</div><h2>Physical items to pull / stage</h2></div>
       <div id="generated-at" class="muted"></div>
     </div>
     <div id="pick-list"></div>
@@ -92,6 +92,6 @@
 </footer>
 <script src="assets/qrcode.min.js?v=1"></script>
 <script src="assets/setup_pick_list.js?v=2026-11-11.111"></script>
-<script src="assets/setup_pick_mode.js?v=2026-12-29.423"></script>
+<script src="assets/setup_pick_mode.js?v=2026-12-29.424"></script>
 </body>
 </html>

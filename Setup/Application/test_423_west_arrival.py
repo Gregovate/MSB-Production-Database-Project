@@ -16,13 +16,14 @@ BASE = Path(__file__).parent
 
 
 @pytest.fixture
-def fixture(monkeypatch):
+def fixture(monkeypatch, request):
     commands = []
 
     class LocalClock(datetime):
         @classmethod
         def now(cls, tz=None):
-            return cls.fromisoformat("2026-12-30T17:00:00+00:00").astimezone(tz)
+            day = getattr(request, "param", "2026-12-30")
+            return cls.fromisoformat(day + "T17:00:00+00:00").astimezone(tz)
 
     def record(**kwargs):
         commands.append(kwargs)
@@ -64,9 +65,15 @@ def test_arrival_contract(fixture):
     assert row["movement_action"] == "STAGED" and row["destination_stage_id"] is None
     assert "west side" in row["destination_location_note"]
     assert not row["unloaded_display_ids"] and row["reconciliation"] is None
+    # A legitimate late upload retains the original local capture time.
+    late = dict(data, client_event_id=str(uuid4()), offline_captured=True,
+                occurred_at="2026-12-29T16:00:00Z")
+    assert post(late).status_code == 201
+    assert commands[-1]["occurred_at"] == late["occurred_at"]
 
 
-def test_scanner_and_queue(fixture):
+@pytest.mark.parametrize("fixture", ["2026-12-29", "2026-12-30", "2027-01-04"], indirect=True)
+def test_scanner_and_queue(fixture, request):
     """Use actual Pick Mode and Flask route. Stub identity, catalog and SQL boundary."""
     pw = pytest.importorskip("playwright.sync_api")
     post, commands, _ = fixture
@@ -76,7 +83,8 @@ def test_scanner_and_queue(fixture):
         browser = engine.chromium.launch(executable_path=os.getenv("MSB_TEST_CHROMIUM"))
         page = browser.new_page(viewport={"width": 820, "height": 900}, service_workers="block")
         page.set_default_timeout(4000)
-        page.clock.set_fixed_time("2026-12-30T15:00:00Z")
+        day = request.node.callspec.params["fixture"]
+        page.clock.set_fixed_time(day + "T15:00:00Z")
 
         def route(r):
             name = r.request.url.split("?")[0].split("/")[-1]
@@ -120,6 +128,7 @@ def test_scanner_and_queue(fixture):
         page.click("#movement-manual-go")
         page.wait_for_function("document.querySelectorAll('#west-rows li').length === 3")
         page.wait_for_function("document.querySelectorAll('#west-rows li').length === 3 && [...document.querySelectorAll('#west-rows li')].every(li=>li.innerText.includes('recorded'))")
+        assert all(c["season_year"] == 2026 and c["occurred_at"].startswith(day) for c in commands)
         assert sorted(c["asset_id"] for c in commands) == [34, 37, 68]
         page.context.set_offline(True)
         page.fill("#movement-manual-input", "051")

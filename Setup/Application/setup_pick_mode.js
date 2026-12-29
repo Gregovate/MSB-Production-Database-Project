@@ -383,11 +383,6 @@
   const westReceipts = new Map();
   let atWest = false;
 
-  function advanceWindow() {
-    const day = new Intl.DateTimeFormat('sv-SE', {timeZone: 'America/Chicago'}).format(new Date());
-    return seasonSelect.value === '2026' && ['2026-12-30', '2026-12-31'].includes(day);
-  }
-
   function showWestResult(payload, state) {
     const item = westReceipts.get(payload.asset_id);
     if (item && item.event === payload.client_event_id) {
@@ -401,8 +396,9 @@
     if (!id || id.asset_type !== 'CONTAINER' || method === 'TOUCH_SELECT') {
       return setFeedback('blocked', 'Scan a physical Container or Kit, or enter its printed number.');
     }
-    if (!advanceWindow() && !trainingMode) {
-      return setFeedback('blocked', 'Outside advance staging dates. Stop and check the date.');
+    // Temporary holding can span New Year. The selected show owns the scan.
+    if (seasonSelect.value !== '2026') {
+      return setFeedback('blocked', 'Select the 2026 show for west lot arrivals.');
     }
     if (trainingMode) return setFeedback('success', id.identity + ' · TRAINING · NOT RECORDED');
     if (westReceipts.has(id.asset_id)) {
@@ -441,7 +437,7 @@
 
   function westView(on) {
     atWest = on;
-    westButton.hidden = active || seasonSelect.value !== '2026' || !(trainingMode || advanceWindow());
+    westButton.hidden = active || seasonSelect.value !== '2026';
     westLog.hidden = !on;
     document.getElementById('pick-list').closest('section').hidden = on;
     containersPicked.parentElement.hidden = on;
@@ -615,8 +611,7 @@
     const identity = event.detail && event.detail.identity;
     if (active && identity) void handleIdentity(identity, 'TOUCH_SELECT');
   });
-  // Tablets may stay open overnight. Never switch a running scanner's operation.
-  window.addEventListener('focus', () => { if (!active) westView(false); });
+  // Changing the season reloads Pick List. Do not change modes on focus.
   westButton.addEventListener('click', startPicking);
   westView(false);
   startButton.addEventListener('click', startPicking);
