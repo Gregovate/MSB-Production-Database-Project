@@ -95,3 +95,18 @@ def test_pick_to_manager_and_back():
         p.wait_for_function("document.querySelector('#pick-mode-feedback').innerText.includes('PICKED FOR PARK')")
         assert [d['action'] if 'action' in d else d['movement_action'] for d in writes]==['OVERRIDE','TAKEDOWN_PICK']
         browser.close()
+
+
+def test_arch_segments_prior_picks_and_shared_stages():
+    def route(cid, stages, **kw):
+        unit = dict(container_id=cid, manual=False, movement_status='PICKED',
+                    last_movement_at='2026-11-02', **kw)
+        reasons = [dict(container_id=cid, stage_id=stage) for stage in stages]
+        return takedown_routes([unit], reasons, season_year=2026)[0]
+
+    for cid in (151, 152, 153):
+        assert route(cid, [1])['route'] == 'HOLD'
+    assert route(72, [2])['route'] == 'VERIFY'
+    assert route(72, [2], takedown_pick=True)['route'] == 'IN_TRANSIT'
+    assert route(1, [1, 2])['route'] == 'SHARED'
+    assert route(157, [2, 2])['route'] == 'VERIFY'

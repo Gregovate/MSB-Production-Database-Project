@@ -86,13 +86,15 @@ def test_board_browser():
                     next(t for t in tasks if t["task_id"]==data["task_id"]).update(scheduled=False)
                 elif data["action"] == "SCHEDULE":
                     t = next(t for t in tasks if t["task_id"]==data["task_id"])
+                    if data.get('headcount'):
+                        t['planned_count']=int(data['headcount'])
                     t.update(scheduled=True,captain_person_id=int(data.get('captain_person_id') or 0) or None,work_date=data["work_date"],shift=data["shift"],
                              delivery_date=data["work_date"],task_snapshot=t.copy())
                 return r.fulfill(json={"saved":True})
             return r.fulfill(json={"board":dict(session=session,stages=[stage],captains=[dict(person_id=4,display_name="Captain One")],tasks=tasks)})
         if r.request.method != "GET":
             return r.abort()
-        return r.fulfill(json=dict(version="V0.3.139-takedown-work",access=dict(can_read_setup=True,
+        return r.fulfill(json=dict(version="V0.3.140-takedown-work",access=dict(can_read_setup=True,
             can_manage_setup=True),seasons=[session],tasks=[],stages=[stage],
             board=dict(session=session,crews=[],tasks=[],work_days=[],dependencies=[],assignments=[],captain_candidates=[])))
     with pw.sync_playwright() as engine:
@@ -140,6 +142,7 @@ def test_board_browser():
         assert p.locator("#td-board-view aside .td-task").count()==2
         assert p.locator('[data-work-day]').count()==10
         assert not p.locator('[data-work-day="2027-01-03"]').count()
+        p.wait_for_selector('[data-work-day="2027-01-02"] [data-drag="3"]')
         # Panels can be the first assignment. Never invent a matching cord assignment.
         before=len(writes)
         p.fill('#td-board-view [data-query]','Panels')
@@ -147,9 +150,13 @@ def test_board_browser():
         assert '15-Church-Bells-CH · Task 2' in p.inner_text('dialog[open] h2')
         p.fill('dialog[open] [name=work_date]','2027-01-08')
         p.select_option('dialog[open] [name=captain_person_id]','4')
+        p.fill('dialog[open] [name=headcount]','6')
         p.click('dialog[open] [type=submit]')
         p.wait_for_selector('[data-work-day="2027-01-08"] [data-drag="2"]')
         assert len(writes)==before+1 and writes[-1]['task_id']==2
+        assert writes[-1]['staff_revision']==0
+        assert 'Planned crew incl. Captain · 6' in p.inner_text('[data-work-day="2027-01-08"] [data-drag="2"]')
+        assert p.input_value('[data-count-for="2"]')=='6'
         assert not tasks[-2].get('scheduled')
         p.click('[data-work-day="2027-01-08"] [data-td="UNSCHEDULE"]')
         p.click('dialog[open] [type=submit]')

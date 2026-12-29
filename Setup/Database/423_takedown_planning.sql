@@ -368,7 +368,15 @@ BEGIN
                                 CASE WHEN t.phase='NETWORK' AND p_year=2026 THEN 'Rich' ELSE 'Unassigned' END END))
         ON CONFLICT (setup_session_id,task_id) DO UPDATE SET work_date=excluded.work_date,
           shift=excluded.shift,delivery_date=excluded.delivery_date,captain_person_id=excluded.captain_person_id,
-          task_snapshot=excluded.task_snapshot,scheduled=true,revision=dest.revision+1;
+          task_snapshot=excluded.task_snapshot,scheduled=true,revision=dest.revision+1
+        RETURNING * INTO plan;
+        -- Use the same manager guard and optimistic lock as inline staffing.
+        -- A conflicting crew edit rolls back this assignment as well.
+        IF p_data->>'headcount' IS NOT NULL THEN
+            PERFORM ops.takedown_field(p_email,p_year,jsonb_build_object(
+                'action','STAFF','task_id',t.task_id,'plan_revision',plan.revision,
+                'headcount',p_data->>'headcount','staff_revision',p_data->>'staff_revision'));
+        END IF;
     ELSE RAISE EXCEPTION 'Unsupported action or inactive task' USING ERRCODE='22023';
     END IF;
     -- Cords first is a display preference. Neither assignment constrains the other.

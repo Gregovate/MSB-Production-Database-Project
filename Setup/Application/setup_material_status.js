@@ -577,14 +577,14 @@
         return `<article class="material-row">
           <div class="material-identity"><div class="identity">${code(u)} · ${kind(u)}</div>
           <div class="label">${esc(u.description)}</div><div class="home">${esc(u.location_code||'Home not recorded')}</div></div>
-          <div class="material-status"><strong>${esc(labels[u.route])}</strong>${u.manual?'<div class="badge">Manager override</div>':''}</div>
+          <div class="material-status"><strong>${esc(labels[u.route])}</strong>${u.route_note?'<div>'+esc(u.route_note)+'</div>':''}${u.manual?'<div class="badge">Manager override</div>':''}</div>
           <div class="material-stage"><strong>${esc(stage(stop?.stage_id)||'No planned destination')}</strong>
           <div class="muted">Linked · ${esc(u.linked_stage_ids?.map(stage).join(', ')||'None')}</div></div>
           <div class="material-timing"><strong>Pick By</strong><div>${esc(stop?.delivery_date||'Not scheduled')}</div>
           ${stop?.needed_date?'<strong>Needed For</strong><div>'+esc(stop.needed_date)+'</div>':''}</div>
           <div class="material-home"><strong>Current</strong><div>${esc(u.current_stage||u.current_location_note||u.movement_status||'Unknown')}</div></div>
           <div class="material-contents"><strong>Needed for</strong>${u.stops.map(s=>'<div>'+esc(stage(s.stage_id))+' · '+esc(s.reason)+'</div>').join('')||'<div>Unscheduled</div>'}</div>
-          <div class="actions"><button data-unit="${u.container_id}">${u.manual?'Edit override':'Add to Pick List'}</button>
+          <div class="actions"><button data-unit="${u.container_id}" ${u.route==='HOLD'?'disabled':''}>${u.manual?'Edit override':'Add to Pick List'}</button>
           ${u.manual?'<button class="secondary" data-remove="'+u.container_id+'">Cancel override</button>':''}</div></article>`;
       }).join('')||'<div class="empty">No material matches the selected filters.</div>';
     }

@@ -818,7 +818,7 @@
   const manage = document.getElementById('td-manage');
   manage.onclick = () => {location.href='../material-status/?operation=TAKEDOWN&season_year='+seasonSelect.value;};
   const groups = {WORKSHOP:'Workshop picks',PARK:'In-park moves',VERIFY:'Verify location',
-    HOLD:'Hold · standalone display or volunteer trailer power',SHARED:'Shared stops · review order',IN_TRANSIT:'In transit',IN_PLACE:'At required Stage'};
+    HOLD:'No empty delivery · Display or trailer power',SHARED:'Shared stops · review order',IN_TRANSIT:'In transit',IN_PLACE:'At required Stage'};
   function renderTD() {
     const all=readiness.items.filter(u=>!dateFilter.value || u.stops.some(s=>(s.needed_date||s.delivery_date)===dateFilter.value));
     const rows=all.filter(u=>!pickStatusFilter.value || u.route===pickStatusFilter.value);
@@ -838,9 +838,10 @@
         const qr=qrPayload({physical_type:'CONTAINER',physical_id:u.container_id});
         return `<tbody class="pick-record"><tr class="pick-row"><td class="pick-identity-cell">
           <div class="identity">C${String(u.container_id).padStart(3,'0')}</div><div class="item-label">${esc(u.description)}</div>
-          <div class="pick-state">${u.manual?'Manager override':'Scheduled'}</div></td>
-          <td><strong>${esc(u.location_code||'Unknown')}</strong><div>Last known · ${esc(from)} · ${esc(formatObservedAt(u.last_movement_at))}</div></td>
-          <td>${key==='SHARED'?'Review order':esc(stage(next.stage_id))}</td>
+          <div class="pick-state"><strong>${esc(title)}</strong> · ${u.manual?'Manager override':'Scheduled'}</div>
+          ${u.route_note?'<div>'+esc(u.route_note)+'</div>':''}</td>
+          <td><strong>${esc(u.location_code||'Unknown')}</strong><div>Last known · ${esc(from)}${u.last_movement_at?' · '+esc(formatObservedAt(u.last_movement_at)):''}</div></td>
+          <td>${key==='SHARED'?[...new Set(u.stops.map(s=>s.stage_id))].map(id=>esc(stage(id))).join('<br>'):esc(stage(next.stage_id))}</td>
           <td>${esc(next.delivery_date)}</td><td>${esc(next.needed_date||"—")}</td>
           <td class="qr-cell"><div class="pick-qr" data-payload="${esc(qr)}"></div></td></tr>
           <tr class="pick-reasons-row"><td colspan="6"><details class="reasons"><summary>${esc(next.reason)} · ${u.stops.length} request(s)</summary>

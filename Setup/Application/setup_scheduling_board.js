@@ -4732,14 +4732,14 @@ async function board205LoadTakedown(view, restore=false) {
     const task = assigned ? t.task_snapshot : t;
     const specialist = t.staffing_class === 'TECHNICIAN';
     const owner = task.specialist || (t.phase === 'NETWORK' && year === 2026 ? 'Rich' : 'Unassigned');
-    const details = [task.crew ? task.crew + (specialist ? ' technician(s)' : ' people') : '',task.minutes ? task.minutes + ' min' : '',task.equipment].filter(Boolean);
+    const details = [task.crew ? task.crew + (specialist ? ' technician(s)' : ' people estimated') : (specialist?'':'Crew estimate TBD'),task.minutes ? task.minutes + ' min' : '',task.equipment].filter(Boolean);
     return `<article class="td-task ${assigned?'setup-board205-assignment':'setup-board205-task-card'}" draggable="${Boolean(writable && t.active && t.progress!==100)}" data-drag="${t.task_id}">
       <strong>Task ${t.task_id} · ${esc(task.task_name)}</strong>${!t.active ? ' · Retired' : ''}
       <div class="setup-board205-meta">${esc(t.stage_name)} · Stage-level</div>
       ${specialist ? `<strong class="td-specialist">Technician · ${t.phase==='NETWORK'?'Network cables':'Controllers'} · ${esc(owner)}</strong>` : ''}
       <div class="setup-board205-meta">${esc(details.join(' · '))}</div>
       ${task.instructions?`<div class="setup-board205-meta"><strong>Reusable notes:</strong> ${esc(task.instructions)}</div>`:''}
-      ${assigned ? `<strong>${esc(tdStatus(t))}</strong><div>${specialist ? 'No volunteer crew' : esc(captain(t.captain_person_id)) + ' · Deliver by ' + esc(t.delivery_date)}</div>
+      ${assigned ? `<strong>${esc(tdStatus(t))}</strong>${specialist?'':'<div>Planned crew incl. Captain · '+(t.planned_count||'TBD')+'</div>'}<div>${specialist ? 'No volunteer crew' : esc(captain(t.captain_person_id)) + ' · Deliver by ' + esc(t.delivery_date)}</div>
         ${task.revision !== t.revision ? '<strong>Catalog changed since scheduling</strong>' : ''}` : ''}
       <div class="td-actions">${!writable ? '' :
         (t.active && t.progress!==100 ? button('SCHEDULE',assigned ? 'Reschedule' : 'Schedule',t.task_id) : '') +
@@ -4810,13 +4810,13 @@ async function board205LoadTakedown(view, restore=false) {
     function crewField(work,key,h){
       const t=work.find(t=>t.shift===h && t.staffing_class!=='TECHNICIAN' && (t.captain_person_id||'TBD')===key);
       if(!t)return '';
-      return `<label>${h} Crew w/Captain<input data-count-for="${t.task_id}" type="number" min="1" placeholder="Not staffed" value="${t.planned_count||''}" ${writable?'':'disabled'}></label>`;
+      return `<label>${h} Crew w/Captain<input data-count-for="${t.task_id}" type="number" min="1" placeholder="Crew TBD" value="${t.planned_count||''}" ${writable?'':'disabled'}></label>`;
     }
     function shiftText(work,h){
       const tasks=work.filter(t=>t.shift===h);
       const counts=new Map(tasks.filter(t=>t.staffing_class!=='TECHNICIAN').map(t=>[t.captain_person_id,t.planned_count]));
       const sizes=[...counts.values()];
-      return h+' · '+tasks.length+' tasks · '+sizes.reduce((n,x)=>n+(x||0),0)+' volunteers'+(sizes.some(x=>!x)?' · staffing incomplete':'');
+      return h+' · '+tasks.length+' tasks · '+(sizes.length && !sizes.some(Boolean)?'Crew TBD':sizes.reduce((n,x)=>n+(x||0),0)+' volunteers'+(sizes.some(x=>!x)?' · staffing incomplete':''));
     }
     list.innerHTML=specialistLane+days.map((day,i)=>{
       const work=tasks.filter(t=>t.scheduled && t.work_date===day && matches(t,find));
@@ -4922,6 +4922,7 @@ async function board205LoadTakedown(view, restore=false) {
     for(const [name,value] of Object.entries(destination(slot,t))){
       if(form.elements[name]) form.elements[name].value=value??'';
     }
+    form.elements.work_date.onchange?.();
   }
   root.ondrop=async e=>{
     const slot=e.target.closest('[data-slot]');
@@ -5045,6 +5046,7 @@ async function board205LoadTakedown(view, restore=false) {
         <label>Work day<input type="date" required name="work_date" value="${assigned ? t.work_date : ''}"></label>
         <label>Shift<select name="shift"><option>AM</option><option ${assigned && t.shift==='PM' ? 'selected' : ''}>PM</option></select></label>
         <label>Captain<select name="captain_person_id"><option value="">Captain TBD</option>${options(data.captains,'person_id','display_name',assigned ? t.captain_person_id : '')}</select></label>
+        ${t.staffing_class==='TECHNICIAN'?'':'<label>Planned crew including Captain<input type="number" min="1" name="headcount" placeholder="Crew TBD"><small>Shared by this Captain and shift</small></label>'}
         <label>Deliver by (blank uses work day)<input type="date" name="delivery_date" value="${assigned ? t.delivery_date : ''}"></label></div>
         <p>Use the current catalog instructions and estimates. Sundays are excluded.</p>` :
       `${action==='CREATE' ? stageField : esc(t.stage_name)}
@@ -5062,12 +5064,31 @@ async function board205LoadTakedown(view, restore=false) {
       if (form.elements.crew) form.elements.crew.closest('label').firstChild.textContent = 'Technicians';
       message.textContent = t.phase==='CONTROLLERS' ? 'Technician · Controllers · Unassigned' : 'Technician · Network cables' + (year===2026 ? ' · Rich' : '');
     }
+    // A destination crew owns one count, even when several cards share it.
+    const size=form.elements.headcount;
+    let staffing;
+    if(size){
+      const f=form.elements;
+      let entered;
+      size.oninput=()=>{entered=size.value;};
+      const sync=()=>{
+        staffing=(data.staffing||[]).find(s=>s.day===f.work_date.value &&
+          s.shift===f.shift.value && s.captain===Number(f.captain_person_id.value));
+        size.value=staffing ? (staffing.count??'') : (entered??(assigned?t.planned_count:t.crew)??'');
+      };
+      f.work_date.onchange=f.shift.onchange=f.captain_person_id.onchange=sync;
+      sync();
+    }
     form.onsubmit = async e => {
       e.preventDefault();
       if (!current() || save.disabled) return;
       const payload = {operation:'TAKEDOWN',season_year:year,action,task_id:t.task_id,stage_id:t.stage_id,
         revision:t.revision,plan_revision:t.plan_revision,...Object.fromEntries(new FormData(form))};
       for (const field of ['minutes','crew','captain_person_id','delivery_date']) if (payload[field]==='') payload[field]=null;
+      if(size){
+        if(!size.value || Number(size.value)===staffing?.count) delete payload.headcount;
+        else payload.staff_revision=staffing?.revision||0;
+      }
       if (action==='EDIT') payload.active = form.elements.active.checked;
       save.disabled = true;
       for(const node of form.querySelectorAll('[data-fields] input,[data-fields] select')) node.disabled=true;

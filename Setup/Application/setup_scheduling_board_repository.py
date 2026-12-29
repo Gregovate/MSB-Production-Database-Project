@@ -1633,7 +1633,9 @@ class SetupSchedulingBoardRepository:
                 task.update(planned_count=staff.get("headcount"),staff_revision=staff.get("revision",0),
                             reports=reports.get(task["task_id"],[]),units=units.get(task["task_id"],[]))
                 takedown_completion(task)
-            return dict(session=session,stages=stages,captains=captains,tasks=tasks)
+            return dict(session=session,stages=stages,captains=captains,tasks=tasks,
+                        staffing=[dict(day=day,shift=shift,captain=key,count=r["headcount"],revision=r["revision"])
+                                  for (day,shift,key),r in staffing.items()])
 
     def takedown_field(self, email: str, year: int, data: dict) -> None:
         """Bind the authenticated operator and exact assignment at the database boundary."""
@@ -1665,12 +1667,15 @@ class SetupSchedulingBoardRepository:
                 SELECT c.container_id,c.description,c.container_type_id,c.location_code,
                        cs.current_stage_id,s.stage_name AS current_stage,cs.current_location_note,
                        cs.movement_status,cs.last_movement_at,
+                       (ev.event_type='PICKED' AND ev.notes='TAKEDOWN | WORKSHOP_PICK') AS takedown_pick,
                        coalesce(o.revision,0) AS revision,o.active AS manual,o.stage_id,
                        to_char(o.delivery_date,'YYYY-MM-DD') AS delivery_date,
                        to_char(o.needed_date,'YYYY-MM-DD') AS needed_date,o.reason
                 FROM ref.container c
                 LEFT JOIN ops.setup_container_state cs ON cs.container_id=c.container_id AND cs.setup_session_id=%s
                 LEFT JOIN ref.stage s ON s.stage_id=cs.current_stage_id
+                LEFT JOIN ops.setup_movement_event ev ON ev.setup_movement_event_id=cs.last_movement_event_id
+                  AND ev.setup_session_id=cs.setup_session_id AND ev.container_id=c.container_id
                 LEFT JOIN ops.takedown_override o ON o.container_id=c.container_id AND o.setup_session_id=%s
                 ORDER BY c.container_id
             """,(sid,sid))
@@ -1739,15 +1744,21 @@ def takedown_routes(units, reasons, manager=False, season_year=None):
         elif state == "RETURNED" and u["last_movement_at"]:
             u["route"] = "WORKSHOP"
         elif state in ("PICKED","LOADED","IN_TRANSIT"):
-            u["route"] = "IN_TRANSIT"
+            # Setup may have ended with a pick and no park observation.
+            if u.get("takedown_pick"):
+                u["route"] = "IN_TRANSIT"
+            else:
+                u["route_note"] = "Earlier movement only · verify physical location"
         elif state and u["last_movement_at"] and u["current_stage_id"]:
             u["route"] = "IN_PLACE" if u["current_stage_id"] == stops[0]["stage_id"] else "PARK"
         elif state == "STAGED" and u["current_location_note"] == "Food Collection parking lot — west side":
             u["route"] = "PARK"
         # Known standalone Angels and the volunteer trailer feed are never
         # ordinary empty deliveries. Leave other unusual assignments for review.
-        if season_year == 2026 and u["container_id"] in (94,95,99,100,134):
+        if season_year == 2026 and u["container_id"] in (94,95,99,100,134,151,152,153):
             u["route"] = "HOLD"
+            u["route_note"] = ("Leave power in place until Takedown ends" if u["container_id"] == 134
+                               else "Display and Container are one unit · no empty delivery")
         elif len({s["stage_id"] for s in stops}) > 1 and not u["manual"]:
             u["route"] = "SHARED"
         if not manager:
