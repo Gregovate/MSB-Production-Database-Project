@@ -21,17 +21,33 @@ Retain the existing Setup Scheduling Board and Pick List architecture for Takedo
 
 ## Material handler scans in the existing Pick List
 
-Tom and Mark use one Pick List. Set the physical scan point once per work session and keep it visible. At the Workshop both directions use the same entry field. Resolve the next action on the server from the authorized operation, current physical scan point and latest Takedown state for that unit. The schedule supplies destinations. Do not ask handlers to choose a direction or answer Setup unload questions. Manual ID entry follows the same logic.
+Tom and Mark use one Pick List. Set the physical scan point once per work session and keep it visible. At the Workshop both directions use the same entry field. Resolve the next action on the server from the authorized operation, current physical scan point and latest movement, contents and release evidence for that unit within the active operation and season. The schedule supplies destinations. Do not ask handlers to choose a direction or answer Setup unload questions. Manual ID entry follows the same logic.
+
+### Setup · full to park, empty to Workshop
+
+| Physical scan point and evidence | Handler sees | Effect of accepted scan |
+|---|---|---|
+| Workshop, full unit with scheduled Setup pick | Take to first assigned Stage | Record pick for park transport. Keep Stage arrival outstanding. |
+| Park, scanned at first assigned Stage | Unload here and show any remaining stops | Record delivery. Keep unloading separate. Preserve shared loads through their remaining stops. |
+| Park, unloaded and empty, loaded onto return transport | Return to Workshop | Keep the empty return outstanding until Workshop receipt. No additional trailer departure scan required. |
+| Workshop, empty return from Setup | Receive empty and show Home | Record receipt once. Do not start a Takedown pick. |
+
+### Takedown · empty to park, packed to Workshop
 
 | Physical scan point and evidence | Handler sees | Effect of accepted scan |
 |---|---|---|
 | Workshop, empty for Takedown with an outstanding pick | Take to park and show the next scheduled stop | Record outbound pick once. Keep arrival outstanding. |
-| West lot, empty physically unloaded | Staged at west lot and show next Stage if known | Record temporary arrival. Allow the already loaded December 30 trailer without a pickup event. Flag missing pickup and never backfill it. |
+| Park holding area, empty physically unloaded | Show actual holding location and next Stage if known. Keep Stage delivery open. | Record temporary arrival. Allow the already loaded December 30 trailer without a pickup event. Flag missing pickup and never backfill it. |
 | Assigned Stage, empty delivered | In place and show expected Display names and IDs for packing | Confirm placement only. |
 | Park, packing open or unresolved | Hold and show discrepancies | No release or normal receipt. |
+| Stage, final packing passed and unit released | Move to Food Collection for trailer loading | Add to ready queue. Release alone does not prove arrival at Food Collection. |
 | Food Collection, packed and released | Staged for Workshop | Record actual staging time. Keep outstanding until received. |
 | Workshop, packed and released or Captain released kit | Receive and show permanent Home prominently | Record loaded receipt once even if staging was skipped. Preserve contents and flag missing expected staging for review. Kits may return directly. |
 | Workshop, already received | Already received and show Home | No repeat movement. Physical put-away remains separate. |
+
+### Direction and duplicate protection
+
+Full and empty describe contents. Loading an empty container onto a trailer does not make the container full. A pick starts a scheduled trip and a receipt closes a return. Use the operation and open trip to distinguish those actions. Require fresh authorized demand to pick a previously received unit again. Test the same physical ID through Setup and Takedown in one season. Rescanning the empty Setup receipt or packed Takedown receipt must never start the opposite operation. Cover both direct Stage delivery and temporary holding, including a hold at Food Collection during Takedown that must never appear in the loaded return queue.
 
 The initial unloaded assumption applies only to Takedown packing. It cannot override a later release, establish location, dispatch an unscheduled unit or turn a standalone Display into an empty pick. A valid release takes precedence over old empty flags and stale pick demand. A missing stop, contradictory evidence or revoked release needs review. Allow accountable exceptions for unexpected arrivals. Never guess a destination.
 
