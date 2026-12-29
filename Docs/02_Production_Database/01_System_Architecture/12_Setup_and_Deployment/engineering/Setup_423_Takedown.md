@@ -123,7 +123,7 @@ Run [the review query](../../../../../Setup/Database/validation/setup_423_takedo
 
 The new catalog must show starter work before the first save. Stage pairs come from active Setup Stages, network work covers each Stage, and optional controller work stays opt-in. One governed Manager command initializes missing defaults without changing existing definitions or creating assignments. Show ten working days from January 1 excluding Sundays plus any explicitly planned dates, AM and PM including empty slots. Dates are proposed until scheduled.
 
-Preserve #206 Setup behavior. Expose Takedown Manager override from both the Pick List and Material Status. Store one versioned override per physical unit and season with Stage, delivery date, needed date and reason. A cancellation preserves scheduled reasons. Use #88 latest recorded location separately from Home. No demand action generates a scan or marks an item packed. Keep the existing Pickup List independent.
+Preserve #206 Setup behavior. Expose Takedown Manager override from both the Pick List and Material Status. Store one versioned override per physical unit and season with Stage, Pick By and reason. A manual request has no required work date. Keep actual scheduled work dates independent. Use Pick By for manual date filtering when no work date exists. A cancellation preserves scheduled reasons. Use #88 latest recorded location separately from Home. No demand action generates a scan or marks an item packed. Keep the existing Pickup List independent.
 
 ### Catalog and scheduling implementation · #423 under #205
 
@@ -165,6 +165,10 @@ After current readiness, review actual returns without reconstructing unobserved
 The operator reported the Setup Empty / Not Empty / Not Sure prompts at Workshop receipt. Setup Return Empty requires EMPTY and can infer Display unloads. Never use that command for loaded Takedown receipts. A separate Workshop Receiving action must select a physical unit, display Home, preserve contents and record actual loaded receipt. Permit accountable exception review for legacy returns without a preceding packing or staging record. No false empty, inferred unload, invented scan, duplicate return or automatic put-away.
 
 Use the [read-only return audit](../../../../../Setup/Database/validation/setup_423_return_audit.sql) to review the entire local day across Stages. Check event time and receipt time independently, including late sync, Display-only events and generated unloads. A pickup request is not a receipt. Preserve pending queues on the original devices. Neither a missing row nor an empty queue proves a scan was never attempted. Review any corrections separately under #70 and #88.
+
+## December 29 operator review of #205 scheduling
+
+Use the Setup sticky day indicator and edge scrolling. Both AM and PM on an existing row accept work across the entire cell, including over another assignment. Inherit the destination Captain and shift. A new crew still needs Captain selection. Keep technician work separate. Retain the visible day and filters across a save and surface rejected moves without discarding the original assignment. Exercise both shifts on existing crews, including rescheduling and the click alternative, before operator review.
 
 ## Release boundary
 
