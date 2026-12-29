@@ -2186,9 +2186,10 @@ function board205Day(day) {
 // A day header nested inside a scrolled/clipped day cannot substitute for the
 // always-visible current-day identity in the right-hand scheduling pane.
 function board205UpdateStickyDay() {
-  const heading = document.querySelector('#setup-board205-right .setup-board205-board-heading');
+  const scope = document.getElementById('schedule-view') || document;
+  const heading = scope.querySelector('.setup-board205-board-heading');
   const label = document.getElementById('setup-board205-current-day');
-  const pane = document.getElementById('setup-board205-right');
+  const pane = (document.getElementById('schedule-view') || document).querySelector('.setup-board205-right');
   const days = [...document.querySelectorAll('#setup-board205-days .setup-board205-day[data-day-id]')];
   board205ShowDay(heading,label,pane,days,'No matching Setup Days');
 }
@@ -2219,7 +2220,7 @@ function board205ShowDay(heading,label,pane,days,emptyText){
 
 let board205StickyDayWindowBound = false;
 function board205BindStickyDay() {
-  const pane = document.getElementById('setup-board205-right');
+  const pane = (document.getElementById('schedule-view') || document).querySelector('.setup-board205-right');
   if (!pane) return;
   if (pane.dataset.stickyDayBound !== 'true') {
     pane.dataset.stickyDayBound = 'true';
@@ -4543,7 +4544,7 @@ function board205InstallView() {
     board205CollapseScheduledSearchResults();
     board205RevealScheduledAssignment(first);
   });
-  document.querySelectorAll('#setup-board205-backlog, #setup-board205-right').forEach((pane) => {
+  document.getElementById('schedule-view').querySelectorAll('.setup-board205-backlog, .setup-board205-right').forEach((pane) => {
     pane.addEventListener('dragover', (event) => board205AutoScrollPane(pane, event), true);
   });
   document.getElementById('setup-board205-print')?.addEventListener('click', () => window.print());
