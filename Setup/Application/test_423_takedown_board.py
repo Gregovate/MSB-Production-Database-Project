@@ -57,6 +57,8 @@ def test_board_browser():
                     for i,phase in enumerate(["CORDS","PANELS"],1):
                         tasks.append(dict(**stage,task_id=i,phase=phase,active=True,task_name=phase.title(),
                                           revision=1,plan_revision=0))
+                elif data["action"] == "UNSCHEDULE":
+                    next(t for t in tasks if t["task_id"]==data["task_id"]).update(scheduled=False)
                 elif data["action"] == "SCHEDULE":
                     t = next(t for t in tasks if t["task_id"]==data["task_id"])
                     t.update(scheduled=True,captain_person_id=int(data.get('captain_person_id') or 0) or None,work_date=data["work_date"],shift=data["shift"],
@@ -65,7 +67,7 @@ def test_board_browser():
             return r.fulfill(json={"board":dict(session=session,stages=[stage],captains=[dict(person_id=4,display_name="Captain One")],tasks=tasks)})
         if r.request.method != "GET":
             return r.abort()
-        return r.fulfill(json=dict(version="V0.3.137-takedown-order",access=dict(can_read_setup=True,
+        return r.fulfill(json=dict(version="V0.3.138-takedown-parallel",access=dict(can_read_setup=True,
             can_manage_setup=True),seasons=[session],tasks=[],stages=[stage],
             board=dict(session=session,crews=[],tasks=[],work_days=[],dependencies=[],assignments=[],captain_candidates=[])))
     with pw.sync_playwright() as engine:
@@ -113,20 +115,20 @@ def test_board_browser():
         assert p.locator("#td-board-view aside .td-task").count()==2
         assert p.locator('[data-work-day]').count()==10
         assert not p.locator('[data-work-day="2027-01-03"]').count()
-        # Blocked panels name the correct cords even if the finder hides them.
+        # Panels can be the first assignment. Never invent a matching cord assignment.
         before=len(writes)
         p.fill('#td-board-view [data-query]','Panels')
         p.click('aside [data-key="2"]')
         assert '15-Church-Bells-CH · Task 2' in p.inner_text('dialog[open] h2')
         p.fill('dialog[open] [name=work_date]','2027-01-08')
         p.select_option('dialog[open] [name=captain_person_id]','4')
-        assert p.is_disabled('dialog[open] [type=submit]')
-        p.get_by_role('button',name='Schedule Task 1 first').click()
-        assert p.input_value('dialog[open] [name=work_date]')=='2027-01-08'
-        assert p.input_value('dialog[open] [name=captain_person_id]')=='4'
-        assert 'Task 1 · Cords' in p.inner_text('dialog[open] h2')
-        p.click('dialog[open] [data-close]')
-        assert len(writes)==before
+        p.click('dialog[open] [type=submit]')
+        p.wait_for_selector('[data-work-day="2027-01-08"] [data-drag="2"]')
+        assert len(writes)==before+1 and writes[-1]['task_id']==2
+        assert not tasks[-2].get('scheduled')
+        p.click('[data-work-day="2027-01-08"] [data-td="UNSCHEDULE"]')
+        p.click('dialog[open] [type=submit]')
+        p.wait_for_selector('aside [data-drag="2"]')
         p.fill('#td-board-view [data-query]','')
         p.click('[data-slot="2027-01-01"][data-shift="PM"]')
         p.select_option('dialog[open] select[name="choice"]','1')
@@ -145,8 +147,7 @@ def test_board_browser():
         p.wait_for_selector(pm+' [data-drag="1"]')
         p.click('aside [data-key="2"]')
         p.fill('dialog[open] [name=work_date]','2027-01-01')
-        assert p.is_disabled('dialog[open] [type=submit]')
-        assert '2027-01-01 PM' in p.inner_text('dialog[open] [role=alert]')
+        assert p.is_enabled('dialog[open] [type=submit]')
         p.select_option('dialog[open] [name=shift]','PM')
         assert p.is_enabled('dialog[open] [type=submit]')
         p.click('dialog[open] [data-close]')
@@ -165,9 +166,9 @@ def test_board_browser():
         p.wait_for_selector(am+' [data-drag="2"]')
         assert writes[-1]['shift']=='AM' and writes[-1]['captain_person_id']==4
         p.click(am+' [data-key="1"][data-td="UNSCHEDULE"]')
-        assert p.is_disabled('dialog[open] [type=submit]')
-        assert 'Task 2' in p.inner_text('dialog[open] [role=alert]')
-        p.click('dialog[open] [data-close]')
+        p.click('dialog[open] [type=submit]')
+        p.wait_for_selector('aside [data-drag="1"]')
+        assert p.locator(am+' [data-drag="2"]').count()==1
         pane='#td-board-view .setup-board205-board'
         p.eval_on_selector(pane,"e=>e.scrollTop=e.scrollHeight")
         p.wait_for_function("!document.querySelector('[data-current-day]').textContent.includes('DAY 1 ·')")

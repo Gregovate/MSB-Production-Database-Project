@@ -139,7 +139,7 @@ BEGIN
     IF v_stage IS NULL OR NOT EXISTS (SELECT FROM ref.stage WHERE stage_id=v_stage) THEN
         RAISE EXCEPTION 'Select a Stage' USING ERRCODE='22023';
     END IF;
-    -- Serialize the two tasks together so simultaneous edits cannot reverse their order.
+    -- Serialize Stage edits to protect simultaneous catalog initialization.
     PERFORM pg_advisory_xact_lock(423,v_stage);
     IF action='CONTROLLERS' THEN
         INSERT INTO ref.takedown_task(stage_id,phase,task_name,instructions)
@@ -150,7 +150,7 @@ BEGIN
     ELSIF action='PAIR' THEN
         INSERT INTO ref.takedown_task(stage_id,phase,task_name,instructions) VALUES
           (v_stage,'CORDS','Collect cords','Return power cords to the original Stage kits. Leave network cables, RJ45 connectors and controllers for technicians. Leave the volunteer trailer power cord in place until Takedown is complete.'),
-          (v_stage,'PANELS','Take down and pack panels','After cords, match each Display to its assigned Container and verify packing.')
+          (v_stage,'PANELS','Take down and pack panels','Match each Display to its assigned Container and verify packing.')
         ON CONFLICT (stage_id,phase) WHERE phase <> 'OTHER' DO NOTHING;
         RETURN;
     ELSIF action='CREATE' THEN
@@ -206,17 +206,7 @@ BEGIN
           task_snapshot=excluded.task_snapshot,scheduled=true,revision=dest.revision+1;
     ELSE RAISE EXCEPTION 'Unsupported action or inactive task' USING ERRCODE='22023';
     END IF;
-    -- Same shift is permitted, with cords listed first. A moved or removed prerequisite
-    -- must not leave panels scheduled earlier than the cords.
-    IF EXISTS (
-        SELECT FROM ops.takedown_plan p JOIN ref.takedown_task pt USING(task_id)
-        WHERE p.setup_session_id=sid AND p.scheduled AND pt.stage_id=v_stage AND pt.phase='PANELS'
-        AND NOT EXISTS (
-            SELECT FROM ops.takedown_plan c JOIN ref.takedown_task ct USING(task_id)
-            WHERE c.setup_session_id=sid AND c.scheduled AND ct.stage_id=v_stage AND ct.phase='CORDS'
-            AND (c.work_date,c.shift)<=(p.work_date,p.shift))) THEN
-        RAISE EXCEPTION 'Schedule cords before panels. Move or unschedule panels first if needed.' USING ERRCODE='22023';
-    END IF;
+    -- Cords first is a display preference. Neither assignment constrains the other.
 END $fn$;
 REVOKE ALL ON FUNCTION ops.plan_takedown(text,integer,jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION ops.plan_takedown(text,integer,jsonb) TO fieldwiring_app;
