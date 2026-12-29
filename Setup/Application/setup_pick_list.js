@@ -820,23 +820,35 @@
   const groups = {WORKSHOP:'Workshop picks',PARK:'In-park moves',VERIFY:'Verify location',
     HOLD:'Hold · standalone display or volunteer trailer power',SHARED:'Shared stops · review order',IN_TRANSIT:'In transit',IN_PLACE:'At required Stage'};
   function renderTD() {
-    const rows=readiness.items.filter(u=>!dateFilter.value || u.stops.some(s=>s.needed_date===dateFilter.value));
+    const all=readiness.items.filter(u=>!dateFilter.value || u.stops.some(s=>s.needed_date===dateFilter.value));
+    const rows=all.filter(u=>!pickStatusFilter.value || u.route===pickStatusFilter.value);
     const stage=id=>readiness.stages.find(s=>s.stage_id===id)?.stage_name || 'Check Stage';
     statusLine.textContent='Takedown · '+seasonSelect.value+' show · '+rows.length+' physical units';
     document.querySelector('.section-heading .eyebrow').textContent='Takedown Scheduling Board + Manager requests';
-    document.querySelector('.section-heading h2').textContent='Containers and kits';
+    document.querySelector('.section-heading h2').textContent='Physical items to pull / stage';
     summary.innerHTML=Object.entries(groups).map(([key,title])=>
-      `<div><strong>${rows.filter(u=>u.route===key).length}</strong><br>${title}</div>`).join('');
+      `<div class="summary-card"><strong>${all.filter(u=>u.route===key).length}</strong><span>${title}</span></div>`).join('');
     pickList.innerHTML=Object.entries(groups).map(([key,title])=>{
       const units=rows.filter(u=>u.route===key);
       if (!units.length) return '';
-      return `<h2>${title} · ${units.length}</h2>` + units.map(u=>{
+      return `<h2>${title} · ${units.length}</h2><div class="pick-table-wrap"><table class="pick-table">
+        <thead><tr><th>Container / Kit</th><th>Home Location</th><th>Destination</th><th>Pick By</th><th>Needed For</th><th>QR Code</th></tr></thead>`+units.map(u=>{
         const from=u.route==='WORKSHOP' ? 'Workshop' : u.current_stage || u.current_location_note || u.movement_status || 'Unknown';
-        return `<article class="panel"><strong>C${String(u.container_id).padStart(3,'0')} · ${esc(u.description)}</strong>
-          <div>Last known · ${esc(from)} · ${esc(formatObservedAt(u.last_movement_at))} · Home ${esc(u.location_code || 'unknown')}</div>
-          ${u.stops.map((s,i)=>`<p>${u.manual && i===0?'Manager override · ':''}<strong>${esc(stage(s.stage_id))}</strong> · Deliver by ${esc(s.delivery_date)} · Needed ${esc(s.needed_date)} · ${esc(s.reason)}</p>`).join('')}</article>`;
-      }).join('');
+        const next=u.stops[0];
+        const qr=qrPayload({physical_type:'CONTAINER',physical_id:u.container_id});
+        return `<tbody class="pick-record"><tr class="pick-row"><td class="pick-identity-cell">
+          <div class="identity">C${String(u.container_id).padStart(3,'0')}</div><div class="item-label">${esc(u.description)}</div>
+          <div class="pick-state">${u.manual?'Manager override':'Scheduled'}</div></td>
+          <td><strong>${esc(u.location_code||'Unknown')}</strong><div>Last known · ${esc(from)} · ${esc(formatObservedAt(u.last_movement_at))}</div></td>
+          <td>${key==='SHARED'?'Review order':esc(stage(next.stage_id))}</td>
+          <td>${esc(next.delivery_date)}</td><td>${esc(next.needed_date)}</td>
+          <td class="qr-cell"><div class="pick-qr" data-payload="${esc(qr)}"></div></td></tr>
+          <tr class="pick-reasons-row"><td colspan="6"><details class="reasons"><summary>${esc(next.reason)} · ${u.stops.length} request(s)</summary>
+          ${u.stops.map(s=>`<p>${esc(stage(s.stage_id))} · Deliver by ${esc(s.delivery_date)} · Needed ${esc(s.needed_date)} · ${esc(s.reason)}</p>`).join('')}</details></td></tr></tbody>`;
+      }).join('')+'</table></div>';
     }).join('') || '<p>No Takedown demand for this selection. Schedule a Stage or request a Manager override.</p>';
+    renderQrCodes();
+
     generatedAt.textContent=navigator.onLine?'':'Offline · cached planning data';
   }
   async function loadTD(year) {
@@ -852,7 +864,9 @@
     dateFilter.replaceChildren(new Option('All scheduled dates',''));
     for(const d of [...new Set(readiness.items.flatMap(u=>u.stops.map(s=>s.needed_date)))].sort()) dateFilter.add(new Option(d,d));
     dateFilter.value=prior;
-    pickStatusFilter.closest('label').hidden=true;
+    const priorRoute=pickStatusFilter.value;
+    pickStatusFilter.replaceChildren(new Option('All material',''),...Object.entries(groups).map(([k,v])=>new Option(v,k)));
+    pickStatusFilter.value=Object.hasOwn(groups,priorRoute)?priorRoute:'';
     showDelayedPicks.closest('label').hidden=true;
     renderTD();
   }

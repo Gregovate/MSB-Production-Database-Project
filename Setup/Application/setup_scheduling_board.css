@@ -2328,7 +2328,21 @@ html[data-theme="dark"] .setup-board205-grid .setup-board205-cell[data-crew-lett
 }
 
 /* Takedown reuses the scheduling dialog and adapts its two shifts to a narrow tablet. */
-.td-planning{padding:1rem}
+.td-planning .card{border-top:2px solid #267d79}
+.td-planning .section-title{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}
+.td-planning .section-title>label{flex:1}
+.td-planning [data-query]{width:100%}
+.td-planning .library-list{margin-top:1rem;display:grid;gap:1rem}
+.td-planning .library-stage-heading button{margin-left:auto}
+.td-planning .td-staff{border:2px solid #267d79;border-radius:7px;padding:.6rem;margin:.4rem 0;font-weight:bold}
+.td-planning .setup-board205-new-crew-drop{width:100%}
+.td-planning .setup-board205-days{overflow:auto}
+.td-planning .setup-board205-queue{overflow:auto}
+@media print{
+  .td-planning :is(button,.setup-board205-actions,.setup-board205-backlog,.setup-board205-scheduled-search,[hidden]){display:none!important}
+  .td-planning :is(.setup-board205-main,.setup-board205-right,.setup-board205-board,.setup-board205-days,.setup-board205-table-wrap){display:block!important;overflow:visible!important;height:auto!important;max-height:none!important}
+  .td-planning :is(.library-stage,.setup-board205-day){break-inside:avoid}
+}
 .td-actions{display:flex;align-items:end;gap:.5rem;flex-wrap:wrap;margin-top:.55rem}
 .td-cards,.td-board,.td-shifts{display:grid;gap:1rem;align-items:start}
 .td-cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr))}
@@ -2343,3 +2357,9 @@ html[data-theme="dark"] .setup-board205-grid .setup-board205-cell[data-crew-lett
 @media(max-width:800px){.td-board,.td-shifts{grid-template-columns:1fr}}
 
 .td-specialist{display:block;color:inherit;border-left:4px solid #d59726;padding:.35rem .55rem;background:#d597261c;margin:.35rem 0}.td-day summary{cursor:pointer;font-weight:700}
+
+/* Keep both panes independently scrollable on desktop, as in Setup. */
+@media screen and (min-width:1101px){
+  #td-board-view .setup-board205-right{display:grid;grid-template-rows:auto minmax(0,1fr);height:100%;min-height:0}
+  #td-board-view .setup-board205-board{overflow-y:auto;min-height:0;height:100%}
+}

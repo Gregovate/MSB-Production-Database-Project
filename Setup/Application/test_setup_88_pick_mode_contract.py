@@ -432,9 +432,9 @@ def test_release_identity_and_offline_shells_are_synchronized():
     location_sw = read("setup_record_location_sw.js")
     location_html = read("record_location.html")
 
-    assert 'PRODUCTION_VERSION = "V0.3.134-takedown-demand"' in backend
-    assert "const CLIENT_BUILD = 'V0.3.134-takedown-demand';" in guard
-    assert "msb-setup-pick-mode-v23-takedown-demand" in pick_sw
+    assert 'PRODUCTION_VERSION = "V0.3.135-takedown-layout"' in backend
+    assert "const CLIENT_BUILD = 'V0.3.135-takedown-layout';" in guard
+    assert "msb-setup-pick-mode-v24-takedown-layout" in pick_sw
     assert "setup_pick_mode.css?v=2026-10-01.5" in pick_sw
     assert "setup_pick_mode.css?v=2026-10-01.5" in pick_html
     assert "setup_pick_list.js?v=2026-11-11.111" in pick_sw

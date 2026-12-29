@@ -26,7 +26,7 @@ def test_pick_to_manager_and_back():
     root=Path(__file__).parent
     stage=dict(stage_id=15,stage_name='Church')
     session=dict(session_status='PLANNING',season_year=2026)
-    u=dict(container_id=68,description='Power kit',revision=0,manual=False,location_code='A-01',
+    u=dict(container_id=68,description='Power kit',linked_stage_ids=[15],container_type_id=2,revision=0,manual=False,location_code='A-01',
            movement_status='RETURNED',last_movement_at='2026-11-20',current_stage_id=None,current_location_note=None)
     writes=[]
     def respond(r):
@@ -36,7 +36,7 @@ def test_pick_to_manager_and_back():
         if key.endswith(('.css','.js')):
             return r.fulfill(path=root/key) if (root/key).exists() else r.abort()
         if key=='materials':
-            items=takedown_routes([dict(u)],[],manager='manager=1' in r.request.url)
+            items=takedown_routes([dict(u),dict(container_id=10,description='Other',manual=False,movement_status=None,linked_stage_ids=[])],[],manager='manager=1' in r.request.url)
             return r.fulfill(json=dict(materials=dict(session=session,items=items,stages=[stage])))
         if r.request.method=='POST':
             d=r.request.post_data_json
@@ -57,16 +57,31 @@ def test_pick_to_manager_and_back():
         p.route('**/*',respond)
         p.goto('https://test.invalid/pick-list/?season_year=2026&operation=TAKEDOWN')
         p.click('#td-manage')
-        p.wait_for_function("document.querySelector('#td-unit')?.options.length > 1")
-        p.fill('#td-search','C068')
-        p.select_option('#td-demand [name=stage_id]','15')
-        p.fill('#td-demand [name=delivery_date]','2026-12-30')
-        p.fill('#td-demand [name=needed_date]','2027-01-02')
-        p.fill('#td-demand [name=reason]','Early delivery')
-        p.click('#td-save')
+        p.wait_for_selector('[data-unit="68"]')
+        assert p.locator('.material-row').count()==2
+        p.select_option('#stage-filter','15')
+        assert p.locator('.material-row').count()==1
+        p.select_option('#scene-filter','Container')
+        assert p.locator('.material-row').count()==0
+        p.select_option('#scene-filter','Kit')
+        p.fill('#search-filter','C010')
+        assert p.locator('.material-row').count()==0
+        p.fill('#search-filter','C068')
+        p.click('[data-unit="68"]')
+        assert p.input_value('#override-destination')=='15'
+        p.fill('#override-pick-by','2026-12-30')
+        p.fill('#override-needed-for','2027-01-02')
+        p.fill('#override-reason','Early delivery')
+        p.click('#override-submit')
         p.get_by_text('Saved for Takedown',exact=False).wait_for()
-        p.click('#td-list')
-        p.get_by_text('Early delivery',exact=False).wait_for()
+        p.select_option('#status-filter','MANUAL')
+        assert p.locator('.material-row').count()==1
+        p.click('#production-report-button')
+        p.wait_for_selector('.pick-record')
+        p.select_option('#pick-status-filter','PARK')
+        assert p.locator('.pick-record').count()==0
+        p.select_option('#pick-status-filter','WORKSHOP')
+        assert 'Early delivery' in p.inner_text('#pick-list')
         assert 'Workshop picks' in p.inner_text('#pick-list')
         p.select_option('#scan-point','WORKSHOP')
         p.click('#start-pick-mode')

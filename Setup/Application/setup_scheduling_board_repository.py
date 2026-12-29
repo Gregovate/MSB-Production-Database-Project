@@ -1659,13 +1659,23 @@ class SetupSchedulingBoardRepository:
                        to_char(p.delivery_date,'YYYY-MM-DD') AS delivery_date,
                        to_char(p.work_date,'YYYY-MM-DD') AS needed_date
                 FROM links l JOIN ref.container c USING(container_id)
-                JOIN ref.takedown_task t ON t.stage_id=l.stage_id AND
+                LEFT JOIN ref.takedown_task t ON t.stage_id=l.stage_id AND
                     t.phase=CASE WHEN c.container_type_id=2 THEN 'CORDS' ELSE 'PANELS' END
-                JOIN ops.takedown_plan p ON p.task_id=t.task_id
-                WHERE p.setup_session_id=%s AND p.scheduled
+                LEFT JOIN ops.takedown_plan p ON p.task_id=t.task_id
+                  AND p.setup_session_id=%s AND p.scheduled
                 ORDER BY p.delivery_date,p.work_date,l.stage_id
             """,(sid,sid))
-            reasons = [dict(row) for row in cur.fetchall()]
+            # A Stage link supports filtering before scheduling. Only an annual
+            # assignment creates demand. Never create a stop from a link alone.
+            links = [dict(row) for row in cur.fetchall()]
+            reasons = [row for row in links if row["needed_date"]]
+            if manager:
+                linked = {}
+                for row in links:
+                    if row["stage_id"] is not None:
+                        linked.setdefault(row["container_id"], set()).add(row["stage_id"])
+                for unit in units:
+                    unit["linked_stage_ids"] = sorted(linked.get(unit["container_id"], ()))
         return dict(session=session,stages=stages,items=takedown_routes(units,reasons,manager,year))
 
 

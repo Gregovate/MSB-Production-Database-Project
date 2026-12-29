@@ -4649,23 +4649,43 @@ async function board205LoadTakedown(view) {
   const writable = appState.access?.can_manage_setup && data.session &&
     !['COMPLETE','HISTORICAL_VERIFICATION'].includes(data.session.session_status);
   const button = (action, title, id = '') =>
-    `<button type="button" data-td="${action}" data-key="${id}">${title}</button>`;
+    `<button type="button" class="small ${['CLEAR','COLLAPSE','EXPAND','HERE'].includes(action)||id && action!=='EDIT'?'secondary':''}" data-td="${action}" data-key="${id}">${title}</button>`;
   const captain = id => data.captains.find(c => c.person_id === id)?.display_name || 'Captain TBD';
   const options = (rows,id,name,selected) => rows.map(r =>
     `<option value="${r[id]}" ${String(selected) === String(r[id]) ? 'selected' : ''}>${esc(r[name])}</option>`).join('');
-  root.innerHTML = `<div class="panel td-planning">
-    <div class="eyebrow">${year} show · Takedown · ${catalog ? 'Reusable across seasons' : 'Annual plan'}</div>
-    <h2>${catalog ? 'Reusable Takedown Task Catalog' : 'Takedown Scheduling Board'}</h2>
-    <div class="td-actions"><label>Stage <select data-stage><option value="">All Stages</option>
-      ${options(data.stages,'stage_id','stage_name',tdStage)}</select></label>
-      ${writable && catalog ? button('NETWORK_ALL','Add network work for every Stage') + button('CONTROLLERS','Add controller work') + button('PAIR','Add cords + panels') + button('CREATE','Add custom task') : ''}
-      ${button('SWITCH',catalog ? 'Schedule work' : 'Open Takedown catalog')}
-      ${!catalog ? button('PICKS','Takedown Pick List') : ''}
-      ${button('REFRESH','Refresh')}</div>
-    <p class="muted">${!writable ? 'Read only. ' : ''}${catalog ?
-      'Add the pair for a Stage or create special work. Changes carry forward. Reschedule to apply changes to existing assignments.' :
-      'Cords first, then panels. Ten proposed work days skip Sundays. Use Schedule for other dates.'}</p>
-    <p role="status" data-summary></p><div data-list></div>
+  // Use the Setup catalog and #205 grid classes, keeping annual commands scoped to Takedown.
+  const stagePicker = `<label>Stage / area<select data-stage><option value="">All Stages / areas</option>
+    ${options(data.stages,'stage_id','stage_name',tdStage)}</select></label>`;
+  const searchBox = `<input data-query type="search" placeholder="Stage, task name, or Captain">`;
+  const print = button('PRINT',catalog?'Print Planning Summary…':'Print Schedule');
+  const header = `<div class="section-title"><div><div class="eyebrow">${catalog?'Permanent reusable Takedown knowledge':'Rolling annual dispatch · '+year+' show'}</div>
+    <h2>${catalog?'Reusable Takedown Task Catalog':'Takedown Scheduling Board'}</h2></div>
+    ${catalog && writable?button('CREATE','Add Task'):''}${print}
+    ${catalog?button('EXPAND','Expand All')+button('COLLAPSE','Collapse All'):''}</div>`;
+  root.innerHTML = `<div class="td-planning">
+    ${catalog ? `<div class="card section-title"><label>Find task or Stage${searchBox}</label>${button('CLEAR','Clear')}</div>
+    <section class="card">${header}<div class="setup-board205-actions">${stagePicker}
+    ${writable ? button('NETWORK_ALL','Add network work for every Stage') + button('CONTROLLERS','Add controller work') + button('PAIR','Add cords + panels') : ''}
+    ${button('SWITCH','Schedule work')}${button('REFRESH','Refresh')}</div>
+    <p class="hint" role="status" data-summary></p><div class="library-list" data-list></div></section>` :
+    `<div class="setup-board205-shell">
+      <div class="setup-board205-pane-navigation" role="group" aria-label="Scheduling workspace">
+      <button type="button" data-td-pane="board" aria-pressed="true">Scheduling Board</button>
+      <button type="button" data-td-pane="tasks" aria-pressed="false">Find Tasks</button></div>
+      <div class="setup-board205-main" data-tablet-pane="board">
+      <aside class="card setup-board205-backlog"><div class="eyebrow">Current reusable Catalog</div><h3>Needs Scheduling</h3>
+      <div class="setup-board205-filters setup-board205-finder"><div class="setup-board205-primary-filters">${stagePicker}
+      <label>Sort<select data-sort><option>Plan order</option><option>Task name</option><option>Minimum crew</option></select></label></div>
+      <label class="setup-board205-search">Task name${searchBox}</label>${button('CLEAR','Clear')}</div>
+      <div class="setup-board205-queue" data-queue></div></aside>
+      <div class="setup-board205-right"><section class="card setup-board205-planning-header">
+      ${header}<p role="status" data-summary></p>
+      <div class="setup-board205-actions">${button('SWITCH','Open Takedown catalog')}${button('PICKS','Takedown Pick List')}${button('REFRESH','Refresh')}
+      <label><input type="checkbox" checked data-empty> Empty days</label></div></section>
+      <section class="card setup-board205-board"><div class="setup-board205-board-heading"><div class="setup-board205-board-title-row">
+      <h3>Rolling Work Days</h3><label class="setup-board205-scheduled-search">Find scheduled task<input data-find type="search" placeholder="Stage, task name, or Captain"></label></div></div>
+      <div class="setup-board205-days" data-list></div></section></div></div></div>`}
+
     <dialog class="setup-board205-dialog"><form><h2></h2><div data-fields></div>
       <p role="alert"></p><menu><button type="button" data-close>Cancel</button><button type="submit">Save</button></menu>
     </form></dialog></div>`;
@@ -4689,27 +4709,30 @@ async function board205LoadTakedown(view) {
   for (const cursor=new Date(Date.UTC(year+1,0,1)); calendar.length<10; cursor.setUTCDate(cursor.getUTCDate()+1)) {
     if (cursor.getUTCDay()!==0) calendar.push(cursor.toISOString().slice(0,10));
   }
+  const matches=(t,q)=>[t.stage_name,t.phase,t.task_name,t.task_snapshot?.task_name,t.instructions,t.specialist,
+    t.phase==='NETWORK'&&year===2026?'Rich':'',captain(t.captain_person_id)].join(' ').toLowerCase().includes(q);
   const card = t => {
-    const assigned = !catalog && t.scheduled;
+    const assigned = t.scheduled;
     const task = assigned ? t.task_snapshot : t;
     const specialist = t.staffing_class === 'TECHNICIAN';
     const owner = task.specialist || (t.phase === 'NETWORK' && year === 2026 ? 'Rich' : 'Unassigned');
     const details = [task.crew ? task.crew + (specialist ? ' technician(s)' : ' people') : '',task.minutes ? task.minutes + ' min' : '',task.equipment].filter(Boolean);
-    return `<article class="td-task"><div class="eyebrow">${esc(t.stage_name)} · ${t.phase === 'OTHER' ? 'Special work' : t.phase}</div>
+    return `<article class="td-task ${assigned?'setup-board205-assignment':'setup-board205-task-card'}" draggable="${Boolean(writable && t.active)}" data-drag="${t.task_id}">
+      <strong>Task ${t.task_id} · ${esc(task.task_name)}</strong>${!t.active ? ' · Retired' : ''}
+      <div class="setup-board205-meta">${esc(t.stage_name)} · Stage-level</div>
       ${specialist ? `<strong class="td-specialist">Technician · ${t.phase==='NETWORK'?'Network cables':'Controllers'} · ${esc(owner)}</strong>` : ''}
-      ${t.phase==='CORDS' ? '<div>Power cords only. Leave network cables, RJ45 connectors and controllers for technicians.</div>' : ''}
-      <strong>${esc(task.task_name)}</strong>${!t.active ? ' · Retired' : ''}
-      <div>${esc(details.join(' · '))}</div><p>${esc(task.instructions)}</p>
+      <div class="setup-board205-meta">${esc(details.join(' · '))}</div>
+      ${task.instructions?`<div class="setup-board205-meta"><strong>Reusable notes:</strong> ${esc(task.instructions)}</div>`:''}
       ${assigned ? `<div>${specialist ? 'No volunteer crew' : esc(captain(t.captain_person_id)) + ' · Deliver by ' + esc(t.delivery_date)}</div>
         ${task.revision !== t.revision ? '<strong>Catalog changed since scheduling</strong>' : ''}` : ''}
-      <div class="td-actions">${!writable ? '' : catalog ? button('EDIT','Edit',t.task_id)+(specialist ? '' : button('CREATE','Duplicate',t.task_id)) :
+      <div class="td-actions">${!writable ? '' :
         (t.active ? button('SCHEDULE',assigned ? 'Reschedule' : 'Schedule',t.task_id) : '') +
         (assigned ? button('UNSCHEDULE','Unschedule',t.task_id) : '')}</div></article>`;
   };
   function render() {
     tdStage = stage.value;
-    const tasks = data.tasks.filter(t => (!tdStage || String(t.stage_id) === tdStage) && (catalog || t.active || t.scheduled));
-    const network = tasks.filter(t => t.phase==='NETWORK');
+    const tasks = data.tasks.filter(t => matches(t,query.value.trim().toLowerCase()) && (!tdStage || String(t.stage_id) === tdStage) && (catalog || t.active || t.scheduled));
+
     const technicians = tasks.filter(t => t.staffing_class==='TECHNICIAN');
     const regular = tasks.filter(t => t.staffing_class!=='TECHNICIAN');
     const planned = regular.filter(t => t.scheduled);
@@ -4723,25 +4746,84 @@ async function board205LoadTakedown(view) {
       <div class="td-cards">${suggestions.map(s=>`<article class="td-task"><strong>${esc(s.stage_name)}</strong>
         ${s.names.map(n=>'<div>'+esc(n)+'</div>').join('')}</article>`).join('')}</div></details></section>`;
     if (catalog) {
-      list.innerHTML = seed + `<div class="td-cards">${tasks.map(card).join('') || ''}</div>`;
+      const closed = new Set([...list.querySelectorAll('details[data-group]:not([open])')].map(d=>d.dataset.group));
+      const expanded = key => !closed.has(key) ? 'open' : '';
+      list.innerHTML = seed + data.stages.map(s=>{
+        const rows=tasks.filter(t=>t.stage_id===s.stage_id);
+        if (!rows.length) return '';
+        const id=s.stage_id;
+        return `<details class="library-stage next-stage-group" data-group="${id}" ${expanded(String(id))}>
+          <summary class="library-stage-heading">Stage ${esc(s.stage_name.split('-')[0])} — ${esc(s.stage_name)}
+          ${button('PRINT','Print Stage',id)}<span class="next-count">${rows.length} tasks</span></summary>
+          <div class="next-stage-body"><details class="next-scope-group" data-group="scope${id}" ${expanded('scope'+id)}>
+          <summary>Stage-level / General <span class="next-count">${rows.length} tasks</span></summary>
+          <div class="next-scope-dropzone"><div class="library-actions">${writable?button('HERE','Add Task Here',id):''}</div>
+          ${rows.map(t=>`<div class="library-task next-task-row">
+            <div class="library-order">${10*(data.tasks.filter(a=>a.stage_id===id).indexOf(t)+1)}</div>
+            <div class="next-task-main"><strong>${esc(t.task_name)}</strong><div class="task-meta">Task ${t.task_id} · ${esc(t.phase)}${t.active?'':' · retired'}</div></div>
+            <div class="task-meta">${t.phase==='PANELS'?'Requires: Collect cords':t.staffing_class==='TECHNICIAN'?'Technician · '+esc(t.specialist || (t.phase==='NETWORK'&&year===2026?'Rich':'Unassigned')):'No prerequisite'}</div>
+            <div class="library-actions">${t.phase==='CORDS'?'Kits':t.phase==='PANELS'?'Containers':''}
+            ${writable && t.staffing_class!=='TECHNICIAN'?button('CREATE','Copy',t.task_id):''}${writable?button('EDIT','Open',t.task_id):''}</div>
+          </div>`).join('')}</div></details></div></details>`;
+      }).join('') || '<p>No matching tasks.</p>';
       return;
     }
-    const days = [...new Set([...calendar,...tasks.filter(t=>t.scheduled).map(t=>t.work_date)])].sort();
-    const unassigned = data.stages.filter(s => (!tdStage || String(s.stage_id)===tdStage) &&
-      !network.some(t => t.active && t.stage_id===s.stage_id));
-    const specialistLane = `<details class="td-day"><summary>Technician work · Network cables and controllers · ${technicians.length}</summary>
-      <p>${unassigned.length ? 'Missing active network task at ' + unassigned.map(s=>esc(s.stage_name)).join(', ') : 'Every displayed Stage has a network task.'}</p>
-      <div class="td-cards">${technicians.map(t => (t.scheduled ? '<strong>'+t.work_date+' · '+t.shift+'</strong>' : '<strong>Needs scheduling</strong>') + card(t)).map(c=>'<div>'+c+'</div>').join('') || 'Add technician work in the Takedown catalog.'}</div></details>`;
-    list.innerHTML = seed + specialistLane + `<div class="td-board"><aside><h3>Needs scheduling</h3>
-      ${regular.filter(t=>!t.scheduled).map(card).join('') || (regular.length ? 'All scheduled' : 'Save the suggested tasks or add a custom task.')}</aside>
-      <div><h3>Rolling work days</h3>${days.map(day => `<section class="td-day" data-work-day="${day}">
-        <h3>${new Date(day+'T12:00:00Z').toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric',year:'numeric',timeZone:'UTC'})}</h3><div class="td-shifts">
-        ${['AM','PM'].map(shift=>`<div><strong>${shift}</strong>
-        ${writable ? '<button type="button" data-slot="'+day+'" data-shift="'+shift+'">+ Schedule</button>' : ''}
-        ${technicians.filter(t=>t.scheduled && t.work_date===day && t.shift===shift).map(t=>'<p class="td-specialist">'+esc(t.stage_name)+' · '+esc(t.task_snapshot.task_name)+' · '+esc(t.task_snapshot.specialist)+'</p>').join('')}
-        ${planned.filter(t=>t.work_date===day && t.shift===shift).map(card).join('')}</div>`).join('')}
-        </div></section>`).join('') || 'Scheduled tasks will appear here by day and shift.'}</div></div>`;
+    const days = [...new Set([...calendar,...data.tasks.filter(t=>t.scheduled).map(t=>t.work_date)])].sort();
+    const sort=root.querySelector('[data-sort]').value;
+    const queue=regular.filter(t=>!t.scheduled);
+    if(sort==='Task name') queue.sort((a,b)=>a.task_name.localeCompare(b.task_name));
+    if(sort==='Minimum crew') queue.sort((a,b)=>(a.crew??Infinity)-(b.crew??Infinity));
+    root.querySelector('[data-queue]').innerHTML=seed+queue.map(card).join('')+(queue.length?'':'No matching unscheduled tasks.');
+    const find=root.querySelector('[data-find]').value.trim().toLowerCase();
+    const specialistLane=`<details class="next-scope-group" ${list.querySelector('details[open]')?'open':''}><summary>Technician work · Network cables and controllers · ${technicians.length}</summary>
+      ${technicians.map(t=>(t.scheduled?esc(t.work_date)+' · '+esc(t.shift):'Needs scheduling')+card(t)).join('')}</details>`;
+    // The plan records a Captain per assignment. Do not invent volunteer counts or crew IDs.
+    list.innerHTML=specialistLane+days.map((day,i)=>{
+      const work=tasks.filter(t=>t.scheduled && t.work_date===day && matches(t,find));
+      if(!work.length && (find || !root.querySelector('[data-empty]').checked)) return '';
+      const shifts=['AM','PM'];
+      const groups=[...new Set(work.map(group))];
+      function group(t){return t.staffing_class==='TECHNICIAN'?'TECH':t.captain_person_id||'TBD';}
+      const weekday=new Date(day+'T12:00:00Z').toLocaleDateString('en-US',{weekday:'short',timeZone:'UTC'}).toUpperCase();
+      return `<section class="setup-board205-day" data-work-day="${day}">
+        <div class="setup-board205-day-header"><strong>TAKEDOWN DAY ${i+1} · ${weekday} · ${day}</strong>
+        <span class="setup-board205-badge">${work.length?'PLANNED':'EMPTY'}</span></div>
+        <div class="td-staff">${shifts.map(h=>h+': '+work.filter(t=>t.shift===h).length+' tasks').join(' · ')}</div>
+        <div class="setup-board205-table-wrap"><div class="setup-board205-grid">
+        <div class="setup-board205-grid-head">Crew / Captain / Volunteers</div><div class="setup-board205-grid-head">AM</div><div class="setup-board205-grid-head">PM</div>
+        ${writable?`<div class="setup-board205-new-crew-row"><div class="setup-board205-new-crew-label">+ New Crew</div>
+        ${shifts.map(h=>`<button class="setup-board205-new-crew-drop secondary" data-slot="${day}" data-shift="${h}">Drop here · New ${h} Crew</button>`).join('')}</div>`:''}
+        ${groups.map((key,j)=>{
+          const letter=String.fromCharCode(65+j);
+          return `<div class="setup-board205-crew-row"><div class="setup-board205-crew-label" data-crew-letter="${letter}">
+          <strong>${key==='TECH'?'Technicians':'Crew '+letter+' · '+esc(captain(key))}</strong></div>
+          ${shifts.map(h=>`<div class="setup-board205-cell" data-crew-letter="${letter}">${work.filter(t=>group(t)===key && t.shift===h).map(card).join('')}</div>`).join('')}</div>`;
+        }).join('')}</div></div></section>`;
+    }).join('');
   }
+  for(const tab of root.querySelectorAll('[data-td-pane]')) tab.onclick=()=>{
+    root.querySelector('.setup-board205-main').dataset.tabletPane=tab.dataset.tdPane;
+    for(const node of root.querySelectorAll('[data-td-pane]')) node.setAttribute('aria-pressed',String(node===tab));
+  };
+  const query=root.querySelector('[data-query]');
+  query.oninput=render;
+  for(const node of root.querySelectorAll('[data-sort],[data-empty],[data-find]')) node.oninput=render;
+  root.ondragstart=e=>{
+    const row=e.target.closest('[data-drag]');
+    if(row) e.dataTransfer.setData('application/x-msb-takedown',row.dataset.drag);
+  };
+  root.ondragover=e=>{if(e.target.closest('[data-slot]')) e.preventDefault();};
+  root.ondrop=e=>{
+    const slot=e.target.closest('[data-slot]');
+    if(!slot) return;
+    e.preventDefault();
+    const id=Number(e.dataTransfer.getData('application/x-msb-takedown'));
+    const source=root.querySelector('[data-td="SCHEDULE"][data-key="'+id+'"]');
+    if(!source || !current() || dialog.open) return;
+    source.click();
+    form.elements.work_date.value=slot.dataset.slot;
+    form.elements.shift.value=slot.dataset.shift;
+  };
   stage.onchange = render;
   render();
   root.querySelector('[data-close]').onclick = () => dialog.close();
@@ -4749,7 +4831,7 @@ async function board205LoadTakedown(view) {
   root.onclick = event => {
     const slot = event.target.closest('button[data-slot]');
     if (slot && writable && current() && !dialog.open) {
-      const options = data.tasks.filter(t=>t.active && !t.scheduled && (!tdStage || String(t.stage_id)===tdStage));
+      const options = data.tasks.filter(t=>matches(t,query.value.trim().toLowerCase()) && t.active && !t.scheduled && (!tdStage || String(t.stage_id)===tdStage));
       dialog.querySelector('h2').textContent = slot.dataset.slot+' · '+slot.dataset.shift;
       form.querySelector('[data-fields]').innerHTML = options.length ?
         '<label>Unscheduled task<select name="choice">'+options.map(t=>
@@ -4762,8 +4844,8 @@ async function board205LoadTakedown(view) {
       form.onsubmit=e=>{
         e.preventDefault();
         const selected=form.elements.choice.value;
-        dialog.close();
-        root.querySelector('[data-td="SCHEDULE"][data-key="'+selected+'"]').click();
+        // Keep focus in this dialog while moving from the picker to the assignment.
+        editTask(root.querySelector('[data-td="SCHEDULE"][data-key="'+selected+'"]'), 'SCHEDULE');
         form.elements.work_date.value=slot.dataset.slot;
         form.elements.shift.value=slot.dataset.shift;
       };
@@ -4772,7 +4854,21 @@ async function board205LoadTakedown(view) {
     }
     const b = event.target.closest('button[data-td]');
     if (!b || !current() || dialog.open) return;
-    const action = b.dataset.td;
+    let action = b.dataset.td;
+    if(action==='CLEAR'){stage.value=query.value='';render();return;}
+    if(action==='EXPAND'||action==='COLLAPSE'){
+      list.querySelectorAll('details[data-group]').forEach(d=>d.open=action==='EXPAND');
+      return;
+    }
+    if(action==='PRINT'){
+      event.preventDefault();
+      const closed=[...list.querySelectorAll('details:not([open])')];
+      closed.forEach(d=>d.open=true);
+      const other=[...list.querySelectorAll('.library-stage')].filter(d=>b.dataset.key && d.dataset.group!==b.dataset.key);
+      other.forEach(d=>d.hidden=true);
+      try { window.print(); } finally {other.forEach(d=>d.hidden=false);closed.forEach(d=>d.open=false);}
+      return;
+    }
     if (action === 'PICKS') {
       window.location.href='pick-list/?operation=TAKEDOWN&season_year='+year;
       return;
@@ -4780,7 +4876,12 @@ async function board205LoadTakedown(view) {
     if (action === 'SWITCH') return void navigateSetupView(catalog ? 'td-board' : 'td-catalog');
     if (action === 'REFRESH') return void board205LoadTakedown(view);
     if (!writable) return;
-    const t = data.tasks.find(row=>row.task_id===Number(b.dataset.key)) || {};
+    editTask(b,action);
+  };
+  function editTask(b,action) {
+    if(!b || !current() || !writable) return;
+    const t = action==='HERE'?{stage_id:Number(b.dataset.key)}:data.tasks.find(row=>row.task_id===Number(b.dataset.key)) || {};
+    if(action==='HERE') action='CREATE';
     const save = form.querySelector('[type=submit]');
     const message = form.querySelector('[role=alert]');
     const assigned = t.scheduled;
@@ -4833,6 +4934,7 @@ async function board205LoadTakedown(view) {
         save.disabled = false;
       }
     };
-    dialog.showModal();
-  };
+    if(!dialog.open) dialog.showModal();
+    else form.elements.work_date?.focus();
+  }
 }

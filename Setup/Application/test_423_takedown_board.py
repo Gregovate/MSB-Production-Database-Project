@@ -65,7 +65,7 @@ def test_board_browser():
             return r.fulfill(json={"board":dict(session=session,stages=[stage],captains=[],tasks=tasks)})
         if r.request.method != "GET":
             return r.abort()
-        return r.fulfill(json=dict(version="V0.3.134-takedown-demand",access=dict(can_read_setup=True,
+        return r.fulfill(json=dict(version="V0.3.135-takedown-layout",access=dict(can_read_setup=True,
             can_manage_setup=True),seasons=[session],tasks=[],stages=[stage],
             board=dict(session=session,crews=[],tasks=[],work_days=[],dependencies=[],assignments=[],captain_candidates=[])))
     with pw.sync_playwright() as engine:
@@ -86,7 +86,20 @@ def test_board_browser():
                 p.select_option("dialog[open] select[name=stage_id]","15")
             p.click("dialog[open] [type=submit]")
             p.wait_for_selector("dialog[open]",state="detached")
+        assert p.locator('#td-catalog-view .library-stage .next-scope-group .library-task').count()==4
+        p.click('[data-td="COLLAPSE"]')
+        assert not p.locator('#td-catalog-view .library-stage[open]').count()
+        p.click('[data-td="EXPAND"]')
+        p.fill('#td-catalog-view [data-query]','controllers')
+        assert p.locator('#td-catalog-view .library-task').count()==1
+        p.click('#td-catalog-view [data-td="CLEAR"]')
         p.click('[data-view="td-board"]')
+        p.set_viewport_size({'width':820,'height':900})
+        p.click('[data-td-pane="tasks"]')
+        p.wait_for_selector('#td-board-view .setup-board205-task-card')
+        p.click('[data-td-pane="board"]')
+        p.wait_for_selector('#td-board-view .setup-board205-grid')
+        p.set_viewport_size({'width':1280,'height':900})
         p.click("#td-board-view summary")
         p.get_by_text("Technician · Controllers · Unassigned",exact=True).last.wait_for()
         p.get_by_text("Technician · Network cables · Rich",exact=True).last.wait_for()
