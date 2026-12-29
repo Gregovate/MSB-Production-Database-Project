@@ -23,6 +23,12 @@ Retain the existing Setup Scheduling Board and Pick List architecture for Takedo
 
 Friday January 1, 2027 belongs to **show season 2026, Takedown**. Meet at the Workshop at 8:30 AM, leave at 8:45. Clear the road by removing the car counter arches. Record where the arches are set aside, clear of staging and trailer access. Leave the car counter huts (C159 and C160) in place. Release Food Collection once the road, staging area and trailer loading access are clear. Keep C034 collection outstanding until Who House returns and the Arch Trailer is reconfigured. Verify the staged arches at loading. A Captain must confirm the area is usable before releasing distribution. The 11:30 to noon target depends on staffing. Stage empty containers and kits for January 2 onward. Skip Sundays. Plan by day and Captain, reschedule for weather and attendance. Do not schedule collection based on a guessed drop.
 
+## Workshop access order
+
+After the Captain clears Food Collection, take down the Front Entrance Arch and put it away at the back of the Workshop first. Return Magic Igloo next. The dependency is physical arch storage before igloo return. Do not treat the arch arrival scan as storage confirmation or block unrelated preparation work. Keep this separate from C034 and the Food Collection car counter arches.
+
+Carry the order into editable task prerequisites. Verify the candidate DS, MD and PS entrance arch references C151, C152 and C153 before approving links. Their names alone do not prove assignments. C202 is the Magic Igloo trailer. Distinguish the trailer from kits and other materials. Test out-of-order return handling, correct order, rescheduling and persistence. The shared HTML is a review scaffold with provisional dates. Implement inside Setup after workflow review.
+
 ## January 1 park-wide redistribution
 
 Empty Containers supporting sponsor signs must move to the places where crews need them. First remove the LED sign display lights, then scan each empty Container at the sign. A Setup sign task link is neither necessary nor sufficient to identify the support. Show scheduled work and proposed drops, record pickup location, resolve missing or conflicting destinations with the Captain, and confirm the actual drop separately. Do not send a park unit back to the Workshop merely because it has a Home.
