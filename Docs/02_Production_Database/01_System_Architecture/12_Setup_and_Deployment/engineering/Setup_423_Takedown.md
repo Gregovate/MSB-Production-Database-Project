@@ -358,3 +358,5 @@ Training, manual entry, offline scans, special holds, prior overrides, packing c
 For a disposable check, keep the required Manager preview login and pass Setup/Acceptance/423_workshop_scan_pick_preview.sql in ValidationPaths. It checks the actual mapped movement actor and grant in a read-only transaction and reports an eligible Workshop label if available. A confirmed scan from the Manager browser counts as Manual Override. Only the designated account produces Material Handler Override. Never infer eligibility from the assigned Home alone.
 
 While scanning, verify all three source totals remain visible. Cancel must leave Containers picked unchanged. Add & Pick must increase the current In transit count once without stopping the scanner. Check the destination and source on the row.
+
+Use the status counts to filter Takedown on the Pick List. During scanning, View in transit and Show all leave the scanner running. In transit follows Workshop picks. In All material, Verify location starts collapsed and remains on the printed list. Verify location reflects uncertain current movement evidence. A destination or an old note alone cannot authorize a Workshop pick.

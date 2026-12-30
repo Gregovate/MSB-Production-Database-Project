@@ -68,7 +68,8 @@ def test_workshop_hid(workshop):
                 return r.fulfill(json=dict(access=dict(can_move_setup_assets=True, authenticated_email=EMAIL)))
             if name == 'materials':
                 # Only the server-confirmed pick belongs in the live count.
-                items = []
+                items = [dict(container_id=12, description='Other unit', route='VERIFY',
+                              stops=[dict(stage_id=2, delivery_date='2026-12-30', reason='Scheduled')])]
                 if any(call[4] for call in calls):
                     items.append(dict(container_id=68, description='Shared', route='IN_TRANSIT',
                                       manual=True, scan_picker_name='Test Handler',
@@ -104,4 +105,30 @@ def test_workshop_hid(workshop):
         assert calls[-1][4] and calls[-1][5]
         page.locator('#td-sources').filter(has_text='Material Handler Override · 1').wait_for()
         assert counter.inner_text() == '1'
+        # The tablet shortcut and summary cards must not issue movement commands.
+        page.click('#td-view-transit')
+        assert page.locator('.pick-record').count() == 1
+        assert page.locator('.identity').inner_text() == 'C068'
+        assert page.is_visible('#stop-pick-mode')
+        page.click('#td-view-transit')
+        assert page.locator('.pick-record').count() == 2
+        page.click('#stop-pick-mode')
+        page.click('button[data-route="IN_TRANSIT"]')
+        assert page.locator('#pick-status-filter').input_value() == 'IN_TRANSIT'
+        assert page.locator('.identity').inner_text() == 'C068'
+        page.click('button[data-route=""]')
+        assert page.locator('.pick-record').count() == 2
+        verify = page.locator('#td-verify-list')
+        assert not verify.is_visible()
+        page.emulate_media(media='print')
+        assert verify.is_visible()
+        page.emulate_media(media='screen')
+        page.click('#td-toggle-verify')
+        assert verify.is_visible()
+        page.click('#td-toggle-verify')
+        assert not verify.is_visible()
+        page.click('button[data-route="VERIFY"]')
+        assert verify.is_visible()
+        assert page.locator('.identity').inner_text() == 'C012'
+        assert len(calls) == 3
         browser.close()
