@@ -38,6 +38,59 @@ function captureDialogLabel(dialog,selector,accept){
   dialog.addEventListener('close',()=>document.removeEventListener('keydown',capture,true),{once:true});
 }
 
+// A missing display is counted once. Neither a name prefix nor a second
+// scheduled task proves where an unmapped display should be collected.
+function packingStops(unit,task,tasks,confirmed,esc,code){
+  const scheduled=new Set(tasks.filter(t=>t.scheduled &&
+    t.units?.some(u=>u.container_id===unit.container_id)).map(t=>t.stage_id));
+  const groups=new Map(),unknown=[];
+  for(const d of unit.expected){
+    if(d.stages?.length!==1){
+      if(!confirmed(d.id))unknown.push('DISP:'+d.id);
+      continue;
+    }
+    const s=d.stages[0];
+    if(!groups.has(s.stage_id))groups.set(s.stage_id,{
+      name:s.stage_name,here:s.stage_id===task?.stage_id,scheduled:scheduled.has(s.stage_id),done:0,total:0
+    });
+    const group=groups.get(s.stage_id);
+    group.total++;
+    if(confirmed(d.id))group.done++;
+  }
+  const rows=[...groups.values()].sort((a,b)=>Number(a.done===a.total)-Number(b.done===b.total)||Number(b.here)-Number(a.here)||a.name.localeCompare(b.name));
+  const pending=rows.filter(g=>g.done<g.total);
+  const other=pending.filter(g=>!g.here);
+  const here=pending.find(g=>g.here);
+  const available=other.filter(g=>g.scheduled);
+  const remaining=unit.expected.filter(d=>!confirmed(d.id)).length;
+  const wrong=unit.seen.some(id=>!unit.expected.some(d=>d.id===id));
+  let title,detail;
+  if(wrong||unit.issue){
+    title='Hold · resolve the packing problem';
+    detail='Resume Pack and clear the warning or contact the Captain.';
+  }else if(!remaining){
+    title=unit.accurate?'No more packing stops':'Hold · check the manifest';
+    detail=unit.accurate?'Tap End check, then have the Captain release for pickup.':'Ask the Captain before moving this container.';
+  }else if(here){
+    title=other.length?'More stops after this Stage':unknown.length?'Finish this Stage first':'No other stops · finish here';
+    detail=(here.total-here.done)+' still needed at '+here.name+'. Resume Pack here.';
+  }else if(available.length){
+    title=available.length===1?'Next stop · '+available[0].name:'More stops · choose a scheduled Stage below';
+    detail='At the next Stage, record '+code(unit.container_id)+' in Takedown. Switch back to Pack and rescan the container.';
+  }else if(other.length){
+    title='More stops · none scheduled';
+    detail='Set aside and ask the Captain to schedule the remaining work.';
+  }else{
+    title='Next stop unknown';
+    detail='Ask the Captain to confirm the pickup Stage before moving.';
+  }
+  if(!task&&unit.accurate)detail='Choose an assignment to finish the check or review the release.';
+  const summary=rows.map(g=>`<div style="padding:.35rem 0">${esc(g.name)} · ${g.done}/${g.total} · ${g.done===g.total?'Complete':(g.total-g.done)+' left · '+(g.here?'Here':g.scheduled?'Scheduled':'Unscheduled')}</div>`).join('');
+  const warning=unknown.length?`<p>Stage unclear · ${unknown.join(', ')}. Check with the Captain.</p>`:'';
+  return {title,groups,remaining,html:`<section data-stops style="padding:12px;border:2px solid #6494b0;margin:.6rem 0">
+    <strong style="font-size:1.15rem">${esc(title)}</strong><p>${esc(detail)}</p>${summary}${warning}</section>`};
+}
+
 // #423 Shared by Perform Work and Record Location. One ordered queue per check.
 function openPackingScanner(taskId,id,session){
     const {dialog,fields,error,get,getBoard,manager,access,canWrite,esc,code,unitText,
@@ -67,6 +120,7 @@ function openPackingScanner(taskId,id,session){
         <button type="button" data-command="READY" style="min-height:56px;width:100%;font-size:1.1rem"
           ${choose?'disabled':''}>Ready for pickup</button>`;
     }
+    let handoff;
     function paint(){
       const t=getBoard().tasks.find(t=>t.task_id===taskId);
       if(!id){
@@ -88,6 +142,7 @@ function openPackingScanner(taskId,id,session){
       const editing=canWrite&&scanned&&u.state==='OPEN';
       const confirmed=d=>u.seen.includes(d)&&!(u.holds||[]).some(h=>h.id===d);
       const wrong=u.seen.filter(d=>!u.expected.some(x=>x.id===d));
+      handoff=editing&&!u.kit?packingStops(u,t,getBoard().tasks,confirmed,esc,code):null;
       fields.innerHTML=`<h3>${code(id)} · ${esc(u.description)} · ${unitText(u)}</h3>
         ${canWrite && (!scanned||editing&&!u.kit)?scanInput(scanned?'Scan each Display':'Scan '+code(id)+' first'):''}
         ${wrong.length?`<div role="alert" style="border:2px solid #ed9b31;padding:10px;margin:8px 0">
@@ -100,10 +155,8 @@ function openPackingScanner(taskId,id,session){
         </div>`:''}
         ${placementWarnings(u,code)}
         ${hint}
-        ${editing && stops.length>1 ? `<p>Shared container · ${stops.map(esc).join(' · ')}</p>
-          <p>At another Stage, record the new location in Takedown, then resume Pack with the same label.
-          End the check only after the final stop.</p>
-          <button type="button" data-pause>Pause for next Stage · keep saved scans</button>` : ''}
+        ${handoff?handoff.html:''}
+        ${handoff&&!u.accurate?`<button type="button" style="min-height:52px" data-pause>Pause · keep scans and review stops</button>`:''}
         ${!u.kit?`<p><strong>${u.expected.filter(d=>confirmed(d.id)).length} of ${u.expected.length} Displays scanned</strong></p>`:''}
         <div class="td-manifest">
         ${u.kit?'Captain confirms the entire repacked kit.':u.expected.map(d=>`<div>${confirmed(d.id)?'✓':'Missing'} · Display ${d.id} · ${esc(d.name)}</div>`).join('')||'<strong>Hold · No Display manifest. Manager review required.</strong>'}
@@ -168,9 +221,21 @@ function openPackingScanner(taskId,id,session){
           error.textContent='Verify unconfirmed scans before moving the container.';
           return;
         }
-        session.message=code(id)+' · Saved scans kept. Record the next location in Takedown.';
-
-        dialog.close();
+        // Keep the handoff visible until acknowledged. Pausing makes no
+        // movement or release and leaves the last committed scans intact.
+        session.message=code(id)+' · Saved · '+handoff.title;
+        fields.innerHTML=`<h3>${code(id)} · Paused · saved scans kept</h3>${handoff.html}
+          <button type="button" style="min-height:56px" data-resume>Resume Pack here</button>`;
+        get('[data-close]').textContent='Close';
+        error.textContent='';
+        dialog.scrollTop=0;
+        get('[data-close]').focus({preventScroll:true});
+        return;
+      }
+      if(b.hasAttribute('data-resume')){
+        session.message='';
+        get('[data-close]').textContent='Cancel';
+        paint();
         return;
       }
       // The tap confirms physical removal of this one unexpected display.

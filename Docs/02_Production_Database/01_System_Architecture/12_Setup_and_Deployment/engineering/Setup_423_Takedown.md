@@ -298,3 +298,12 @@ Verify C071 appears once even if shared, loading moves it to the trailer section
 Show the unexpected display and its assigned container directly below the scan field in Record Location and Perform Work. After physically removing it, tap Physically removed. No note is required or generated. The event retains operator, display, container, assignment, time and revision. Preserve valid checks and return focus to the scanner. Exception reporting, resolution and reopening still require notes. A scan at the assigned destination can still clear an earlier wrong placement.
 
 Reapply 423_takedown_loader_progress.sql on the disposable database before testing. On C001 with four valid scans, scan DISP:339. Verify C012 appears above the manifest, remove 339 with a blank note, and verify 4 of 18 remain after reopening.
+
+
+### Shared container stops on pause and rescan
+
+On Pause, keep the saved count by Stage and the next action visible until the operator closes the summary or resumes Pack. On rescan, show remaining locations before assignment selection. Keep packed assignments under Review completed stops while work remains. A packed Stage does not release the container or report task completion. When all displays match, finish the check and release separately.
+
+Use active included Setup tasks for the season, explicit display links first and scene links only when no explicit links exist. Count a display once. Mark unscheduled stops and ask the Captain about missing or ambiguous assignments. Never route by label prefix. Multiple scheduled destinations are choices, with no assumed route order. The selected Stage identifies the current packing assignment, not a recorded physical move.
+
+Reapply the loader progress migration. Test one completed Stage, a remaining scheduled Stage, an unscheduled Stage, missing assignments, resuming at the current Stage, and the final stop. Pause and rescan must preserve checks and never write a movement.

@@ -120,8 +120,9 @@ def test_inquiry_and_shared_pack_browser():
     root = Path(__file__).parent
     writes, errors = [], []
     unit = dict(container_id=80, description="Sponsor signs", kit=False, state="NEW",
-                expected=[dict(id=7, name="Sponsor A"),dict(id=8,name="Sponsor B")], seen=[], revision=0, accurate=False)
-    tasks = [dict(task_id=i, task_snapshot=dict(task_name="Panels"), stage_name="Stage "+str(i),
+                expected=[dict(id=7, name="Sponsor A",stages=[dict(stage_id=2,stage_name="Stage 2")]),
+                          dict(id=8,name="Sponsor B",stages=[dict(stage_id=1,stage_name="Stage 1")])], seen=[], revision=0, accurate=False)
+    tasks = [dict(task_id=i, stage_id=i, task_snapshot=dict(task_name="Panels"), stage_name="Stage "+str(i),
                   scheduled=True, plan_revision=2, units=[unit], work_date="2027-01-02", shift="AM")
              for i in (1, 2)]
 
@@ -198,15 +199,40 @@ def test_inquiry_and_shared_pack_browser():
         p.wait_for_selector('#container-tool:has-text("1 of 2 Displays scanned")')
         assert not p.locator('[data-command=END_CHECK]').count()
         p.click('[data-pause]')
-        p.wait_for_selector('#container-tool',state='hidden')
-        p.click('#movement-scanner-toggle')
+        assert 'Next stop · Stage 1' in p.inner_text('[data-stops]')
+        assert 'Stage 2 · 1/1 · Complete' in p.inner_text('[data-stops]')
+        p.click('[data-resume]')
+        assert p.locator('[data-scan]').evaluate('e=>e===document.activeElement')
+        p.click('[data-pause]')
+        close()
+        # The sole remaining Stage can be unscheduled. Do not infer a stop
+        # from the display name when its assignment is missing or ambiguous.
+        tasks[0]['scheduled']=False
         scan('pack')
+        p.wait_for_selector('[data-stops]:has-text("More stops · none scheduled")')
+        assert 'Stage 1 · 0/1 · 1 left · Unscheduled' in p.inner_text('[data-stops]')
+        close()
+        tasks[0]['scheduled']=True
+        stages=unit['expected'][1].pop('stages')
+        scan('pack')
+        p.wait_for_selector('[data-stops]:has-text("Next stop unknown")')
+        assert 'DISP:8' in p.inner_text('[data-stops]')
+        close()
+        unit['expected'][1]['stages']=stages
+        scan('pack')
+        p.wait_for_selector('#container-tool button:text("Stage 1")')
+        assert 'Stage 1 · 0/1 · 1 left' in p.inner_text('[data-stops]')
+        assert p.is_hidden('#container-tool button:text("Stage 2")')
+        assert 'Stage 2 · 1/1 · Complete' in p.inner_text('[data-stops]')
         p.click('#container-tool button:text("Stage 1")')
         p.wait_for_selector('#container-tool:has-text("1 of 2 Displays scanned")')
+        assert 'No other stops' in p.inner_text('[data-stops]')
         p.focus('#container-tool [data-pause]')
         p.keyboard.type('DISP:8')
         p.keyboard.press('Enter')
         p.wait_for_selector('#container-tool button:text("End check")')
+        assert 'No more packing stops' in p.inner_text('[data-stops]')
+        assert not p.locator('[data-pause]').count()
         close()
         assert writes == [('field',2,'BEGIN_CHECK'),('field',2,'SCAN'),('field',1,'SCAN')]
         # A shared container requires a real choice. No keyboard or note needed.

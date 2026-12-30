@@ -1446,7 +1446,7 @@
     const id = identity.asset_id, year = seasonYear(), esc = escapeHtml;
     const code = n => 'C' + String(n).padStart(3,'0');
     const get = q => tool.querySelector(q);
-    const fields = get('[data-fields]'), error = get('[role=alert]'), close = get('[data-close]');
+    const fields = get('[data-fields]'), error = get('p[role=alert]'), close = get('[data-close]');
     const title = get('h2');
     const session = {busy:false};
     setFeedback("ready", "Checking " + code(id) + "…");
@@ -1695,8 +1695,17 @@
       }
       await load();
       if (!current()) return;
-      const tasks = board.tasks.filter(t => t.scheduled && t.units?.some(u => u.container_id === id));
-      if (!tasks.length) throw new Error('No scheduled packing assignment for this unit. Use Inquiry or contact a manager.');
+      const linked = board.tasks.filter(t => t.units?.some(u => u.container_id === id));
+      const tasks = linked.filter(t => t.scheduled);
+      const packUnit = linked[0]?.units.find(u => u.container_id === id);
+      // Read the same saved evidence before asking which Stage is being packed.
+      const progress = packUnit && !packUnit.kit && !packUnit.ready && !packUnit.trailer_loaded
+        ? packingStops(packUnit,null,tasks,d => packUnit.seen.includes(d) &&
+            !(packUnit.holds||[]).some(h => h.id===d),esc,code) : null;
+      if (!tasks.length) {
+        if (progress) fields.innerHTML = progress.html;
+        throw new Error('No scheduled packing assignment for this unit. Use Inquiry or contact a manager.');
+      }
       async function save(season,task,action,data) {
         if (!current() || !navigator.onLine || trainingMode || !canPack()) throw new Error('Live packing unavailable.');
         const result = await apiJson('../api/setup/scheduling-board/takedown/field',{
@@ -1717,13 +1726,20 @@
       }
       if (tasks.length === 1) begin(tasks[0]);
       else {
-        fields.textContent = 'Shared unit · choose the assignment you are packing.';
+        fields.innerHTML = (progress?.html || '') + '<p>Choose the assignment you are packing.</p>';
+        const review = document.createElement('details');
+        review.innerHTML = '<summary style="padding:16px">Review completed stops</summary>';
         for (const task of tasks) {
+          const group = progress?.groups.get(task.stage_id);
+          const done = group && group.done===group.total;
           const button = document.createElement('button');
-          button.textContent = label(task);
+          button.style.minHeight = '56px';
+          button.textContent = (done?'Packed · ':group?(group.total-group.done)+' left · ':'') + label(task);
           button.onclick = () => begin(task);
-          fields.appendChild(button);
+          // Leave final check and exception review accessible when all are scanned.
+          (done && progress.remaining ? review : fields).appendChild(button);
         }
+        if (review.childElementCount>1) fields.appendChild(review);
       }
     } catch (err) {
       if (current()) {

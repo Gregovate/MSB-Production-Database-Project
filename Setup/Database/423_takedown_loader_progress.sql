@@ -228,4 +228,20 @@ END $field$;
 REVOKE ALL ON FUNCTION ops.takedown_field(text,integer,jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION ops.takedown_field(text,integer,jsonb) TO fieldwiring_app;
 
+-- Keep the display-to-Stage evidence behind takedown_required before its
+-- container grouping. An unscheduled Stage is still a physical packing stop.
+CREATE OR REPLACE VIEW ops.takedown_display_stages AS
+WITH source AS (
+ SELECT a.setup_session_id,t.stage_id,t.setup_task_id,t.lor_scene_id
+ FROM ref.setup_task t JOIN ops.setup_session_task a USING(setup_task_id)
+ WHERE a.included_flag AND t.active_flag
+), displays AS (
+ SELECT s.setup_session_id,s.stage_id,d.display_id FROM source s JOIN ref.setup_task_display d USING(setup_task_id)
+ UNION
+ SELECT s.setup_session_id,s.stage_id,d.display_id FROM source s JOIN ref.lor_scene_display d USING(lor_scene_id)
+ WHERE NOT EXISTS(SELECT FROM ref.setup_task_display x WHERE x.setup_task_id=s.setup_task_id)
+)
+SELECT DISTINCT d.setup_session_id,d.display_id,s.stage_id,s.stage_name
+FROM displays d JOIN ref.stage s USING(stage_id);
+GRANT SELECT ON ops.takedown_display_stages TO fieldwiring_app;
 COMMIT;

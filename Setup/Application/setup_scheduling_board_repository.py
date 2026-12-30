@@ -1672,6 +1672,19 @@ class SetupSchedulingBoardRepository:
             units = {}
             for row in cur.fetchall():
                 units.setdefault(row["task_id"], []).append(dict(row))
+            # Match the season's Setup assignments, including unscheduled stops.
+            # Preserve ambiguous mappings so operators never get a guessed route.
+            cur.execute("""
+                SELECT display_id,stage_id,stage_name FROM ops.takedown_display_stages
+                WHERE setup_session_id=%s ORDER BY stage_name,stage_id
+            """, (sid,))
+            assignments = {}
+            for row in cur.fetchall():
+                assignments.setdefault(row["display_id"], []).append(dict(row))
+            for group in units.values():
+                for unit in group:
+                    for display in unit.get("expected") or []:
+                        display["stages"] = assignments.get(display["id"], [])
             for task in tasks:
                 key = (task["work_date"],task["shift"],task["captain_person_id"] or 0)
                 staff = staffing.get(key,{}) if task["staffing_class"]=="GENERAL" else {}
