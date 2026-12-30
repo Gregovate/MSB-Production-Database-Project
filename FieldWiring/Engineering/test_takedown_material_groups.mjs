@@ -153,5 +153,35 @@ try{
   await sql('Setup/Database/423_takedown_materials.sql');await sql('Setup/Database/423_takedown_group_pack.sql');
   assert.deepEqual(await required(race),[34]);
   assert.equal((await q('SELECT count(*)::int n FROM ops.takedown_group_pack_event'))[0].n,4);
+  // The read-only controller coverage report describes candidates, not a
+  // confirmed Home map. Fixture-only controller inventory and observations.
+  await db.exec(`
+    CREATE TABLE ref.controller_status(controller_status_id integer PRIMARY KEY,controller_status_name text);
+    INSERT INTO ref.controller_status VALUES(1,'DEPLOYED'),(2,'AVAILABLE'),(3,'REPAIR');
+    CREATE TABLE ref.controller(controller_id bigint PRIMARY KEY,controller_status_id integer,year_deployed integer,
+      is_display_attached boolean,current_location_code text);
+    INSERT INTO ref.controller VALUES(1001,1,2024,true,'RACK-FIXTURE'),(1002,1,2025,false,NULL),
+      (1003,3,2026,NULL,NULL),(1004,2,2025,NULL,NULL);
+    CREATE TABLE ref.controller_display(controller_id bigint,display_id bigint,placement_note text);
+    INSERT INTO ref.controller_display VALUES(1001,101,'mount review'),(1001,102,'served display'),
+      (1002,111,'storage provision unknown');
+    ALTER TABLE ops.setup_movement_event RENAME CONSTRAINT fixture_event_type TO ck_setup_movement_event_type;
+  `);
+  await sql('Setup/Database/077_add_setup_controller_location.sql');
+  await db.exec(`
+    INSERT INTO ops.setup_movement_event(setup_session_id,event_type,controller_id,destination_stage_id,occurred_at,controller_request)
+      VALUES(2,'CONTROLLER_MOVE',1001,25,'2026-10-01T15:00:00Z','[]'),(2,'CONTROLLER_MOVE',1001,4,'2026-11-01T15:00:00Z','[]'),
+      (2,'CONTROLLER_MOVE',1003,40,'2026-11-01T15:00:00Z','[]');
+  `);
+  const coverage=await sql('Setup/Acceptance/423_controller_return_coverage_preview.sql');
+  const roster=coverage.find(r=>r.rows?.some(x=>x.destination_review))?.rows;
+  assert.deepEqual(roster.map(x=>Number(x.controller_id)),[1001,1002,1003]); // one each, even multiple assignments/observations
+  assert.equal(roster[0].wiring_assignments.length,2);
+  assert.equal(roster[0].last_observed_stage,'Food Collection');
+  assert.equal(roster[1].destination_review,'REVIEW_STORAGE_CONTAINER_OR_RED_TRAILER');
+  assert.equal(roster[1].last_2026_observation_at,null);
+  assert.equal(roster[2].destination_review,'REVIEW_DESTINATION_UNKNOWN');
+  assert.equal((await q('SELECT count(*)::int n FROM ops.setup_movement_event'))[0].n,3);
+  console.log('Controller candidate coverage: read-only; distinct IDs, no inferred Home, current-season evidence PASS');
   console.log('Phase 3 actual SQL: explicit/default/empty materials, issued snapshots, protected work, grouped pack authorization, membership, holds, Arch and Antenna Trailer release and audit PASS');
 }finally{await db.close();}

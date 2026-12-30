@@ -251,16 +251,52 @@ For deliberate relocation offer a separate authorized Move action. Show old and 
 
 Before bulk printing, reconcile the label identifier with the canonical storage records and existing scanner and label services. Pilot a human-readable rack code and machine-readable identity on actual hardware. Verify shared slots, stacked holders, unknown labels and an occupied destination. Use the approved #88 / #113 compact LOC:<location_code> payload from the generated storage code. For example, a confirmed RC04-D-02 location encodes LOC:RC04-D-02. Record Location still needs the LOC reader and verification workflow.
 
-## Required Phase 2 controller accountability · December 30
+## Required controller accountability · December 30 (Phase 3 follow-up)
 
 Reconcile every physical controller deployed in the park for the show year during technician pickup. Use existing CTRL labels and the permanent controller_id. Count each controller once, including multiple devices on one display and devices serving multiple displays. Review the season deployment roster against Controller Inventory, assignments and park observations. Surface missing deployment evidence and unexpected scans for review. A partial set of recorded moves cannot establish the denominator or certify completion.
 
-- Removable units have the Red Trailer as Home. Select the identified Red Trailer, then scan each physical controller as it is loaded. Show the active destination throughout. Reject or flag wrong-parent scans. Keep loaded, received at Workshop and stored distinct. Scan the Workshop floor LOC and the Red Trailer when parked. Show the resulting location chain for verified contents without changing their Home to the floor.
+- Removable units confirmed not to have a dedicated storage Container have the Red Trailer as Home. Select the identified Red Trailer, then scan each physical controller as it is loaded. Show the active destination throughout. Reject or flag wrong-parent scans. Keep loaded, received at Workshop and stored distinct. Scan the Workshop floor LOC and the Red Trailer when parked. Show the resulting location chain for verified contents without changing their Home to the floor.
 - Use Controller Inventory's is_display_attached field to identify review candidates. This also covers normal storage or movement with a Display. For standalone displays, maintain an explicit permanent mount relationship to the physical host. Scan the host and each mounted controller QR in place. Confirm it remains attached, with no removal or Red Trailer transfer. Do not infer a mount from a wiring assignment. Support a combined Display and Container as one physical host. Follow its verified location through receipt and put-away.
+- Some removable controllers belong in particular kits; other ordinary
+  storage Containers have provisions for storing controllers which have not
+  been documented. Both are the same physical-parent relationship as a
+  storage trailer: the labeled Container is the winter Home, not a separate
+  controller-storage master or a type-specific workflow. Scan the Container
+  (including kits) then each separately labeled CTRL as it is physically
+  packed, before closing the unit. Support recording the previously
+  undocumented destination in the field at that time. The assigned Display's
+  Container is useful evidence for review, not proof of the storage provision.
+  This is controller accountability, not mandatory cord or general kit-item
+  counting. Keep the expected controller association visible in the same
+  packing context. A Container, kit or Display group confirmation does not
+  establish controller presence. Use individual CTRL evidence regardless of
+  whether the parent is an attached Display, a storage Container, a kit or the
+  Red Trailer. A shared controller is counted only once.
+- Keep planned winter Home and current physical location separate. A wiring
+  assignment or matching floor/rack location does not establish a physical
+  mount or storage Container parent. The technician may record an observed destination when
+  none is assigned; keep that actual scan evidence separate from pending
+  permanent Home approval. The reusable approved relationship carries into
+  future Setup/Takedown; do not require a full inventory of ordinary contents.
+  Unknown, contradictory or wrong-parent records stay visible until resolved
+  through Controller Inventory's authorized correction process. Never default
+  an unknown controller to the Red Trailer just because it is not attached.
+  A reported loaded controller follows only its verified host through receipt
+  and put-away; do not certify placement from host arrival alone. Distinguish
+  controller completion from ordinary kit packing release, so an unknown kit
+  inventory does not force false controller confirmation.
 - An unscanned controller stays outstanding even when the host moves or arrives. A scan at the wrong host, a duplicate, a missing QR, a missing host, a repair diversion and an unexpected controller each need visible handling. Preserve who, when, season and scan evidence. No bulk completion from trailer arrival. Record corrections with history and require a documented resolution for exceptions.
-- Provide counts and drill-down by expected Stage, controller identity, expected host, last verified location and operator. Use distinct expected controllers for progress, list outstanding IDs separately from unexpected scans, and show pickup and Workshop arrival separately. Recheck a controller removed after verification. Test mixed trailer and mounted returns, duplicate/replayed scans, missing devices and movement between hosts.
+- Provide counts and drill-down by expected Stage, controller identity, expected host, last verified location and operator. Use distinct expected controllers for progress, list outstanding IDs separately from unexpected scans, and show pickup and Workshop arrival separately. Recheck a controller removed after verification. Test mixed trailer, ordinary Container, kit and mounted returns, duplicate/replayed scans, missing devices and movement between hosts.
 
-Implementation boundary. The #077 controller observation records a location only. Its constraint excludes simultaneous controller_id and container_id. The current state projection aliases current_location_code as Home. Neither proves a permanent mount, nested storage or a pickup check. Review the authoritative Red Trailer identity, Workshop floor location, mounted-device mapping and 2026 deployed roster with Controller Inventory before enabling this workflow. Reuse #88 history with governed parent and verification evidence. No controller reconciliation is implemented by the Workshop Receiving change.
+Implementation boundary. The #077 controller observation records a location only. Its constraint excludes simultaneous controller_id and container_id. The current state projection aliases current_location_code as Home. Neither proves a permanent mount, nested storage or a pickup check. Review the authoritative Red Trailer identity, Workshop floor location, mounted-device mapping, storage Container/kit assignments and 2026 deployed roster with Controller Inventory before enabling this workflow. Reuse #88 history with governed parent and verification evidence. No controller reconciliation is implemented by the Workshop Receiving or
+shared-trailer group packing change. For Phase 3, run the read-only
+`Setup/Acceptance/423_controller_return_coverage_preview.sql` in the existing
+disposable 2026 clone. Review actual trailer identity, inventory status,
+attachment flag, wiring assignments and dated park observations. The report
+is candidate coverage, not a certified season roster or Home map. Verify
+observed/unobserved controllers with the technician, including ordinary
+Container, kit and mounted destinations, before authorizing new Controller Inventory parent relationships
+or seasonal reconciliation commands. No new permanent records from this report.
 
 ## Shared resource catalog and reusable Stage order
 
