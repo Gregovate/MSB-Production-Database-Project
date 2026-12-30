@@ -57,6 +57,8 @@
 
   let access = null;
   let referenceSet = null;
+  let setupReferenceStatus = '';
+  let stageRequest = 0;
   let latestPosition = null;
   let watchId = null;
   // One explicit mode per run. Lock it while an asset is under review.
@@ -374,24 +376,45 @@
             && cached.data.points.length) referenceSet = cached.data;
       } catch (_ignore) { /* Invalid cache is not authoritative. */ }
     }
-    populateReferenceSelect();
     if (!referenceSet) {
-      referenceStatus.textContent = 'CURRENT GIS DROP LOCATIONS UNAVAILABLE: '
+      setupReferenceStatus = 'CURRENT GIS DROP LOCATIONS UNAVAILABLE: '
         + (failure?.message || 'No accepted reference cache')
         + '. Do not substitute a stale waypoint. Existing manual note/GPS evidence remains available.';
-      return;
-    }
-    referenceStatus.textContent = 'Reference set ' + referenceSet.version
+    } else setupReferenceStatus = 'Reference set ' + referenceSet.version
       + ' · ' + referenceSet.points.length + ' waypoints · ' + source
       + (source.startsWith('offline') ? ' · CACHED / freshness not verified' : '')
       + '. Saved GPS and named movement evidence remain separate.';
+    // A late GIS response must never replace the operator's Stage selection.
+    if (!parkStaging()) populateReferenceSelect();
   }
 
   function referencePoints() {
     return Array.isArray(referenceSet && referenceSet.points) ? referenceSet.points : [];
   }
 
+  // Park Staging uses the shared Stage catalog, never electrical waypoints.
+  // Keep coordinate evidence independent of the operator's named location.
+  async function loadParkStages() {
+    const request = ++stageRequest;
+    knownReference.innerHTML = '<option value="">Loading Stages…</option>';
+    referenceStatus.textContent = 'Loading park Stages…';
+    try {
+      const data = await apiJson('../api/setup/stages', {cache:'no-store'});
+      if (request !== stageRequest || !parkStaging()) return;
+      const names = new Set((data.stages || []).map(s=>s.stage_name?.trim()).filter(Boolean));
+      if (!names.size) throw new Error('No Stages');
+      knownReference.innerHTML = '<option value="">Choose the current Stage</option>';
+      for (const name of names) knownReference.appendChild(new Option(name,name));
+      referenceStatus.textContent = 'Select the actual Stage or enter a location below.';
+    } catch (_) {
+      if (request !== stageRequest || !parkStaging()) return;
+      knownReference.innerHTML = '<option value="">Stages unavailable · use GPS or a note</option>';
+      referenceStatus.textContent = 'Stage list unavailable. Confirm GPS or enter the location.';
+    }
+  }
+
   function populateReferenceSelect() {
+    referenceStatus.textContent = setupReferenceStatus;
     knownReference.innerHTML = '<option value="">No named location confirmed</option>';
     referencePoints().forEach(function (point) {
       const option = document.createElement('option');
@@ -429,7 +452,7 @@
   }
 
   function rankedReferences(snapshot) {
-    if (!snapshot) return [];
+    if (!snapshot || parkStaging()) return [];
     return referencePoints().map(function (point) {
       return {
         name: point.name,
@@ -467,7 +490,7 @@
       ? 'Nearest: ' + ranked.map(function (item) {
           return item.name + ' ' + item.distance_ft.toFixed(0) + ' ft';
         }).join(' · ')
-      : 'Raw GPS fix available; no named reference set is loaded.';
+      : parkStaging() ? 'GPS fix available. Choose a Stage if known.' : 'Raw GPS fix available; no named reference set is loaded.';
 
     gpsCandidateButtons.innerHTML = '';
     ranked.forEach(function (item, rank) {
@@ -522,6 +545,9 @@
   }
 
   function destinationNote() {
+    if (parkStaging()) {
+      return [knownReference.value,locationNote.value].map(v=>String(v||'').trim()).filter(Boolean).join(' · ') || null;
+    }
     return String(locationNote.value || '').trim()
       || String(knownReference.value || '').trim()
       || null;
@@ -627,6 +653,7 @@
   }
 
   function referenceProvenanceNote() {
+    if (parkStaging()) return knownReference.value ? 'park_stage=' + knownReference.value : null;
     const version = referenceSet && referenceSet.version ? referenceSet.version : null;
     const reference = String(knownReference.value || '').trim() || null;
     if (!version && !reference) return null;
@@ -2292,8 +2319,15 @@
     el('mode-help').textContent = value === 'load' ? 'Scan each unit as it goes onto the trailer. Verify missed packing checks here or pause to set aside.' : value === 'receive' ? 'Scan once at unloading. Each released Container or Kit records arrival automatically and shows Home.' : value === 'pack' ? 'Online packing · scan the Container or Kit first.' : 'Read only · scan a Container or Kit to see its expected contents.';
     el('park-help').hidden = !parkStaging();
     pendingPanel.querySelector('.eyebrow').textContent = parkStaging() ? '3 · Review park location' : '3 · Contents, review and record';
-    if (parkStaging()) startGps();
-    else if (watchId !== null) stopGps();
+    el('movement-reference-label').textContent = parkStaging() ? 'Current Stage' : 'Known park reference';
+    if (parkStaging()) {
+      void loadParkStages();
+      startGps();
+    } else {
+      stageRequest++;
+      populateReferenceSelect();
+      if (watchId !== null) stopGps();
+    }
     movementMode.blur();
     setFeedback('ready', parkStaging() ? 'PARK STAGING · ' + seasonYear() + ' · scan a Container or Kit' : (modeNames[value] || 'Choose mode') + ' · ready');
   }
@@ -2372,6 +2406,7 @@
     updateNetwork();
     void syncQueue();
     void loadReferenceSet();
+    if (parkStaging() && !knownReference.value) void loadParkStages();
   });
   window.addEventListener('offline', updateNetwork);
   window.addEventListener('pagehide', function () {

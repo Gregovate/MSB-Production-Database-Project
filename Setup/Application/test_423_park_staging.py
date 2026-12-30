@@ -33,6 +33,12 @@ def test_park_browser():
             return route.fulfill(path=root/url.split('/')[-1])
         if url.endswith('/access'):
             return route.fulfill(json={'access': dict(can_move_setup_assets=True, authenticated_email='test@example.org')})
+        if url.endswith('/locate/references'):
+            return route.fulfill(json=dict(data_mode='postgres',format_version=1,revision=1,
+                sources=dict(gpx=dict(sha256='test')),waypoints=[dict(id=1,label='A5-14/16',
+                geometry=dict(type='Point',coordinates=[-87.7,43.75]))]))
+        if url.endswith('/stages'):
+            return route.fulfill(json=dict(stages=[dict(stage_name='04-Food Collection-FC')]))
         if url.endswith('/state'):
             return route.fulfill(json={'state': dict(label='Sponsor signs',packing=partial)})
         if url.endswith('/container-contents'):
@@ -54,7 +60,11 @@ def test_park_browser():
         p.on('pageerror', lambda e: errors.append(str(e)))
         p.route('**/*', respond)
         p.goto('https://test.invalid/setup/record-location/?season_year=2026')
+        p.wait_for_selector('#movement-known-reference option[value="A5-14/16"]',state='attached')
         p.select_option('#movement-mode', 'park')
+        p.wait_for_selector('#movement-known-reference option[value="04-Food Collection-FC"]',state='attached')
+        assert 'A5-14/16' not in p.inner_text('#movement-known-reference')
+        p.evaluate('''document.body.insertAdjacentHTML("afterbegin",'<div id="msb-preview-warning" style="position:fixed;bottom:0;height:60px">Test</div>')''')
         def scan(code):
             p.fill('#movement-manual-input', code)
             p.click('#movement-manual-go')
@@ -65,6 +75,8 @@ def test_park_browser():
         assert 'Next stop · Next Stage' in p.inner_text('#packing-progress')
         assert '1 left · Unscheduled' in p.inner_text('#packing-progress')
         assert not posted
+        assert p.locator('#movement-record-here').evaluate('e=>e.getBoundingClientRect().bottom<=window.innerHeight-60')
+        assert not p.locator('#movement-gps-candidate-buttons button').count()
         p.click('#movement-record-here')
         assert p.is_hidden('#movement-return-home')
         assert 'GPS' in p.inner_text('#movement-review-body')
@@ -80,13 +92,16 @@ def test_park_browser():
         scan('CONT:80')
         p.wait_for_selector('#movement-pending')
         assert p.is_disabled('#movement-record-here')
+        p.select_option('#movement-known-reference','04-Food Collection-FC')
+        assert p.is_enabled('#movement-record-here')
         p.click('.location-note-details summary')
         p.fill('#movement-location-note', 'Food Collection west lot')
         p.click('#movement-record-here')
         p.click('#movement-review-confirm')
         p.wait_for_selector('#movement-pending', state='hidden')
         assert 'gps_latitude' not in posted[1]
-        assert 'Food Collection west lot' in posted[1]['destination_location_note']
+        assert posted[1]['destination_location_note']=='Park staging · 04-Food Collection-FC · Food Collection west lot'
+        assert 'location_reference_set=' not in posted[1]['notes']
         assert not contents and len(posted) == 2
         for event in posted:
             assert event['movement_action'] == 'CONTAINER_MOVE'
@@ -94,6 +109,7 @@ def test_park_browser():
             assert not event['unloaded_display_ids']
             assert 'reconciliation' not in event and 'destination_stage_id' not in event
         p.select_option('#movement-mode', 'normal')
+        assert 'A5-14/16' in p.inner_text('#movement-known-reference')
         scan('CONT:80')
         p.wait_for_selector('#movement-pending')
         assert contents and 'Empty' in p.inner_text('#movement-unload-groups')

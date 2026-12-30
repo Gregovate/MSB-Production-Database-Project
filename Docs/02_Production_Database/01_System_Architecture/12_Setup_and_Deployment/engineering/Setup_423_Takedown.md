@@ -323,3 +323,9 @@ Test with partial, released and outbound units. Confirm a park move leaves the p
 When only the scan timestamp is available, show “Previous scan recorded — location unknown” and the date and time. Prefer the available location note, Stage or GPS coordinates. Keep Home separate. A lookup failure is distinct from having no recorded location. This display change does not rewrite historical movements.
 
 Count the remaining assigned locations when several scheduled choices exist. Reserve assignment selection prompts for the actual Pack selector. Show the Workshop manager instruction separately from the exception reason.
+
+### Park Staging location choices
+
+Start Scanner, select Takedown · Park Staging and scan the container. Under Current Stage, choose the actual Stage from the shared Stage catalog. An optional note can describe the exact spot. GPS coordinates and a manual location remain available independently. Review and confirm the move. Choosing a Stage here records location evidence only and does not deliver or unpack the container.
+
+Do not populate Park Staging with GIS electrical waypoints or offer nearby receptacles as drop locations. If the catalog is unavailable use GPS or a note. The Setup reference picker keeps its existing GIS behavior. Check the disposable banner clears the record buttons.

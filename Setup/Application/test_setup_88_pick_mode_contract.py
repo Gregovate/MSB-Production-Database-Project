@@ -441,11 +441,11 @@ def test_release_identity_and_offline_shells_are_synchronized():
     assert "setup_pick_list.js?v=2026-11-11.111" in pick_html
     assert "setup_pick_mode.js?v=2026-12-29.425" in pick_sw
     assert "setup_pick_mode.js?v=2026-12-29.425" in pick_html
-    assert "msb-setup-record-location-v35-location-evidence" in location_sw
-    assert "setup_record_location.css?v=2026-12-30.146" in location_sw
-    assert "setup_record_location.css?v=2026-12-30.146" in location_html
-    assert "setup_record_location.js?v=2026-12-30.146.8" in location_sw
-    assert "setup_record_location.js?v=2026-12-30.146.8" in location_html
+    assert "msb-setup-record-location-v36-park-stages" in location_sw
+    assert "setup_record_location.css?v=2026-12-30.146.1" in location_sw
+    assert "setup_record_location.css?v=2026-12-30.146.1" in location_html
+    assert "setup_record_location.js?v=2026-12-30.146.9" in location_sw
+    assert "setup_record_location.js?v=2026-12-30.146.9" in location_html
 
 
 def test_movement_state_upserts_use_named_constraints_to_avoid_plpgsql_output_ambiguity():

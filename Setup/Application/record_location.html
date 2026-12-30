@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>MSB Setup — Record Location</title>
-  <link rel="stylesheet" href="assets/setup_record_location.css?v=2026-12-30.146">
+  <link rel="stylesheet" href="assets/setup_record_location.css?v=2026-12-30.146.1">
 </head>
 <body>
 <header class="page-header">
@@ -49,7 +49,7 @@
       <option value="inquiry">Inquiry</option>
     </select>
     <p id="mode-help" hidden></p>
-    <p id="park-help" hidden>Scan each Container or Kit where it stands. Confirm GPS or enter the actual location. Stage delivery stays open.</p>
+    <p id="park-help" hidden>Scan each Container or Kit where it stands. Choose its current Stage, confirm GPS or enter a location. Stage delivery stays open.</p>
   </section>
   <section class="panel identity-panel">
     <div class="section-heading">
@@ -111,7 +111,7 @@
       <div id="movement-gps-candidate-buttons" class="reference-buttons location-nearest-buttons"></div>
     </div>
 
-    <label for="movement-known-reference">Known park reference
+    <label for="movement-known-reference"><span id="movement-reference-label">Known park reference</span>
       <select id="movement-known-reference">
         <option value="">No named location confirmed</option>
       </select>
@@ -190,6 +190,6 @@
 <footer class="muted">V0.3.146-workshop-receiving · Updated 2026-12-30</footer>
 
 <script src="assets/setup_pack_scanner.js?v=2026-12-30.146.12"></script>
-<script src="assets/setup_record_location.js?v=2026-12-30.146.8"></script>
+<script src="assets/setup_record_location.js?v=2026-12-30.146.9"></script>
 </body>
 </html>
