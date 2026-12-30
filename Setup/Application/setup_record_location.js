@@ -1570,6 +1570,7 @@
                 while (queue.length) {
                   const entry = queue.shift();
                   const duplicate = seen.has(entry.display_id);
+                  const corrected = entry.action==='SCAN' && unit.holds.some(h=>h.id===entry.display_id && h.container);
                   const {unit:saved} = await apiJson(endpoint+'/scan',{
                     method:'POST',headers:{'Content-Type':'application/json','X-MSB-Setup-Command':'1'},
                     body:JSON.stringify({...entry,season_year:year,revision:unit.revision,capture_method:captureMethod})
@@ -1580,7 +1581,7 @@
                     throw new Error('Packing changed.');
                   Object.assign(unit,saved);
                   paint();
-                  error.textContent = queue.length ? 'Saving…' : duplicate ? 'Duplicate scan · counted once' : 'Saved';
+                  error.textContent = queue.length ? 'Saving…' : corrected ? 'Saved · DISP:'+entry.display_id+' checked here. Earlier placement cleared.' : duplicate ? 'Duplicate scan · counted once' : 'Saved';
                 }
                 saving = false;
                 paint();

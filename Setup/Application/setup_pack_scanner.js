@@ -1,7 +1,7 @@
 // Pack and Trailer Loading share the same server-side placement evidence.
 function placementWarnings(unit,code){
   return (unit.holds||[]).map(h=>'<p>DISP:'+Number(h.id)+(h.container?
-    ' · Previously scanned on '+code(Number(h.container))+'. Confirm physical removal there, then rescan here.':
+    ' · Previously scanned on '+code(Number(h.container))+'. Scan here when physically present to clear the earlier scan automatically.':
     ' · Removed from a container. Rescan here.')+'</p>').join('');
 }
 
@@ -86,7 +86,7 @@ function openPackingScanner(taskId,id,session){
         ${placementWarnings(u,code)}
         ${wrong.map(d=>{const x=u.unexpected.find(item=>item.id===d);return `<p>Wrong Display ${d} · ${esc(x?.name||'Unknown')} · ${x?.home?code(x.home):'Check assignment'}
           ${editing?`<button type="button" data-remove="${d}">Physically removed</button>`:''}</p>`;}).join('')}
-        ${editing&&!u.kit&&!wrong.length&&!u.issue&&!u.accurate&&u.expected.length&&u.expected.every(x=>u.seen.includes(x.id))?'<p>Check other Containers for duplicate placement. Remove the wrong item and rescan it here.</p>':''}
+        ${editing&&!u.kit&&!wrong.length&&!u.issue&&!u.accurate&&u.expected.length&&u.expected.every(x=>u.seen.includes(x.id))?'<p>Scan the flagged display here once it is physically on this container.</p>':''}
         ${u.issue?'<strong>Hold · '+esc(u.issue)+'</strong>':''}
 
         ${editing&&u.kit&&authorized&&!u.kit_confirmed?action('KIT','Confirm filled kit'):''}
@@ -110,13 +110,14 @@ function openPackingScanner(taskId,id,session){
           inFlight=entry.display_id||entry.op;
           const t=getBoard().tasks.find(t=>t.task_id===taskId);
           const u=t.units.find(u=>u.container_id===id);
+          const corrected=entry.op==='SCAN' && (u.holds||[]).some(h=>h.id===entry.display_id && h.container);
           const duplicate=entry.op==='SCAN' && u.seen.includes(entry.display_id) && !(u.holds||[]).some(h=>h.id===entry.display_id);
           error.textContent='Saving…';
           await tdFieldSave(year,t,entry.op,{container_id:id,check_revision:u.revision,display_id:entry.display_id,notes:entry.notes});
           await load();
           if(!current())return;
           scanned=entry.op!=='REOPEN';
-          error.textContent=duplicate?'Duplicate scan · counted once':'Saved';
+          error.textContent=corrected?'Saved · DISP:'+entry.display_id+' checked here. Earlier placement cleared.':duplicate?'Duplicate scan · counted once':'Saved';
         }
         // Keep any partial barcode if a response arrives between wedge keystrokes.
         const partial=get('[data-scan]')?.value || '';

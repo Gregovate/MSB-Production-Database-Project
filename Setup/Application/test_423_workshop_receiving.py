@@ -64,6 +64,7 @@ def test_workshop_scanner():
     root = Path(__file__).parent
     posted, errors, loads = [], [], []
 
+    holds = [dict(id=670,container=12)]
     progress = []
     revision = 4
     def respond(route):
@@ -84,6 +85,9 @@ def test_workshop_scanner():
             if url.endswith('/scan'):
                 data = route.request.post_data_json
                 assert data['revision']==revision and cid==3
+                if holds and data['display_id']==670:
+                    assert data['action']=='SCAN' and 'source_id' not in data
+                    holds.clear()
                 revision += 1
                 if data['action']=='REMOVE':
                     progress.remove(data['display_id'])
@@ -95,7 +99,7 @@ def test_workshop_scanner():
                 loads.append(cid)
             return route.fulfill(json=dict(manager=True,unit=dict(container_id=cid,description='Kit',
                 ready=cid not in [3,81],received=cid==79,can_verify=cid==3,
-                expected=[dict(id=670,name='East'),dict(id=729,name='West')],trailer_loaded=cid in loads,revision=revision,seen=progress,holds=[],accurate=sorted(progress)==[670,729],home='A-12')))
+                expected=[dict(id=670,name='East'),dict(id=729,name='West')],trailer_loaded=cid in loads,revision=revision,seen=progress,holds=holds,accurate=sorted(progress)==[670,729],home='A-12')))
         if '/workshop/' in url:
             cid = int(url.split('/')[-1])
             if route.request.method == 'POST':
@@ -144,8 +148,11 @@ def test_workshop_scanner():
             p.wait_for_selector('#movement-feedback:has-text("scan a Container")')
         scan('CONT:3')
         p.click('[data-verify]')
+        assert 'Previously scanned on C012' in p.inner_text('[data-wrong]')
         scan('DISP:670')
         p.wait_for_selector('[data-count]:has-text("1 of 2")')
+        assert 'C012' not in p.inner_text('[data-wrong]')
+        assert 'Earlier placement cleared' in p.inner_text('#container-tool [role=alert]')
         scan('DISP:999')
         p.wait_for_selector('[data-removed]')
         p.click('[data-close]')

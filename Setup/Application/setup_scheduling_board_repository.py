@@ -1696,7 +1696,10 @@ class SetupSchedulingBoardRepository:
                     LIMIT 1""",(year,cid,data.get("check_revision")))
                 if cur.fetchone():
                     raise SetupSchedulingBoardRepositoryError("Verified on trailer. Refresh before continuing.")
-            cur.execute("SELECT ops.takedown_field(%s,%s,%s::jsonb)",(email,year,Json(data)))
+            if data.get("action") == "SCAN":
+                cur.execute("SELECT ops.takedown_scan_display(%s,%s,%s::jsonb,true)", (email,year,Json(data)))
+            else:
+                cur.execute("SELECT ops.takedown_field(%s,%s,%s::jsonb)",(email,year,Json(data)))
             conn.commit()
 
 

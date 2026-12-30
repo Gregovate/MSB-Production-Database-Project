@@ -676,8 +676,13 @@ class SetupMovementRepository:
     def save_loader_scan(self, year, cid, email, revision, display_id, action):
         """Save one observation, never a location change or release."""
         with self.write_connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
-            cur.execute("SELECT ops.takedown_loader_scan(%s,%s,%s,%s,%s,%s)",
-                        (email, year, cid, revision, display_id, action))
+            if action == "SCAN":
+                from psycopg2.extras import Json
+                data = dict(container_id=cid, check_revision=revision, display_id=display_id, action=action)
+                cur.execute("SELECT ops.takedown_scan_display(%s,%s,%s::jsonb,false)", (email, year, Json(data)))
+            else:
+                cur.execute("SELECT ops.takedown_loader_scan(%s,%s,%s,%s,%s,%s)",
+                            (email, year, cid, revision, display_id, action))
             unit = self._receiving_unit(cur, year, cid)
             conn.commit()
             return unit
