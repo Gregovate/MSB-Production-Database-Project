@@ -18,6 +18,23 @@ CREATE OR REPLACE VIEW ref.takedown_resource_list AS
  GROUP BY tr.task_id;
 GRANT SELECT ON ref.takedown_resource_list TO fieldwiring_app;
 
+-- Setup task IDs and Takedown task IDs are separate namespaces.
+CREATE TABLE IF NOT EXISTS ref.takedown_prerequisite (
+ task_id bigint NOT NULL REFERENCES ref.takedown_task,
+ prerequisite_id bigint NOT NULL REFERENCES ref.takedown_task,
+ display_order integer NOT NULL CHECK(display_order>0),
+ note text NOT NULL DEFAULT '' CHECK(length(note)<=500),
+ PRIMARY KEY(task_id,prerequisite_id), CHECK(task_id<>prerequisite_id)
+);
+REVOKE ALL ON ref.takedown_prerequisite FROM PUBLIC;
+CREATE OR REPLACE VIEW ref.takedown_prerequisite_list AS
+ SELECT d.task_id,jsonb_agg(jsonb_build_object(
+   'id',d.prerequisite_id,'task_name',t.task_name,'stage_name',s.stage_name,'note',d.note)
+   ORDER BY d.display_order,d.prerequisite_id) AS prerequisites
+ FROM ref.takedown_prerequisite d JOIN ref.takedown_task t ON t.task_id=d.prerequisite_id
+ JOIN ref.stage s ON s.stage_id=t.stage_id GROUP BY d.task_id;
+GRANT SELECT ON ref.takedown_prerequisite_list TO fieldwiring_app;
+
 -- Keep the original Manager check, task audit, revision lock and schedule rules.
 -- A failed resource validation rolls back the entire task edit.
 CREATE OR REPLACE FUNCTION ops.plan_takedown_resources(p_email text,p_year integer,p_data jsonb)
@@ -27,12 +44,28 @@ DECLARE
  tid bigint:=(p_data->>'task_id')::bigint;
  item jsonb;
  rid bigint;
+ actor uuid;
  seen bigint[]:='{}';
 BEGIN
- IF action IS NULL OR action NOT IN ('CREATE','EDIT','SCHEDULE') THEN
+ IF action IS NULL OR action NOT IN ('CREATE','EDIT','SCHEDULE','PREREQUISITES') THEN
   RAISE EXCEPTION 'Choose a task or schedule action' USING ERRCODE='22023';
  END IF;
- PERFORM ops.plan_takedown(p_email,p_year,p_data);
+ -- Serialize graph changes across Stages so concurrent opposite links cannot form a cycle.
+ IF action<>'SCHEDULE' THEN PERFORM pg_advisory_xact_lock(423,-151); END IF;
+ IF action='PREREQUISITES' THEN
+  SELECT a.directus_user_id INTO actor FROM ref.setup_management_actor(p_email,false) a;
+  IF actor IS NULL THEN RAISE EXCEPTION 'Manager required' USING ERRCODE='42501'; END IF;
+  PERFORM set_config('app.directus_user_uuid',actor::text,true);
+  PERFORM 1 FROM ops.setup_session WHERE season_year=p_year AND session_status NOT IN ('COMPLETE','HISTORICAL_VERIFICATION') FOR SHARE;
+  IF NOT FOUND OR jsonb_typeof(p_data->'prerequisites') IS DISTINCT FROM 'array' THEN
+   RAISE EXCEPTION 'Check the open season and prerequisite list.' USING ERRCODE='22023';
+  END IF;
+  UPDATE ref.takedown_task SET revision=revision+1
+   WHERE task_id=tid AND active AND revision=(p_data->>'revision')::integer;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Task changed. Refresh the catalog.' USING ERRCODE='23505'; END IF;
+ ELSE
+  PERFORM ops.plan_takedown(p_email,p_year,p_data);
+ END IF;
  IF action='SCHEDULE' THEN
   -- Preserve the equipment names and quantities the crew was assigned that day.
   IF EXISTS(SELECT FROM ref.takedown_task_resource tr JOIN ref.setup_resource r USING(setup_resource_id)
@@ -40,17 +73,44 @@ BEGIN
    RAISE EXCEPTION 'Replace inactive equipment before scheduling.' USING ERRCODE='22023';
   END IF;
   UPDATE ops.takedown_plan p SET task_snapshot=p.task_snapshot || jsonb_build_object(
+    'prerequisites',coalesce((SELECT d.prerequisites FROM ref.takedown_prerequisite_list d WHERE d.task_id=tid),'[]'::jsonb),
     'resources',coalesce((SELECT l.resources FROM ref.takedown_resource_list l WHERE l.task_id=tid),'[]'::jsonb))
    FROM ops.setup_session s WHERE p.setup_session_id=s.setup_session_id AND s.season_year=p_year AND p.task_id=tid;
   RETURN;
  END IF;
- IF NOT p_data ? 'resources' THEN RETURN; END IF;
- IF jsonb_typeof(p_data->'resources') IS DISTINCT FROM 'array' THEN
-  RAISE EXCEPTION 'Expected a list of equipment.' USING ERRCODE='22023';
- END IF;
  IF action='CREATE' THEN
   -- The original manager command has just inserted this identity in our session.
   tid:=currval(pg_get_serial_sequence('ref.takedown_task','task_id'));
+ END IF;
+ IF p_data ? 'prerequisites' THEN
+  IF jsonb_typeof(p_data->'prerequisites') IS DISTINCT FROM 'array' THEN
+   RAISE EXCEPTION 'Invalid prerequisite list.' USING ERRCODE='22023';
+  END IF;
+  DELETE FROM ref.takedown_prerequisite WHERE task_id=tid;
+  FOR item IN SELECT value FROM jsonb_array_elements(p_data->'prerequisites') LOOP
+   rid:=(item->>'id')::bigint;
+   IF rid=tid OR rid=ANY(seen) OR NOT EXISTS(SELECT FROM ref.takedown_task WHERE task_id=rid AND active) THEN
+    RAISE EXCEPTION 'Choose each active prerequisite once and exclude the task itself.' USING ERRCODE='22023';
+   END IF;
+   seen:=array_append(seen,rid);
+   INSERT INTO ref.takedown_prerequisite VALUES(tid,rid,cardinality(seen),coalesce(item->>'note',''));
+  END LOOP;
+  IF EXISTS(WITH RECURSIVE upstream(id) AS (
+     SELECT unnest(seen) UNION
+     SELECT d.prerequisite_id FROM ref.takedown_prerequisite d JOIN upstream u ON d.task_id=u.id
+    ) SELECT FROM upstream WHERE id=tid) THEN
+   RAISE EXCEPTION 'These prerequisites would create a cycle.' USING ERRCODE='22023';
+  END IF;
+  seen:='{}';
+ END IF;
+ IF action='EDIT' AND NOT (p_data->>'active')::boolean AND
+  EXISTS(SELECT FROM ref.takedown_prerequisite WHERE prerequisite_id=tid) THEN
+  RAISE EXCEPTION 'Remove links to this prerequisite before retiring it.' USING ERRCODE='22023';
+ END IF;
+ IF action='PREREQUISITES' THEN RETURN; END IF;
+ IF NOT p_data ? 'resources' THEN RETURN; END IF;
+ IF jsonb_typeof(p_data->'resources') IS DISTINCT FROM 'array' THEN
+  RAISE EXCEPTION 'Expected a list of equipment.' USING ERRCODE='22023';
  END IF;
  FOR item IN SELECT value FROM jsonb_array_elements(p_data->'resources') LOOP
   IF jsonb_typeof(item->'setup_resource_id') IS DISTINCT FROM 'number'

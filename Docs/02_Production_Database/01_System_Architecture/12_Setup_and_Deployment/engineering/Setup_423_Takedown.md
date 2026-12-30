@@ -269,3 +269,9 @@ Use one equipment catalog across systems. The existing ref.setup_resource identi
 Drag a reusable task before another row in the same Stage, drop in the open area to append, or use the arrows. Save the full Stage sequence even when filtered. Reject stale or incomplete order submissions. Keep annual dispatch order, scheduled dates, crew and previously issued instructions unchanged. Moving a task between Stages changes material relationships and is outside this ordering command.
 
 The disposable Setup preview marks documents and dialogs in orange and identifies test tabs. Confirm that the warning remains visible in Record Location and the Takedown catalog. Repeat a lift search, quantity change, removal, catalog reorder and reload before acceptance. Verify the ordinary production entry does not inject the preview warning.
+
+## Takedown catalog prerequisites
+
+Hold Ctrl or Shift before dragging the later task onto the task that must happen first. Both shortcuts are shown under Reorder. This saves a requirement without moving either row. The same gesture works in Setup. Links stay within their own catalog. Managers can also open a Takedown task, add prerequisites and notes, reorder the list for review, or remove a link and save. Reject cycles, self-links, duplicate prerequisites, inactive targets and stale revisions.
+
+Catalog edits apply when scheduled or rescheduled. The annual snapshot lists the requirements on scheduling cards and in Perform Work. Warn when a prerequisite is unscheduled or planned for a later shift. The warning does not change dispatch order, dates, completion or packing release. Same-shift order remains a crew decision. Verify Ctrl, Shift and plain drag in the disposable preview before live acceptance.

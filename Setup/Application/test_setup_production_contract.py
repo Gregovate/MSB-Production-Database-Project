@@ -362,6 +362,6 @@ def test_setup_navigation_uses_browser_history_inside_shared_app() -> None:
     assert "setReusableAddTaskFormOpen(false)" in acceptance
     assert "setup_production.js?v=2026-11-12.122.4" in html
     assert "setup_next_pass.js?v=2026-12-30.146" in html
-    assert "setup_scheduling_board.js?v=2026-12-30.146.6" in html
+    assert "setup_scheduling_board.js?v=2026-12-30.146.7" in html
     assert "Updated 2026-12-30" in html
 

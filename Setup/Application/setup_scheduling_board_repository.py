@@ -1616,6 +1616,7 @@ class SetupSchedulingBoardRepository:
             captains = [dict(row) for row in cur.fetchall()]
             cur.execute("""
                 SELECT coalesce(l.resources,'[]'::jsonb) AS resources,
+                       coalesce(d.prerequisites,'[]'::jsonb) AS prerequisites,
                        t.task_id,t.task_name,t.stage_id,s.stage_name,t.phase,t.staffing_class,t.instructions,
                        t.crew,t.minutes,t.equipment,t.active,t.revision,
                        coalesce(p.revision,0) AS plan_revision,p.scheduled,p.task_snapshot,p.shift_position,
@@ -1624,6 +1625,7 @@ class SetupSchedulingBoardRepository:
                        nullif(btrim(concat_ws(' ',cp.first_name,cp.last_name)), '') AS captain_display_name
                 FROM ref.takedown_task t JOIN ref.stage s USING(stage_id)
                 LEFT JOIN ref.takedown_resource_list l USING(task_id)
+                LEFT JOIN ref.takedown_prerequisite_list d USING(task_id)
                 LEFT JOIN ops.takedown_plan p ON p.task_id=t.task_id AND p.setup_session_id=%s
                 LEFT JOIN ref.person cp ON cp.person_id=p.captain_person_id
                 ORDER BY s.stage_name,t.catalog_position,t.phase='PANELS',t.phase<>'CORDS',t.task_name,t.task_id
@@ -1712,7 +1714,7 @@ class SetupSchedulingBoardRepository:
         with self.write_connect() as conn, conn.cursor() as cur:
             if data.get("action") == "CATALOG_ORDER":
                 cur.execute("SELECT ops.order_takedown_catalog(%s,%s,%s::jsonb)", (email,year,Json(data)))
-            elif data.get("action") in ("CREATE","EDIT","SCHEDULE"):
+            elif data.get("action") in ("CREATE","EDIT","SCHEDULE","PREREQUISITES"):
                 cur.execute("SELECT ops.plan_takedown_resources(%s,%s,%s::jsonb)", (email,year,Json(data)))
             else:
                 cur.execute("SELECT ops.plan_takedown(%s,%s,%s::jsonb)", (email,year,Json(data)))

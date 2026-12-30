@@ -89,6 +89,12 @@ def test_board_browser():
                 elif data["action"] == "EDIT":
                     t=next(t for t in tasks if t["task_id"]==data["task_id"])
                     t.update(resources=[dict(r, resource_name="Boom lift") for r in data["resources"]],equipment=data["equipment"])
+                elif data["action"] == "PREREQUISITES":
+                    t=next(t for t in tasks if t["task_id"]==data["task_id"])
+                    assert data["revision"]==t["revision"]
+                    t["revision"]+=1
+                    t["prerequisites"]=[dict(d,stage_name=stage["stage_name"],
+                        task_name=next(x["task_name"] for x in tasks if x["task_id"]==d["id"])) for d in data["prerequisites"]]
                 elif data["action"] == "CATALOG_ORDER":
                     assert data["previous"]==[t["task_id"] for t in tasks]
                     tasks.sort(key=lambda t:data["rows"].index(t["task_id"]))
@@ -151,6 +157,24 @@ def test_board_browser():
         p.wait_for_selector('#td-resource-save:enabled')
         assert p.input_value('#td-resource-quantity')=='2'
         p.keyboard.press('Escape')
+        hint=p.inner_text('#td-catalog-view [data-td-shortcuts]')
+        assert 'Ctrl + drag' in hint and 'Shift + drag' in hint and 'must happen first' in hint
+        # The same pointer gesture links the later task without moving either row.
+        for key,first in [('Control',1),('Shift',3)]:
+            p.keyboard.down(key)
+            p.drag_and_drop('[data-td-row="2"] .next-task-main',f'[data-td-row="{first}"] .next-task-main')
+            p.keyboard.up(key)
+            name=next(t['task_name'] for t in tasks if t['task_id']==first)
+            p.wait_for_selector(f'[data-td-row="2"] [data-td-requires]:has-text("{name}")')
+            assert writes[-1]['action']=='PREREQUISITES' and writes[-1]['task_id']==2
+            assert writes[-1]['prerequisites'][-1]['id']==first
+            assert [t['task_id'] for t in tasks]==[3,4,1,2]
+        p.click('#td-catalog-view [data-td="EDIT"][data-key="2"]')
+        assert p.locator('dialog[open] [data-dep-index]').count()==2
+        p.click('dialog[open] [data-dep-index="1"] [data-dep="up"]')
+        p.click('dialog[open] [data-dep-index="0"] [data-dep="remove"]')
+        assert 'Cords' in p.inner_text('dialog[open] [data-dep-index="0"]')
+        p.keyboard.press('Escape')
         p.drag_and_drop('[data-td-row="2"]','[data-td-row="3"]')
         p.wait_for_function("document.querySelector('[data-td-row]').dataset.tdRow==='2'")
         assert writes[-1]['action']=='CATALOG_ORDER' and writes[-1]['rows']==[2,3,4,1]
@@ -212,6 +236,7 @@ def test_board_browser():
         p.wait_for_selector('[data-work-day="2027-01-08"] [data-drag="2"]')
         assert len(writes)==before+1 and writes[-1]['task_id']==2
         assert writes[-1]['staff_revision']==0
+        assert 'Unscheduled prerequisite · Cords' in p.inner_text('[data-work-day="2027-01-08"] [data-drag="2"]')
         assert 'Planned crew incl. Captain · 6' in p.inner_text('[data-work-day="2027-01-08"] [data-drag="2"]')
         assert p.input_value('[data-count-for="2"]')=='6'
         assert not tasks[-2].get('scheduled')

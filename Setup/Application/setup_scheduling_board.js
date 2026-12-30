@@ -4697,7 +4697,10 @@ async function board205LoadTakedown(view, restore=false) {
     ${writable ? button('NETWORK_ALL','Add network work for every Stage') + button('CONTROLLERS','Add controller work') + button('PAIR','Add cords + panels') : ''}
     ${button('SWITCH','Schedule work')}${button('REFRESH','Refresh')}</div>
     <p class="hint" role="status" data-summary></p>
-    ${writable?'<p>Drag a task before another task or drop it below the list to put it last. Use ↑ and ↓ to move one step.</p>':''}
+    ${writable?`<div class="next-predecessor-drag-hint">
+      <div><strong>Reorder</strong> · Drag before another task, drop below the list to put it last, or use ↑ and ↓.</div>
+      <div data-td-shortcuts><strong>Set a prerequisite</strong> · <kbd>Ctrl</kbd> + drag or <kbd>Shift</kbd> + drag the later task onto the task that must happen first. Both stay in place.</div>
+    </div>`:''}
     <strong role="status" data-order-status></strong><div class="library-list" data-list></div></section>` :
     `<div class="setup-board205-shell">
       <div class="setup-board205-pane-navigation" role="group" aria-label="Scheduling workspace">
@@ -4766,7 +4769,7 @@ async function board205LoadTakedown(view, restore=false) {
     }catch(err){feedback.textContent=err.message;}
     finally{pending=false;}
   }
-  const matches=(t,q)=>[t.stage_name,t.phase,t.task_name,t.task_snapshot?.task_name,t.instructions,t.specialist,tdEquipment(t),tdEquipment(t.task_snapshot||{}),
+  const matches=(t,q)=>[t.stage_name,t.phase,t.task_name,t.task_snapshot?.task_name,t.instructions,t.specialist,tdRequires(t),tdEquipment(t),tdEquipment(t.task_snapshot||{}),
     t.phase==='NETWORK'&&year===2026?'Rich':'',captain(t.captain_person_id)].join(' ').toLowerCase().includes(q);
   const taskLabel=t=>'Task '+t.task_id+' · '+t.task_name;
   const card = t => {
@@ -4775,11 +4778,14 @@ async function board205LoadTakedown(view, restore=false) {
     const specialist = t.staffing_class === 'TECHNICIAN';
     const owner = task.specialist || (t.phase === 'NETWORK' && year === 2026 ? 'Rich' : 'Unassigned');
     const details = [task.crew ? task.crew + (specialist ? ' technician(s)' : ' people estimated') : (specialist?'':'Crew estimate TBD'),task.minutes ? tdDuration(task.minutes) : '',tdEquipment(task)].filter(Boolean);
+    if(tdRequires(task))details.push(tdRequires(task));
+    const warnings=tdDependencyWarnings(t,data.tasks);
     return `<article class="td-task ${assigned?'setup-board205-assignment':'setup-board205-task-card'}" draggable="${Boolean(writable && t.active && t.progress!==100)}" data-drag="${t.task_id}">
       <strong>Task ${t.task_id} · ${esc(task.task_name)}</strong>${!t.active ? ' · Retired' : ''}
       <div class="setup-board205-meta">${esc(t.stage_name)} · Stage-level</div>
       ${specialist ? `<strong class="td-specialist">Technician · ${t.phase==='NETWORK'?'Network cables':'Controllers'} · ${esc(owner)}</strong>` : ''}
       <div class="setup-board205-meta">${esc(details.join(' · '))}</div>
+      ${warnings?`<strong class="td-specialist">${esc(warnings)}</strong>`: ''}
       ${task.instructions?`<div class="setup-board205-meta"><strong>Reusable notes:</strong> ${esc(task.instructions)}</div>`:''}
       ${assigned ? `<strong>${esc(tdStatus(t))}</strong>${specialist?'':'<div>Planned crew incl. Captain · '+(t.planned_count||'TBD')+'</div>'}<div>${specialist ? 'No volunteer crew' : esc(captain(t.captain_person_id)) + ' · Deliver by ' + esc(t.delivery_date)}</div>
         ${task.revision !== t.revision ? '<strong>Catalog changed since scheduling</strong>' : ''}` : ''}
@@ -4832,7 +4838,7 @@ async function board205LoadTakedown(view, restore=false) {
           ${rows.map((t,i)=>`<div class="library-task next-task-row" draggable="${writable}" data-td-row="${t.task_id}">
             <div class="library-order">${10*(data.tasks.filter(a=>a.stage_id===id).indexOf(t)+1)}</div>
             <div class="next-task-main"><strong>${esc(t.task_name)}</strong><div class="task-meta">Task ${t.task_id} · ${esc(t.phase)}${t.active?'':' · retired'}</div><div class="task-meta">${esc(tdEquipment(t))}</div></div>
-            <div class="task-meta">${t.staffing_class==='TECHNICIAN'?'Technician · '+esc(t.specialist || (t.phase==='NETWORK'&&year===2026?'Rich':'Unassigned')):'No prerequisite'}</div>
+            <div class="task-meta">${t.staffing_class==='TECHNICIAN'?'Technician · '+esc(t.specialist || (t.phase==='NETWORK'&&year===2026?'Rich':'Unassigned')):''}<div data-td-requires>${esc(tdRequires(t)||'No prerequisite')}</div></div>
             <div class="library-actions">${t.phase==='CORDS'?'Kits':t.phase==='PANELS'?'Containers':''}
             ${writable?[-1,1].map(n=>`<button type="button" class="small secondary" data-td-nudge="${n}" aria-label="Move ${esc(t.task_name)} ${n<0?'up':'down'}" ${rows[i+n]?'':'disabled'}>${n<0?'↑':'↓'}</button>`).join(''):''}
             ${writable && t.staffing_class!=='TECHNICIAN'?button('CREATE','Copy',t.task_id):''}${writable?button('EDIT','Open',t.task_id):''}</div>
@@ -4929,6 +4935,36 @@ async function board205LoadTakedown(view, restore=false) {
     }catch(err){status.textContent=err.message;input.value=t.planned_count||'';}
     finally{input.disabled=pending=false;}
   };
+  // The shared pointer handler suppresses native drag in prerequisite mode.
+  // Only the dependency list changes. Never submit a Stage or shift move.
+  if(catalog)list.addEventListener('td-prerequisite',async event=>{
+    if(!current()||!writable||pending||dialog.open)return;
+    const status=root.querySelector('[data-order-status]');
+    const later=data.tasks.find(t=>t.task_id===event.detail.dependentTaskId);
+    const first=data.tasks.find(t=>t.task_id===event.detail.prerequisiteTaskId);
+    if(!later?.active||!first?.active||later===first){
+      status.textContent='Drag the later task onto a different active task.';
+      return;
+    }
+    const links=later.prerequisites||[];
+    if(links.some(d=>d.id===first.task_id)){
+      status.textContent='Prerequisite already saved.';
+      return;
+    }
+    const prerequisites=[...links,{id:first.task_id,task_name:first.task_name,stage_name:first.stage_name,note:''}];
+    pending=true;
+    status.textContent='Saving prerequisite…';
+    try{
+      await api(endpoint,commandOptions('POST',{operation:'TAKEDOWN',season_year:year,action:'PREREQUISITES',
+        task_id:later.task_id,revision:later.revision,prerequisites:prerequisites.map(({id,note})=>({id,note}))}));
+      if(!current())return;
+      later.prerequisites=prerequisites;
+      later.revision++;
+      render();
+      status.textContent='Saved · '+later.task_name+' requires '+first.task_name+'.';
+    }catch(err){status.textContent=err.message;}
+    finally{pending=false;}
+  });
   // Drop before a row, or append in the Stage drop zone, as in the Setup catalog.
   // Always post the full order so a filtered view never drops hidden tasks.
   async function catalogMove(task,before,step){
@@ -5166,11 +5202,13 @@ async function board205LoadTakedown(view, restore=false) {
         <label>Captain<select name="captain_person_id"><option value="">Captain TBD</option>${captainChoices(t)}</select></label>
         ${t.staffing_class==='TECHNICIAN'?'':'<label>Planned crew including Captain<input type="number" min="1" name="headcount" placeholder="Crew TBD"><small>Shared by this Captain and shift</small></label>'}
         <label>Deliver by (blank uses work day)<input type="date" name="delivery_date" value="${assigned ? t.delivery_date : ''}"></label></div>
+        ${tdRequires(t)?'<p>'+esc(tdRequires(t))+'</p>':''}
         ${tdEquipment(t)?'<p><strong>Equipment</strong> '+esc(tdEquipment(t))+'</p>':''}
         <p>Use the current catalog instructions and estimates. Sundays are excluded.</p>` :
       `${action==='CREATE' ? stageField : esc(t.stage_name)}
        <label>Task name<input name="task_name" maxlength="180" required value="${esc(t.task_name || '')}${action==='CREATE' && t.task_name ? ' copy' : ''}"></label>
        <label>Instructions<textarea name="instructions" rows="4">${esc(t.instructions || '')}</textarea></label>
+       <fieldset data-prerequisites><legend>Prerequisites</legend></fieldset>
        <fieldset data-equipment><legend>Equipment / Resources Needed</legend>
 
        </fieldset>
@@ -5179,6 +5217,7 @@ async function board205LoadTakedown(view, restore=false) {
        ${tdTimeFields(t.minutes)}</div>
        ${action==='EDIT' ? `<label><input type="checkbox" name="active" ${t.active ? 'checked' : ''}> Active for future scheduling</label>` : ''}`;
     form.querySelector('[data-fields]').innerHTML = fields;
+    const dependencies=form.querySelector('[data-prerequisites]')?tdPrerequisiteEditor(form,t,data.tasks,esc,action):null;
     const equipment=form.querySelector('[data-equipment]')?tdResourceEditor(form,t,esc):null;
     if (t.staffing_class === 'TECHNICIAN') {
       // A Captain is not a proxy for a specialist. Preserve the separate work lane.
@@ -5212,6 +5251,7 @@ async function board205LoadTakedown(view, restore=false) {
         if(!size.value || Number(size.value)===staffing?.count) delete payload.headcount;
         else payload.staff_revision=staffing?.revision||0;
       }
+      if(dependencies)payload.prerequisites=dependencies();
       if(equipment)payload.resources=equipment();
       if(form.elements.hours)tdTotalMinutes(payload);
       if (action==='EDIT') payload.active = form.elements.active.checked;
@@ -5243,6 +5283,62 @@ function tdTimeFields(total,actual=false){
   return `<label>${actual?'Hours worked':'Estimated hours'}<input type="number" inputmode="numeric" min="0" ${actual?'max="24"':''} name="hours" placeholder="0" value="${total?Math.floor(total/60):''}"></label>
     <label>${actual?'Minutes worked':'Estimated minutes'}<input type="number" inputmode="numeric" min="0" max="59" name="minutes" placeholder="0" value="${total?total%60:''}"></label>`;
 }
+// Compare the issued prerequisites with the complete season, even when
+// filtering the board by Stage. A shift alone cannot prove same-shift order.
+function tdDependencyWarnings(t,tasks){
+  if(!t.scheduled)return '';
+  const warnings=[];
+  for(const link of t.task_snapshot?.prerequisites||[]){
+    const first=tasks.find(x=>x.task_id===link.id);
+    if(!first?.scheduled)warnings.push('Unscheduled prerequisite · '+link.task_name);
+    else if(first.work_date+first.shift>t.work_date+t.shift)
+      warnings.push('Prerequisite scheduled later · '+link.task_name);
+  }
+  return warnings.join(' · ');
+}
+
+function tdRequires(task){
+  return task.prerequisites?.length?'Requires '+task.prerequisites.map(d=>
+    d.stage_name+' · '+d.task_name+(d.note?' ('+d.note+')':'')).join(', '):'';
+}
+
+function tdPrerequisiteEditor(form,task,tasks,esc,action){
+  const host=form.querySelector('[data-prerequisites]');
+  const links=(task.prerequisites||[]).map(d=>({...d}));
+  const eligible=tasks.filter(t=>t.active&&(action==='CREATE'||t.task_id!==task.task_id));
+  function paint(){
+    host.innerHTML=`<legend>Prerequisites</legend>
+      ${links.map((d,i)=>`<div class="action-row" data-dep-index="${i}">
+        <span>${esc(d.stage_name)} · ${esc(d.task_name)} ${esc(d.note||'')}</span>
+        <button type="button" data-dep="up" ${i?'':'disabled'}>↑</button>
+        <button type="button" data-dep="down" ${i+1<links.length?'':'disabled'}>↓</button>
+        <button type="button" data-dep="remove">Remove</button></div>`).join('')}
+      <label>Prerequisite task<select data-dep-choice><option value="">Choose task</option>
+        ${eligible.filter(t=>!links.some(d=>d.id===t.task_id)).map(t=>
+          `<option value="${t.task_id}">${esc(t.stage_name)} · ${esc(t.task_name)}</option>`).join('')}</select></label>
+      <input data-dep-note maxlength="500" placeholder="Optional prerequisite note">
+      <button type="button" data-dep="add">Add prerequisite</button>
+      <p>Arrows change review order only. Save the task to keep changes.</p>`;
+  }
+  host.onclick=e=>{
+    const command=e.target.dataset.dep;
+    if(!command)return;
+    if(command==='add'){
+      const selected=eligible.find(t=>t.task_id===Number(host.querySelector('[data-dep-choice]').value));
+      if(!selected)return;
+      links.push({id:selected.task_id,stage_name:selected.stage_name,task_name:selected.task_name,
+        note:host.querySelector('[data-dep-note]').value.trim()});
+    }else{
+      const i=Number(e.target.closest('[data-dep-index]').dataset.depIndex);
+      const [link]=links.splice(i,1);
+      if(command!=='remove')links.splice(i+(command==='up'?-1:1),0,link);
+    }
+    paint();
+  };
+  paint();
+  return ()=>links.map(({id,note})=>({id,note}));
+}
+
 // Reusable tasks use the shared equipment catalog. Scheduled cards use their saved snapshot.
 function tdEquipment(task){
   return [...(task.resources||[]).map(r=>r.resource_name+' × '+r.quantity_required+
@@ -5467,6 +5563,7 @@ async function tdRenderWork(host){
             ${canWrite&&t.packing_required&&currentUnits.length&&left.length?`<button type="button" class="small" data-pack="">${action}</button>`:''}
           </span></summary>
         <p>${esc(t.task_snapshot.instructions)}</p>
+        ${tdRequires(t.task_snapshot)?'<p>'+esc(tdRequires(t.task_snapshot))+'</p>':''}
         ${tdEquipment(t.task_snapshot)?'<p><strong>Equipment</strong> '+esc(tdEquipment(t.task_snapshot))+'</p>':''}
         <p>Planned crew ${t.planned_count||'—'} · ${tdDuration(t.task_snapshot.minutes)} estimated</p>
         ${(t.reports||[]).map(r=>`<p>${esc(r.actual_date)} · ${esc(r.reporter_name)} · ${r.actual_crew} people · ${tdDuration(r.minutes)} · ${r.percent_done}% · ${esc(r.notes)}</p>`).join('')}
