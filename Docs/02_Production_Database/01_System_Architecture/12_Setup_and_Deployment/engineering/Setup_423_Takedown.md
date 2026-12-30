@@ -197,6 +197,14 @@ Both annual scheduling boards must offer Captain TBD and active people with an a
 
 The Setup year guard must preserve the same Takedown year window as ops.plan_takedown and ops.takedown_field when a dialog is already open. Use the show season and following calendar year for Takedown dates only. Leave Setup year restrictions intact.
 
+## December 29 operator review • Perform Work and sequence
+
+Use Setup work status colors on collapsed assignments. Show Report Work and Check Packing directly. Distinguish holds, missing checks, checked units awaiting Captain release, and released units. Release still requires the assigned Captain or Manager, accurate contents, and pickup spot. Keep the park-wide ready count visible when completed work is hidden.
+
+Within the same Captain, day, shift and staffing class, a manager may change the presentation order of annual tasks by drag or arrows. Use one atomic order operation against the current assignments and their revisions. Sorting must never rewrite reusable instructions, change prerequisites, schedule times, staffing, material demand or work reports. Perform Work and print follow saved order.
+
+Phase one is scheduling and material planning. Release does not establish physical acceptance of scanning or completion of transport. Before maintenance verify the installed Setup and shared revisions under the existing deployment procedure.
+
 ## Release boundary
 
 The report creates no catalog, assignments, movements or mail. Validate SQL on an isolated fixture and current disposable clone. Before operational release require role checks, annual isolation and rollover tests, shared trailer ordering, duplicate/offline replay, physical exception cases, glove and scanner rehearsal, operator SOP and acceptance. Follow existing Server Management runbooks for authorized deployment and recovery. Keep #423 open.
