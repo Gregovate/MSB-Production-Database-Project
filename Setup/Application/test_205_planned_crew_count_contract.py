@@ -72,7 +72,7 @@ def test_release_version_and_assets_are_exact():
     for filename in ("setup_pack_scanner.js","setup_scheduling_board.js","setup_scheduling_board.css",
                      "setup_next_pass.js","setup_next_pass.css"):
         pin = ("2026-12-30.146" if filename=="setup_scheduling_board.js" else
-               "2026-12-30.146.3" if filename=="setup_pack_scanner.js" else
+               "2026-12-30.146.4" if filename=="setup_pack_scanner.js" else
                "2026-12-30.146" if filename.endswith(".js") else
                "2026-11-14.123.1" if filename=="setup_next_pass.css" else "2026-11-11.111")
         assert filename + "?v=" + pin in html

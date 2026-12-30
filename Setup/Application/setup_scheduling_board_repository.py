@@ -1639,7 +1639,7 @@ class SetupSchedulingBoardRepository:
             for row in cur.fetchall():
                 reports.setdefault(row["task_id"], []).append(dict(row))
             cur.execute("""
-                SELECT r.task_id,r.container_id,k.description,k.kit,k.expected,k.seen,k.issue,k.pickup_spot,
+                SELECT r.task_id,r.container_id,k.description,k.kit,k.expected,k.seen,k.holds,k.issue,k.pickup_spot,
                        k.kit_confirmed,k.state,k.revision,k.accurate,
                        EXISTS (SELECT 1 FROM ops.setup_movement_event e
                          WHERE e.setup_session_id=r.setup_session_id AND e.container_id=r.container_id
@@ -1654,7 +1654,7 @@ class SetupSchedulingBoardRepository:
                          AND split_part(e.notes,' | ',2)='WORKSHOP_RECEIPT'
                          AND split_part(e.notes,' | ',3)=k.revision::text) AS workshop_received,
                        ((k.state='READY' AND k.accurate AND k.pickup_spot IS NOT NULL)
-                         OR (k.issue IS NULL AND cardinality(k.expected_ids)>0 AND EXISTS (
+                         OR (k.issue IS NULL AND k.holds='[]'::jsonb AND cardinality(k.expected_ids)>0 AND EXISTS (
                            SELECT 1 FROM ops.setup_movement_event e
                            WHERE e.setup_session_id=r.setup_session_id AND e.container_id=r.container_id
                              AND e.event_type='CONTAINER_MOVE'
@@ -1682,6 +1682,8 @@ class SetupSchedulingBoardRepository:
         """Bind the authenticated operator and exact assignment at the database boundary."""
         from psycopg2.extras import Json
         with self.write_connect() as conn, conn.cursor() as cur:
+            if data.get("container_id"):
+                cur.execute("SELECT pg_advisory_xact_lock(%s::integer,0)", (-year,))
             # Serialize a pending park scan with the loader's final verification.
             # A stale tablet must not overwrite the revision that identifies a loaded unit.
             if data.get("action") not in ("REPORT","STAFF","REOPEN") and data.get("container_id"):

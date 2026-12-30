@@ -1530,10 +1530,11 @@
             fields.append('Set aside for packing review. Check the manifest, kit status or open issues.');
             return;
           }
-          fields.innerHTML += '<p>Missed packing check? Scan every display now or cancel and set aside for Pack.</p>' +
+          close.textContent = 'Pause / Set Aside';
+          fields.innerHTML += '<p>Resume saved checks or set aside for Pack. Scan any missing displays.</p>' +
             '<button type="button" class="primary" data-verify>Verify now</button>';
           get('[data-verify]').onclick = () => {
-            // Reuse the physical container scan. Only a fully verified load is saved.
+            // Reuse the physical container scan. Save each observation separately from the load.
             const expected = new Map(unit.expected.map(d => [d.id,d.name]));
             const seen = new Set(), wrong = new Set();
             fields.innerHTML = '<label>Scan each display · no need to tap the field' +
@@ -1541,38 +1542,69 @@
               '<strong data-count></strong><div data-wrong></div>' +
               '<div class="td-manifest"></div><button type="button" data-load-verified class="primary" disabled>Verify and load</button>';
             const input = get('[data-display-scan]'), finish = get('[data-load-verified]');
+            const queue = [];
+            let saving = false;
             function paint() {
+              seen.clear();
+              wrong.clear();
+              for (const n of unit.seen) {
+                if (!expected.has(n)) wrong.add(n);
+                else if (!unit.holds.some(h=>h.id===n)) seen.add(n);
+              }
               get('[data-count]').textContent = seen.size + ' of ' + expected.size + ' displays scanned';
               get('.td-manifest').innerHTML = [...expected].map(([n,name]) =>
                 '<div>' + (seen.has(n) ? '✓' : 'Missing') + ' · DISP:' + n + ' · ' + esc(name) + '</div>').join('');
-              get('[data-wrong]').innerHTML = [...wrong].map(n =>
+              get('[data-wrong]').innerHTML = placementWarnings(unit,code) + [...wrong].map(n =>
                 '<p>Wrong display · DISP:' + n + ' <button type="button" data-removed="'+n+'">Physically removed</button></p>').join('');
-              finish.disabled = wrong.size > 0 || seen.size !== expected.size;
+              finish.disabled = saving || !unit.accurate || wrong.size > 0 || seen.size !== expected.size;
               input.focus();
             }
+            // Preserve scanner order. Only the server can confirm a check mark.
+            async function save(action,n) {
+              if (!current() || input.disabled || (session.busy && !saving)) return;
+              queue.push({action,display_id:n});
+              if (saving) return;
+              saving = session.busy = close.disabled = finish.disabled = true;
+              error.textContent = 'Saving…';
+              try {
+                while (queue.length) {
+                  const entry = queue.shift();
+                  const duplicate = seen.has(entry.display_id);
+                  const {unit:saved} = await apiJson(endpoint+'/scan',{
+                    method:'POST',headers:{'Content-Type':'application/json','X-MSB-Setup-Command':'1'},
+                    body:JSON.stringify({...entry,season_year:year,revision:unit.revision,capture_method:captureMethod})
+                  });
+                  if (!current()) return;
+                  if (saved.container_id!==id || saved.revision!==unit.revision+1 ||
+                      JSON.stringify(saved.expected)!==JSON.stringify(unit.expected))
+                    throw new Error('Packing changed.');
+                  Object.assign(unit,saved);
+                  paint();
+                  error.textContent = queue.length ? 'Saving…' : duplicate ? 'Duplicate scan · counted once' : 'Saved';
+                }
+                saving = false;
+                paint();
+              } catch (err) {
+                queue.length = 0;
+                input.disabled = finish.disabled = true;
+                session.stopVideo?.();
+                error.textContent = err.message + ' Scans unconfirmed. Close and rescan container to check.';
+              } finally {
+                saving = session.busy = close.disabled = false;
+              }
+            }
             function accept(raw) {
-              if (session.busy || !current()) return;
               const item = parseIdentity(raw);
               if (item?.asset_type !== 'DISPLAY') {
                 error.textContent = 'Scan a display label for ' + code(id) + '.';
                 return;
               }
-              const n = item.asset_id;
-              if (!expected.has(n)) {
-                wrong.add(n);
-                error.textContent = 'Remove the wrong display or cancel and set aside.';
-              } else {
-                error.textContent = seen.has(n) ? 'Duplicate scan · counted once' : '';
-                seen.add(n);
-              }
-              paint();
+              void save('SCAN',item.asset_id);
             }
             captureDialogLabel(tool,'[data-display-scan]',accept);
             fields.onclick = e => {
               if (session.busy || !e.target.dataset.removed) return;
-              wrong.delete(Number(e.target.dataset.removed));
-              error.textContent = '';
-              paint();
+              void save('REMOVE',Number(e.target.dataset.removed));
             };
             if (captureMethod === 'CAMERA_SCAN') {
               const video = document.createElement('video');
@@ -1584,11 +1616,11 @@
               const capture = async () => {
                 try {
                   stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}});
-                  if (!current() || session.busy || !video.isConnected) return session.stopVideo();
+                  if (!current() || input.disabled || !video.isConnected) return session.stopVideo();
                   video.srcObject = stream;
                   await video.play();
                   let previous = '';
-                  while (current() && video.isConnected && !session.busy) {
+                  while (current() && video.isConnected && !input.disabled) {
                     const [result] = await barcodeDetector.detect(video);
                     const raw = result?.rawValue || '';
                     if (raw && raw !== previous) accept(raw);
@@ -1602,7 +1634,7 @@
               void capture();
             }
             finish.onclick = () => {
-              if (wrong.size || seen.size !== expected.size || session.busy) return;
+              if (!unit.accurate || wrong.size || seen.size !== expected.size || session.busy) return;
               if (input.value.trim()) {
                 error.textContent = 'Finish the pending scan first.';
                 input.focus();
@@ -2186,7 +2218,7 @@
     renderScannerLayoutState();
     locationPanel.hidden = isTool();
     el('mode-help').hidden = !isTool();
-    el('mode-help').textContent = value === 'load' ? 'Scan each unit as it goes onto the trailer. Verify missed packing checks here or cancel to set aside.' : value === 'receive' ? 'Scan once at unloading. Each released Container or Kit records arrival automatically and shows Home.' : value === 'pack' ? 'Online packing · scan the Container or Kit first.' : 'Read only · scan a Container or Kit to see its expected contents.';
+    el('mode-help').textContent = value === 'load' ? 'Scan each unit as it goes onto the trailer. Verify missed packing checks here or pause to set aside.' : value === 'receive' ? 'Scan once at unloading. Each released Container or Kit records arrival automatically and shows Home.' : value === 'pack' ? 'Online packing · scan the Container or Kit first.' : 'Read only · scan a Container or Kit to see its expected contents.';
     el('park-help').hidden = !parkStaging();
     pendingPanel.querySelector('.eyebrow').textContent = parkStaging() ? '3 · Review park location' : '3 · Contents, review and record';
     if (parkStaging()) startGps();

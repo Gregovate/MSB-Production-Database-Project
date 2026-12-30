@@ -519,6 +519,23 @@ def api_setup_container_pickup_record():
     return jsonify(pickup_event_id=event_id), 201
 
 
+@setup_movement_api.route("/api/setup/movements/trailer/<int:cid>/scan", methods=["POST"])
+def api_loader_scan(cid):
+    """Persist one scanner observation against the current shared packing revision."""
+    require_setup_command()
+    _, email, _ = require_movement_operator()
+    data = json_body()
+    if (set(data) != {"season_year", "revision", "display_id", "action", "capture_method"}
+            or data["capture_method"] not in ("HID_SCAN", "CAMERA_SCAN")
+            or data["action"] not in ("SCAN", "REMOVE")
+            or any(type(data[k]) is not int or not 0 <= data[k] <= 2147483647
+                   for k in ("season_year", "revision", "display_id"))
+            or not data["display_id"] or not data["season_year"] or not 0 < cid <= 2147483647):
+        raise SetupCommandError("Check the scan and container revision.")
+    return jsonify(unit=repo().save_loader_scan(data["season_year"], cid, email, data["revision"],
+                                                data["display_id"], data["action"]))
+
+
 @setup_movement_api.route("/api/setup/movements/trailer/<int:cid>", methods=["GET", "POST"], defaults={"loading": True})
 @setup_movement_api.route("/api/setup/movements/workshop/<int:cid>", methods=["GET", "POST"])
 def api_workshop_receiving(cid, loading=False):

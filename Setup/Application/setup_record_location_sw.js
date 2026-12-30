@@ -1,11 +1,11 @@
 'use strict';
 
-const CACHE_NAME = 'msb-setup-record-location-v28-scanner-focus';
+const CACHE_NAME = 'msb-setup-record-location-v29-shared-checks';
 const SHELL = [
   './',
   'assets/setup_record_location.css?v=2026-12-30.146',
-  'assets/setup_pack_scanner.js?v=2026-12-30.146.3',
-  'assets/setup_record_location.js?v=2026-12-30.146.3',
+  'assets/setup_pack_scanner.js?v=2026-12-30.146.4',
+  'assets/setup_record_location.js?v=2026-12-30.146.4',
   'location-references.json'
 ];
 

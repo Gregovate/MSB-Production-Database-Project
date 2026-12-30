@@ -625,13 +625,11 @@ class SetupMovementRepository:
             SELECT c.container_id,c.description,c.container_type_id=2 AS kit,
                    nullif(btrim(c.location_code),'') AS home,
                    coalesce(k.revision,0) AS revision,
-                   manifest.expected,
+                   manifest.expected,coalesce(k.seen,'{}'::integer[]) AS seen,
+                   coalesce(k.holds,'[]'::jsonb) AS holds,coalesce(k.accurate,false) AS accurate,
                    (c.container_type_id IS DISTINCT FROM 2 AND cardinality(manifest.ids)>0
-                    AND k.issue IS NULL AND coalesce(k.state,'NEW') IN ('NEW','OPEN','CHECKED')
-                    AND coalesce(k.seen,'{}'::integer[]) <@ manifest.ids
-                    AND NOT EXISTS (SELECT 1 FROM ops.takedown_pack_status other
-                      WHERE other.setup_session_id=s.setup_session_id AND other.container_id<>c.container_id
-                      AND other.seen && manifest.ids)) AS can_verify,
+                    AND k.issue IS NULL AND (coalesce(k.state,'NEW') IN ('NEW','OPEN')
+                      OR (k.state='CHECKED' AND k.accurate))) AS can_verify,
                    EXISTS (SELECT 1 FROM ops.setup_movement_event e
                      WHERE e.setup_session_id=s.setup_session_id AND e.container_id=c.container_id
                      AND e.event_type='CONTAINER_MOVE'
@@ -668,16 +666,27 @@ class SetupMovementRepository:
             raise SetupMovementConflictError("Unknown Container or closed season.")
         unit = dict(row)
         # The actual loaded manifest is separate evidence from a Captain's park release.
-        unit['ready'] = unit['ready'] or unit['verified_load']
+        unit['ready'] = unit['ready'] or (unit['verified_load'] and not unit['holds'])
         return unit
 
     def receiving_unit(self, year, cid):
         with self.connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
             return self._receiving_unit(cur, year, cid)
 
+    def save_loader_scan(self, year, cid, email, revision, display_id, action):
+        """Save one observation, never a location change or release."""
+        with self.write_connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("SELECT ops.takedown_loader_scan(%s,%s,%s,%s,%s,%s)",
+                        (email, year, cid, revision, display_id, action))
+            unit = self._receiving_unit(cur, year, cid)
+            conn.commit()
+            return unit
+
     def receive_workshop(self, year, cid, email, event_id, method, device, revision, home, exception, *, loading=False, verified_ids=None):
         """Serialize double scans across tablets. #88 records location only, never an unload."""
         with self.write_connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+            # A competing scan may affect a different container in the same season.
+            cur.execute("SELECT pg_advisory_xact_lock(%s::integer,0)", (-year,))
             cur.execute("SELECT pg_advisory_xact_lock(%s::integer,%s::integer)", (-year,cid))
             unit = self._receiving_unit(cur, year, cid)
             if revision != unit['revision'] or home != unit['home']:
@@ -685,6 +694,7 @@ class SetupMovementRepository:
             if verified_ids is not None:
                 expected = [d['id'] for d in unit['expected']]
                 if (not loading or not unit['can_verify'] or not expected
+                        or not unit["accurate"] or sorted(unit["seen"]) != expected
                         or sorted(verified_ids) != expected):
                     raise SetupMovementConflictError("Display list changed or incomplete. Verify again.")
             if loading:

@@ -1,3 +1,10 @@
+// Pack and Trailer Loading share the same server-side placement evidence.
+function placementWarnings(unit,code){
+  return (unit.holds||[]).map(h=>'<p>DISP:'+Number(h.id)+(h.container?
+    ' · Previously scanned on '+code(Number(h.container))+'. Confirm physical removal there, then rescan here.':
+    ' · Removed from a container. Rescan here.')+'</p>').join('');
+}
+
 // #423 Zebra/HID readers send keystrokes. Capture them only in the active
 // scanning dialog, even after a tap on its heading, manifest or buttons.
 // Resolve the input on each key because Pack can redraw it between scans.
@@ -63,6 +70,7 @@ function openPackingScanner(taskId,id,session){
       const stops=[...new Set(getBoard().tasks.filter(a=>a.scheduled &&
         a.units?.some(item=>item.container_id===id)).map(a=>a.stage_name))];
       const editing=canWrite&&scanned&&u.state==='OPEN';
+      const confirmed=d=>u.seen.includes(d)&&!(u.holds||[]).some(h=>h.id===d);
       const wrong=u.seen.filter(d=>!u.expected.some(x=>x.id===d));
       fields.innerHTML=`<h3>${code(id)} · ${esc(u.description)} · ${unitText(u)}</h3>
         ${canWrite && (!scanned||editing&&!u.kit)?scanInput(scanned?'Scan each Display':'Scan '+code(id)+' first'):''}
@@ -71,10 +79,11 @@ function openPackingScanner(taskId,id,session){
           <p>At another Stage, record the new location in Takedown, then resume Pack with the same label.
           End the check only after the final stop.</p>
           <button type="button" data-pause>Pause for next Stage · keep saved scans</button>` : ''}
-        ${!u.kit?`<p><strong>${u.expected.filter(d=>u.seen.includes(d.id)).length} of ${u.expected.length} Displays scanned</strong></p>`:''}
+        ${!u.kit?`<p><strong>${u.expected.filter(d=>confirmed(d.id)).length} of ${u.expected.length} Displays scanned</strong></p>`:''}
         <div class="td-manifest">
-        ${u.kit?'Captain confirms the entire repacked kit.':u.expected.map(d=>`<div>${u.seen.includes(d.id)?'✓':'Missing'} · Display ${d.id} · ${esc(d.name)}</div>`).join('')||'<strong>Hold · No Display manifest. Manager review required.</strong>'}
+        ${u.kit?'Captain confirms the entire repacked kit.':u.expected.map(d=>`<div>${confirmed(d.id)?'✓':'Missing'} · Display ${d.id} · ${esc(d.name)}</div>`).join('')||'<strong>Hold · No Display manifest. Manager review required.</strong>'}
         </div>
+        ${placementWarnings(u,code)}
         ${wrong.map(d=>{const x=u.unexpected.find(item=>item.id===d);return `<p>Wrong Display ${d} · ${esc(x?.name||'Unknown')} · ${x?.home?code(x.home):'Check assignment'}
           ${editing?`<button type="button" data-remove="${d}">Physically removed</button>`:''}</p>`;}).join('')}
         ${editing&&!u.kit&&!wrong.length&&!u.issue&&!u.accurate&&u.expected.length&&u.expected.every(x=>u.seen.includes(x.id))?'<p>Check other Containers for duplicate placement. Remove the wrong item and rescan it here.</p>':''}
@@ -101,7 +110,7 @@ function openPackingScanner(taskId,id,session){
           inFlight=entry.display_id||entry.op;
           const t=getBoard().tasks.find(t=>t.task_id===taskId);
           const u=t.units.find(u=>u.container_id===id);
-          const duplicate=entry.op==='SCAN' && u.seen.includes(entry.display_id);
+          const duplicate=entry.op==='SCAN' && u.seen.includes(entry.display_id) && !(u.holds||[]).some(h=>h.id===entry.display_id);
           error.textContent='Saving…';
           await tdFieldSave(year,t,entry.op,{container_id:id,check_revision:u.revision,display_id:entry.display_id,notes:entry.notes});
           await load();

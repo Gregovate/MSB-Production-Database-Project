@@ -15,6 +15,7 @@ def test_receipt_guard(monkeypatch):
     saved = []
     monkeypatch.setattr(setup_api, 'require_reader', lambda: (None, 'crew@example.org', access))
     monkeypatch.setattr(api, 'repo', lambda: SimpleNamespace(
+        save_loader_scan=lambda *args: saved.append(args) or dict(revision=4),
         receive_workshop=lambda *args, **kwargs: saved.append(args) or dict(received=True)))
     app = Flask(__name__)
     app.register_blueprint(api.setup_movement_api)
@@ -46,6 +47,16 @@ def test_receipt_guard(monkeypatch):
     path = '/api/setup/movements/workshop/80'
     assert post(verified_display_ids=[7,8]).status_code >= 400
     assert saved[0][:3] == (2026,80,'crew@example.org')
+    path = '/api/setup/movements/trailer/80/scan'
+    data = dict(season_year=2026,revision=3,display_id=670,action='SCAN',capture_method='HID_SCAN')
+    assert post(action='READY').status_code >= 400
+    assert post(display_id=True).status_code >= 400
+    assert post(capture_method='MANUAL_ENTRY').status_code >= 400
+    assert post(seen=[670]).status_code >= 400
+    assert post().status_code == 200
+    assert saved[-1] == (2026,80,'crew@example.org',3,670,'SCAN')
+    access['can_move_setup_assets']=False
+    assert post(action='REMOVE').status_code >= 400
 
 
 def test_workshop_scanner():
@@ -53,7 +64,10 @@ def test_workshop_scanner():
     root = Path(__file__).parent
     posted, errors, loads = [], [], []
 
+    progress = []
+    revision = 4
     def respond(route):
+        nonlocal revision
         url = route.request.url.split('?')[0]
         if url.endswith('/record-location/'):
             return route.fulfill(path=root/'record_location.html')
@@ -66,14 +80,22 @@ def test_workshop_scanner():
         if url.endswith('/state'):
             return route.fulfill(json=dict(state=dict(home_location_code='A-12',current_location_note='Workshop receiving')))
         if '/trailer/' in url:
-            cid = int(url.split('/')[-1])
-            if route.request.method == 'POST':
+            cid = int(url.split('/trailer/')[1].split('/')[0])
+            if url.endswith('/scan'):
+                data = route.request.post_data_json
+                assert data['revision']==revision and cid==3
+                revision += 1
+                if data['action']=='REMOVE':
+                    progress.remove(data['display_id'])
+                elif data['display_id'] not in progress:
+                    progress.append(data['display_id'])
+            elif route.request.method == 'POST':
                 if cid == 3:
                     assert route.request.post_data_json['verified_display_ids']==[670,729]
                 loads.append(cid)
             return route.fulfill(json=dict(manager=True,unit=dict(container_id=cid,description='Kit',
                 ready=cid not in [3,81],received=cid==79,can_verify=cid==3,
-                expected=[dict(id=670,name='East'),dict(id=729,name='West')],trailer_loaded=cid in loads,revision=4,home='A-12')))
+                expected=[dict(id=670,name='East'),dict(id=729,name='West')],trailer_loaded=cid in loads,revision=revision,seen=progress,holds=[],accurate=sorted(progress)==[670,729],home='A-12')))
         if '/workshop/' in url:
             cid = int(url.split('/')[-1])
             if route.request.method == 'POST':
@@ -124,30 +146,34 @@ def test_workshop_scanner():
         p.click('[data-verify]')
         scan('DISP:670')
         p.wait_for_selector('[data-count]:has-text("1 of 2")')
+        scan('DISP:999')
+        p.wait_for_selector('[data-removed]')
         p.click('[data-close]')
         p.wait_for_selector('#movement-feedback:has-text("scan a Container")')
         assert loads==[80] and not posted
         scan('CONT:3')
         p.click('[data-verify]')
-        p.wait_for_selector('[data-count]:has-text("0 of 2")')
+        p.wait_for_selector('[data-count]:has-text("1 of 2")')
+        p.wait_for_selector('[data-removed="999"]')
         # A gloved tap on the title or list must not require refocusing the input.
         p.click('#tool-heading')
         scan('DISP:670')
         assert '1 of 2' in p.inner_text('#container-tool [data-count]')
         p.click('#container-tool .td-manifest div:first-child')
         scan('DISP:670')
-        assert 'Duplicate' in p.inner_text('#container-tool [role=alert]')
+        p.wait_for_selector('#container-tool [role=alert]:has-text("Duplicate")')
         assert p.is_disabled('[data-load-verified]')
         scan('DISP:999')
         p.locator('#container-tool [data-close]').focus()
         p.keyboard.type('https://test.invalid/scan/DISP/729')
         p.keyboard.press('Tab')
-        assert '2 of 2' in p.inner_text('#container-tool [data-count]')
+        p.wait_for_selector('[data-count]:has-text("2 of 2")')
         assert p.is_disabled('[data-load-verified]')
         p.click('[data-removed]')
+        p.wait_for_selector('[data-load-verified]:enabled')
         p.focus('[data-load-verified]')
         scan('DISP:729')
-        assert 'Duplicate' in p.inner_text('#container-tool [role=alert]')
+        p.wait_for_selector('#container-tool [role=alert]:has-text("Duplicate")')
         assert loads==[80]
         p.click('[data-load-verified]')
         expect_home('Loaded on return trailer')
@@ -225,7 +251,7 @@ def test_loader_verification_requires_current_exact_manifest():
     repo.write_connect = MagicMock()
     repo.write_connect.return_value.__enter__.return_value = conn
     unit = dict(ready=False,received=False,trailer_loaded=False,revision=0,home='A',
-                expected=[dict(id=7),dict(id=8)],can_verify=True)
+                expected=[dict(id=7),dict(id=8)],seen=[7,8],accurate=True,can_verify=True)
     repo._receiving_unit = MagicMock(return_value=unit)
     def load(ids):
         return repo.receive_workshop(2026,3,'loader@example.org',uuid4(),'HID_SCAN','tablet',
@@ -233,6 +259,10 @@ def test_loader_verification_requires_current_exact_manifest():
     for ids in ([],[7],[7,7],[7,9],[7,8,9]):
         with pytest.raises(SetupMovementConflictError):
             load(ids)
+    unit['accurate']=False
+    with pytest.raises(SetupMovementConflictError):
+        load([7,8])
+    unit['accurate']=True
     unit['can_verify']=False
     with pytest.raises(SetupMovementConflictError):
         load([7,8])
