@@ -259,11 +259,16 @@ function openPackingScanner(taskId,id,session){
         // movement or release and leaves the last committed scans intact.
         session.message=code(id)+' · Saved · '+handoff.title;
         fields.innerHTML=`<h3>${code(id)} · Paused · saved scans kept</h3>${handoff.html}
+          ${session.moveToStage?'<button type="button" class="primary" style="min-height:56px" data-move-stage>Move to another Stage</button>':''}
           <button type="button" style="min-height:56px" data-resume>Resume Pack here</button>`;
         get('[data-close]').textContent='Close';
         error.textContent='';
         dialog.scrollTop=0;
         get('[data-close]').focus({preventScroll:true});
+        return;
+      }
+      if(b.hasAttribute('data-move-stage')){
+        if(!unconfirmed && !queue.length)session.moveToStage?.();
         return;
       }
       if(b.hasAttribute('data-resume')){

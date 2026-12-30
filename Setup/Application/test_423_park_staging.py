@@ -123,7 +123,8 @@ def test_park_browser():
         assert p.inner_text('#movement-scanner-toggle') == 'Start Scanner'
         p.click('#movement-scanner-toggle')
         p.click('#choose-mode button[value=park]')
-        p.wait_for_selector('#movement-mode:disabled')
+        p.wait_for_selector('#running-mode')
+        assert p.is_disabled('#movement-mode')
         assert 'TAKEDOWN' in p.inner_text('#active-mode')
         # Stage-first, GPS off. No scheduled task at Triangle. Use the same
         # physical label twice and keep the partial packing history untouched.
@@ -160,7 +161,8 @@ def test_park_browser():
         p.click('#movement-scanner-toggle')
         p.click('#movement-scanner-toggle')
         p.click('#choose-mode button[value=normal]')
-        p.wait_for_selector('#movement-mode:disabled')
+        p.wait_for_selector('#running-mode')
+        assert p.is_disabled('#movement-mode')
         assert 'SETUP' in p.inner_text('#active-mode')
         assert len(posted) == 4
         assert not errors
@@ -223,7 +225,8 @@ def test_inquiry_and_shared_pack_browser():
         def scan(mode):
             p.click('#movement-scanner-toggle')
             p.click('#choose-mode button[value='+mode+']')
-            p.wait_for_selector('#movement-mode:disabled')
+            p.wait_for_selector('#running-mode')
+            assert p.is_disabled('#movement-mode')
             p.keyboard.type('CONT:80')
             p.keyboard.press('Enter')
         def close():

@@ -135,6 +135,10 @@
     movementMode.disabled = scannerActive || Boolean(cameraStream) || Boolean(pendingIdentity) || recording || reviewing;
     el('active-mode').textContent = movementMode.value
       ? modeNames[movementMode.value].toUpperCase() + ' · ' + seasonYear() : '';
+    el('mode-preselect').hidden = scannerActive;
+    el('running-mode').hidden = !scannerActive;
+    el('current-job').textContent = parkStaging() ? 'Takedown · Park Staging' : modeNames[movementMode.value] || '';
+    el('change-mode').disabled = Boolean(pendingIdentity) || recording || reviewing;
     if (!identityTitle) return;
     if (scannerActive && pendingIdentity) {
       identityTitle.textContent = pendingIdentity.identity + ' — location pending';
@@ -1489,10 +1493,10 @@
   const isTool = () => ['pack','inquiry','load','receive'].includes(movementMode.value);
   const canPack = () => access && (access.can_manage_setup || access.role_name === 'Production Crew'
     || access.policy_names?.includes('Production Crew'));
-  function modeAllowed() {
-    if (movementMode.value === 'inquiry') return Boolean(access?.can_read_setup || access?.can_move_setup_assets);
-    if (['load','receive'].includes(movementMode.value)) return access?.can_move_setup_assets && !trainingMode;
-    if (movementMode.value === 'pack') return canPack() && !trainingMode;
+  function modeAllowed(mode = movementMode.value) {
+    if (mode === 'inquiry') return Boolean(access?.can_read_setup || access?.can_move_setup_assets);
+    if (['load','receive'].includes(mode)) return access?.can_move_setup_assets && !trainingMode;
+    if (mode === 'pack') return canPack() && !trainingMode;
     return Boolean(access?.can_move_setup_assets);
   }
 
@@ -1512,6 +1516,15 @@
     const fields = get('[data-fields]'), error = get('p[role=alert]'), close = get('[data-close]');
     const title = get('h2');
     const session = {busy:false};
+    // A paused Pack can carry its real label to a new location review only.
+    // Closing a dialog never submits a movement or a trailer command.
+    if (movementMode.value === 'pack' && scannerActive && modeAllowed('park')) {
+      session.moveToStage = () => {
+        if (!current() || session.busy || !scannerActive || !modeAllowed('park')) return;
+        session.moveRequested = true;
+        tool.close();
+      };
+    }
     setFeedback("ready", "Checking " + code(id) + "…");
     reviewing = true;
     renderScannerLayoutState();
@@ -1531,6 +1544,10 @@
       manualInput.value = '';
       renderScannerLayoutState();
       restoreScannerCapture();
+      if (session.moveRequested && generation === selectionGeneration && scannerActive) {
+        void continueWithLabel('park',identity,captureMethod);
+        return;
+      }
       // Show "scan next" only once the dialog has released keyboard capture.
       if (session.message && (loading || receiving)) el('workshop-home').hidden = false;
       setFeedback('ready', session.message || modeNames[movementMode.value] + ' · scan a Container or Kit');
@@ -1818,9 +1835,45 @@
     }
   }
 
+  // Only the most recent confirmed physical staging scan may be reused.
+  // Another label, Stop Scanner or a mode change expires the shortcut.
+  let stagedLabel = null;
+  function clearStageActions() {
+    stagedLabel = null;
+    el('park-actions').hidden = true;
+  }
+  function offerStageActions(identity, method, destination) {
+    if (!scannerActive || trainingMode || method !== 'HID_SCAN' || !parkStaging()) return;
+    stagedLabel = {identity, method};
+    el('park-saved').textContent = identity.identity + ' · ' + destination;
+    el('park-pack').hidden = !modeAllowed('pack') || !navigator.onLine;
+    el('park-actions').hidden = false;
+    el('running-mode').scrollIntoView({block:'center'});
+  }
+  async function continueWithLabel(mode, identity, method) {
+    if (!['park','pack'].includes(mode) || !scannerActive || pendingIdentity || recording ||
+        reviewing || trainingMode || !modeAllowed(mode) || scanBuffer || manualInput.value.trim()) return;
+    if (mode === 'pack' && !navigator.onLine) return setFeedback('warning','Reconnect before packing.');
+    resetAssetEntryForNextScan();
+    setMode(mode);
+    await selectIdentity(identity,method);
+    restoreScannerCapture();
+  }
+  for (const [button, mode] of [['park-pack','pack'],['park-move','park']]) {
+    el(button).onclick = () => {
+      if (stagedLabel) void continueWithLabel(mode, stagedLabel.identity, stagedLabel.method);
+    };
+  }
+  el('park-next-unit').onclick = () => {
+    clearStageActions();
+    restoreScannerCapture();
+    setFeedback('ready','Scan the next Container or Kit');
+  };
+
   async function selectIdentity(identity, captureMethod) {
 
     if (recording || reviewing) return;
+    clearStageActions();
     if (!movementMode.value && !await chooseMode()) return;
     if (!modeAllowed()) return setFeedback('blocked','This mode requires authorization. Live packing and receiving are disabled in training.');
     if (isTool()) return containerTool(identity, captureMethod);
@@ -1892,6 +1945,10 @@
         button.textContent = label;
         button.onclick = () => {
           if (recording || reviewing || generation !== selectionGeneration) return;
+          if (mode === 'pack' && parkStaging() && (knownReference.value || locationNote.value.trim())) {
+            setFeedback('warning','Review and record the new location before resuming Pack.');
+            return;
+          }
           resetAssetEntryForNextScan();
           if (mode) {
             setMode(mode);
@@ -2039,7 +2096,12 @@
         setFeedback('success', message);
       }
 
+      const method = pendingCaptureMethod;
       resetAssetEntryForNextScan();
+      if (parkStaging() && !result.queued && result.movement?.setup_movement_event_id &&
+          result.movement.asset_id === identity.asset_id && result.movement.movement_action === 'CONTAINER_MOVE') {
+        offerStageActions(identity,method,payload.destination_location_note);
+      }
       if (scannerActive) {
         feedback.textContent += ' · SCANNER READY — scan next asset';
       }
@@ -2053,6 +2115,7 @@
   }
 
   async function handleIdentity(raw, captureMethod) {
+    clearStageActions();
     if (['load','receive'].includes(movementMode.value)) el('workshop-home').hidden = true;
     const identity = parseIdentity(raw);
     if (!identity) {
@@ -2122,6 +2185,14 @@
   }
 
   function captureKeydown(event) {
+    // Do not let a barcode or its Enter suffix choose a job in the mode dialog.
+    if (el('choose-mode').open) {
+      if (event.key.length === 1 || event.key === 'Enter') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+      return;
+    }
     if (tool.open) return;
     if (!scannerActive || pendingIdentity || event.defaultPrevented || event.isComposing) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -2140,6 +2211,7 @@
     if (event.key && event.key.length === 1) {
       event.preventDefault();
       event.stopImmediatePropagation();
+      clearStageActions();
       scanBuffer += event.key;
       scheduleScanReset();
     }
@@ -2172,6 +2244,7 @@
   }
 
   function stopScanner() {
+    clearStageActions();
     // Never change the meaning of a pending scan on Stop.
     if (scannerActive && !pendingIdentity && !reviewing) setMode('');
     scannerActive = false;
@@ -2316,21 +2389,47 @@
 
   // A hardware scanner, camera, search or manual entry shares one session.
   // Opening the page never assumes the previous user's choice.
-  async function chooseMode() {
-    if (movementMode.value) return true;
+  async function chooseMode(changing = false) {
+    if (!changing && movementMode.value) return true;
     const dialog = el('choose-mode');
     if (dialog.open) return false;
-    el('mode-season').textContent = seasonYear() + ' show · Choose once for this session.';
+    el('mode-season').textContent = seasonYear() + (changing
+      ? ' · Current mode · ' + el('current-job').textContent + ' · Scanner stays on'
+      : ' show · Choose your job');
+    for (const button of dialog.querySelectorAll('button:not([value=cancel])')) {
+      button.disabled = changing && !modeAllowed(button.value);
+    }
     dialog.returnValue = 'cancel';
     const closed = new Promise(resolve => dialog.addEventListener('close', resolve, {once:true}));
     dialog.showModal();
     await closed;
     if (!['park', 'normal', 'pack', 'inquiry', 'load', 'receive'].includes(dialog.returnValue)) return false;
+    if (changing) {
+      if (!scannerActive || recording || reviewing || pendingIdentity || !modeAllowed(dialog.returnValue)) return false;
+      if (dialog.returnValue === movementMode.value) return true;
+      resetAssetEntryForNextScan();
+    }
     setMode(dialog.returnValue);
     return true;
   }
 
+  el('change-mode').onclick = async () => {
+    if (!scannerActive || recording || reviewing || pendingIdentity) return;
+    if (scanBuffer || manualInput.value.trim() || locationNote.value.trim() || knownReference.value) {
+      setFeedback('warning','Finish the entry or clear the label, Stage or note before changing mode.');
+      return;
+    }
+    el('change-mode').disabled = true;
+    try {
+      await chooseMode(true);
+      restoreScannerCapture();
+    } finally {
+      renderScannerLayoutState();
+    }
+  };
+
   function setMode(value) {
+    clearStageActions();
     el('workshop-home').hidden = true;
     movementMode.value = value;
     renderScannerLayoutState();
@@ -2358,6 +2457,9 @@
     setMode(movementMode.value);
   });
 
+  manualInput.addEventListener('input',clearStageActions);
+  locationNote.addEventListener('input',clearStageActions);
+  knownReference.addEventListener('change',clearStageActions);
   manualGo.addEventListener('click', function () {
     if (manualInput.value.trim()) void handleIdentity(manualInput.value, 'MANUAL_ENTRY');
   });

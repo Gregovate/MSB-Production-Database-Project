@@ -372,3 +372,11 @@ The seven-argument scan command rechecks the Stage and locked state. The ordinar
 Record Location → Takedown accepts a physical Stage independently of scheduling. Selecting a Stage alone saves nothing. Scan the container or kit, review the label and chosen Stage together, then confirm. If the Stage is selected first, the panel prompts for a scan. The same location-only writer handles both entry orders.
 
 Check Packing shows the last recorded Stage in the heading, with the scheduled task separately identified. Test Food Collection followed by an unscheduled Triangle observation with GPS off. Verify saved scans survive, the physical heading follows the move, and the work assignment is unchanged. Confirm the pickup Stage explicitly when the assigned and recorded Stages differ. Packing authorization and release controls remain in force.
+
+## Change mode without stopping the handheld scanner
+
+Use Change Mode while the scanner is running. Cancel keeps the current job. Finish or clear a pending location before changing jobs. The preselection dropdown remains available when the scanner is off. Mode selection never submits a movement.
+
+After a confirmed physical park scan, tap Pack this unit, Move to another Stage, or scan the next unit. To move during Pack, pause and tap Move to another Stage. Confirm the new Stage before resuming. These actions reuse the same physical label only for park moves and Pack. They do not carry the label into Trailer Loading or Workshop Receiving. Manual entry, offline queues and training do not grant access to these shortcuts.
+
+Disposable test route for C002: Food Collection → Triangle → Welcome Area → Food Collection. Check the recorded Stage at each stop, retain display scans, finish packing and release. Close Pack, change to Trailer Loading and check that nothing loads before a new physical scan. Keep the existing hold and verification workflow for incomplete units.

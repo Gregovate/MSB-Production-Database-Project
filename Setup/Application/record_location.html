@@ -38,6 +38,7 @@
 <main>
   <section id="workshop-home" class="panel" aria-live="polite" hidden></section>
   <section class="panel">
+    <div id="mode-preselect">
     <label for="movement-mode">Scan mode</label>
     <select id="movement-mode" autocomplete="off">
       <option value="">Choose at scanner start</option>
@@ -48,6 +49,21 @@
       <option value="receive">Workshop Receiving</option>
       <option value="inquiry">Inquiry</option>
     </select>
+    </div>
+    <div id="running-mode" hidden>
+      <div class="section-heading" style="align-items:center">
+        <strong id="current-job" style="font-size:1.2rem"></strong>
+        <button id="change-mode" type="button" class="primary">Change Mode</button>
+      </div>
+    </div>
+    <div id="park-actions" hidden>
+      <p id="park-saved" role="status"></p>
+      <div style="display:flex;flex-wrap:wrap;gap:.6rem">
+        <button type="button" id="park-pack" class="primary">Pack this unit</button>
+        <button type="button" id="park-move">Move to another Stage</button>
+        <button type="button" id="park-next-unit">Scan next unit</button>
+      </div>
+    </div>
     <p id="mode-help" hidden></p>
     <p id="park-help" hidden>Scan each Container or Kit where it stands. Choose its current Stage, confirm GPS or enter a location. Stage delivery stays open.</p>
   </section>
@@ -175,7 +191,7 @@
 
     <div class="scan-mode-grid">
       <button value="normal"><strong>Setup</strong>Delivery, contents and returns</button>
-      <button value="park"><strong>Takedown</strong>Record park staging location</button>
+      <button value="park"><strong>Takedown · Park Staging</strong>Record where a container or kit stands</button>
       <button value="pack"><strong>Pack</strong>Check packing and release for pickup</button>
       <button value="load"><strong>Trailer Loading</strong>Scan released units onto the return trailer</button>
       <button value="receive"><strong>Workshop Receiving</strong>Scan once to record arrival and show Home</button>
@@ -194,7 +210,7 @@
 </dialog>
 <footer class="muted">V0.3.146-workshop-receiving · Updated 2026-12-30</footer>
 
-<script src="assets/setup_pack_scanner.js?v=2026-12-30.146.14"></script>
-<script src="assets/setup_record_location.js?v=2026-12-30.146.10"></script>
+<script src="assets/setup_pack_scanner.js?v=2026-12-30.146.15"></script>
+<script src="assets/setup_record_location.js?v=2026-12-30.146.11"></script>
 </body>
 </html>

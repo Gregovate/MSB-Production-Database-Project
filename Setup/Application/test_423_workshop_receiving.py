@@ -126,7 +126,8 @@ def test_workshop_scanner():
         p.goto('https://test.invalid/setup/record-location/?season_year=2026')
         p.click('#movement-scanner-toggle')
         p.click('#choose-mode button[value=load]')
-        p.wait_for_selector("#movement-mode:disabled")
+        p.wait_for_selector('#running-mode')
+        assert p.is_disabled('#movement-mode')
 
         def scan(code):
             p.keyboard.type(code)
@@ -195,7 +196,8 @@ def test_workshop_scanner():
         p.click('#movement-scanner-toggle')
         p.click('#movement-scanner-toggle')
         p.click('#choose-mode button[value=receive]')
-        p.wait_for_selector("#movement-mode:disabled")
+        p.wait_for_selector('#running-mode')
+        assert p.is_disabled('#movement-mode')
         scan('CONT:80')
         expect_home('A-12')
         assert len(posted)==1
@@ -218,7 +220,8 @@ def test_workshop_scanner():
         p.click('#movement-scanner-toggle')
         p.click('#movement-scanner-toggle')
         p.click('#choose-mode button[value=inquiry]')
-        p.wait_for_selector('#movement-mode:disabled')
+        p.wait_for_selector('#running-mode')
+        assert p.is_disabled('#movement-mode')
         scan('CONT:80')
         p.wait_for_selector('#container-tool:has-text("Last recorded · Workshop receiving")')
         assert 'Not ready for pickup' in p.inner_text('#container-tool [data-stops]')
