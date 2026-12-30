@@ -274,11 +274,14 @@ def takedown_scan_pick(cid: int):
     if request.method == "POST":
         require_setup_command()
     _, email, _ = require_movement_operator()
+    verify = request.args.get("intent") == "verify-workshop"
     if request.method == "GET":
         year = positive_int(request.args.get("season_year"), "season_year")
-        response = jsonify(offer=repo().scan_pick(email, year, cid))
+        response = jsonify(offer=repo().scan_pick(email, year, cid, verify=verify))
     else:
         data = json_body()
+        if verify and data.pop("confirm_workshop", None) is not True:
+            raise SetupCommandError("Confirm physical presence at the Workshop first.")
         if (set(data) != {"operation","season_year","stage_id","client_event_id","device_id",
                           "capture_method","captured_operator_email"}
                 or data["operation"] != "TAKEDOWN" or data["capture_method"] != "HID_SCAN"
@@ -288,7 +291,7 @@ def takedown_scan_pick(cid: int):
             raise SetupCommandError("Check the Workshop scan and signed-in operator.")
         movement = repo().scan_pick(email, data["season_year"], cid,
             positive_int(data["stage_id"], "stage_id"),
-            required_uuid(data["client_event_id"], "client_event_id"), data["device_id"])
+            required_uuid(data["client_event_id"], "client_event_id"), data["device_id"], verify=verify)
         response = jsonify(movement=movement)
     response.headers["Cache-Control"] = "no-store"
     return response

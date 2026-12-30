@@ -360,3 +360,9 @@ For a disposable check, keep the required Manager preview login and pass Setup/A
 While scanning, verify all three source totals remain visible. Cancel must leave Containers picked unchanged. Add & Pick must increase the current In transit count once without stopping the scanner. Check the destination and source on the row.
 
 Use the status counts to filter Takedown on the Pick List. During scanning, View in transit and Show all leave the scanner running. In transit follows Workshop picks. In All material, Verify location starts collapsed and remains on the printed list. Verify location reflects uncertain current movement evidence. A destination or an old note alone cannot authorize a Workshop pick.
+
+## Confirm an old Setup location at the Workshop
+
+For the 2026 show only, a manager or enabled Workshop scan picker with movement access can confirm a scheduled Verify location unit when physically loading it. Require an online Workshop scan, a pre-December 24 Setup observation, exactly one scheduled Stage, no later movement evidence, no Takedown activity, no protected hold and no override. Review the destination before tapping Confirm Workshop & Pick. Cancel leaves the unit unchanged. Physical confirmation is the new evidence. No return to the assigned rack is inferred.
+
+The seven-argument scan command rechecks the Stage and locked state. The ordinary #88 pick disallows these old movement states, so this narrow path writes one audited PICKED event with WORKSHOP as its source and updates the same current-state row atomically. It creates no override or synthetic return. The six-argument path retains Add & Pick. Verify the scheduled source remains unchanged and a repeat scan reports Already in transit. For an ineligible record, ask the manager to verify the physical location.

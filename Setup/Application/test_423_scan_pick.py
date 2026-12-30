@@ -21,11 +21,14 @@ def workshop(monkeypatch):
     calls = []
     access = dict(can_move_setup_assets=True, authenticated_email=EMAIL)
 
-    def scan(email, year, cid, stage=None, event=None, device=None):
+    def scan(email, year, cid, stage=None, event=None, device=None, *, verify=False):
         calls.append((email, year, cid, stage, event, device))
         if event:
             return dict(asset_type='CONTAINER', asset_id=cid, movement_action='PICKED',
                         setup_movement_event_id=7)
+        if verify:
+            return dict(container_id=cid, description='Panels', verify_workshop=True,
+                        stages=[dict(stage_id=2, stage_name='Entrance')])
         return dict(container_id=cid, description='Shared', stages=[
             dict(stage_id=42, stage_name='Highway'), dict(stage_id=2, stage_name='Entrance')])
 
@@ -60,6 +63,13 @@ def test_workshop_hid(workshop):
 
         def route(r):
             name = r.request.url.split('?')[0].split('/')[-1]
+            if name == '12':
+                target = URL[:-2] + '12?intent=verify-workshop'
+                if 'intent=verify-workshop' not in r.request.url:
+                    return r.abort()
+                res = (client.post(target, headers=HEADERS, json=r.request.post_data_json)
+                       if r.request.method == 'POST' else client.get(target + '&season_year=2026'))
+                return r.fulfill(status=res.status_code, json=res.json)
             if name == '68':
                 res = (client.post(URL, headers=HEADERS, json=r.request.post_data_json)
                        if r.request.method == 'POST' else client.get(URL + '?season_year=2026'))
@@ -68,7 +78,8 @@ def test_workshop_hid(workshop):
                 return r.fulfill(json=dict(access=dict(can_move_setup_assets=True, authenticated_email=EMAIL)))
             if name == 'materials':
                 # Only the server-confirmed pick belongs in the live count.
-                items = [dict(container_id=12, description='Other unit', route='VERIFY',
+                verified = any(call[2] == 12 and call[4] for call in calls)
+                items = [dict(container_id=12, description='Other unit', route='IN_TRANSIT' if verified else 'VERIFY',
                               stops=[dict(stage_id=2, delivery_date='2026-12-30', reason='Scheduled')])]
                 if any(call[4] for call in calls):
                     items.append(dict(container_id=68, description='Shared', route='IN_TRANSIT',
@@ -131,4 +142,22 @@ def test_workshop_hid(workshop):
         assert verify.is_visible()
         assert page.locator('.identity').inner_text() == 'C012'
         assert len(calls) == 3
+        page.click('button[data-route=""]')
+        page.select_option('#scan-point', 'WORKSHOP')
+        page.click('#start-pick-mode')
+        for action in ['Cancel', 'Confirm Workshop & Pick']:
+            page.keyboard.type('CONT:12')
+            page.keyboard.press('Enter')
+            page.get_by_text('C012 · Scheduled · Verify location').wait_for()
+            page.locator('dialog button').filter(has_text=action).click()
+            if action == 'Cancel':
+                page.get_by_text('Cancelled · scan next', exact=False).first.wait_for()
+                assert counter.inner_text() == '1'
+        page.get_by_text('Workshop confirmed and picked', exact=False).first.wait_for()
+        page.locator('#pick-mode-containers-picked').filter(has_text='2').wait_for()
+        assert len(calls) == 6 and calls[-1][:4] == (EMAIL, 2026, 12, 2)
+        page.keyboard.type('CONT:12')
+        page.keyboard.press('Enter')
+        page.get_by_text('Already in transit', exact=False).first.wait_for()
+        assert len(calls) == 6
         browser.close()

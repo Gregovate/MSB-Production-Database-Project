@@ -26,5 +26,10 @@ BEGIN
     ELSE
         RAISE NOTICE 'Mark Hayon grant verified. Workshop test label CONT:%',candidate;
     END IF;
+    IF ops.takedown_scan_pick(email_address,2026,2,NULL,NULL,NULL,true) IS NOT NULL THEN
+        RAISE NOTICE 'Scheduled Workshop confirmation available for CONT:2';
+    ELSE
+        RAISE NOTICE 'CONT:2 requires review. Workshop confirmation unavailable for this snapshot.';
+    END IF;
 END $preview$;
 ROLLBACK;
