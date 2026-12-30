@@ -20,7 +20,8 @@ def test_material_completion_distinguishes_explicit_empty_and_unresolved():
     assert not task('PANELS', [dict(container_id=None, ready=False)], True)['complete']
 
 
-def test_group_pack_scanner_browser():
+@pytest.mark.parametrize("container_id,description", [(34, "Arch Trailer"), (131, "Antenna Trailer")])
+def test_group_pack_scanner_browser(container_id, description):
     pw = pytest.importorskip('playwright.sync_api')
     with pw.sync_playwright() as engine:
         executable = os.getenv('MSB_TEST_CHROMIUM') or engine.chromium.executable_path
@@ -29,13 +30,13 @@ def test_group_pack_scanner_browser():
         browser = engine.chromium.launch(executable_path=executable)
         page = browser.new_page(viewport={'width':820, 'height':900})
         page.set_default_timeout(4000)
-        page.set_content('''<dialog><h2>Arch Trailer work</h2><div data-fields></div>
+        page.set_content('''<dialog><h2>Trailer work</h2><div data-fields></div>
             <p role="alert"></p><button type="button" data-close>Close</button></dialog>''')
         page.add_script_tag(path=APP/'setup_pack_scanner.js')
-        page.evaluate("""() => {
+        page.evaluate("""({containerId,description}) => {
             const dialog=document.querySelector('dialog'),get=q=>document.querySelector(q);
             const stage1={stage_id:25,stage_name:'Racing Arches'},stage2={stage_id:4,stage_name:'Food Collection'};
-            const u={container_id:34,description:'Arch Trailer',state:'NEW',kit:false,expected:[
+            const u={container_id:containerId,description,state:'NEW',kit:false,expected:[
                 {id:101,name:'Race A',stages:[stage1]}, {id:102,name:'Race B',stages:[stage1]},
                 {id:103,name:'Food A',stages:[stage2]}],seen:[],holds:[],unexpected:[],revision:0,
                 pack_groups:[{...stage1,display_ids:[101,102]},{...stage2,display_ids:[103]}]};
@@ -43,9 +44,9 @@ def test_group_pack_scanner_browser():
                          {task_id:2,...stage2,scheduled:true,captain_person_id:2,units:[u]}];
             window.writes=[];
             window.openPack=(tid,scanned=false,manager=true)=>{
-                get('h2').textContent='Arch Trailer work';dialog.showModal();
+                get('h2').textContent=description+' work';dialog.showModal();
                 get('[data-close]').onclick=()=>dialog.close();
-                openPackingScanner(tid,34,{dialog,fields:get('[data-fields]'),error:get('[role=alert]'),get,
+                openPackingScanner(tid,containerId,{dialog,fields:get('[data-fields]'),error:get('[role=alert]'),get,
                     getBoard:()=>({tasks,stages:[stage1,stage2]}),manager,access:{captain_person_id:manager?2:3},
                     canWrite:true,esc:x=>String(x),code:n=>'C'+String(n).padStart(3,'0'),
                     unitText:x=>x.state,current:()=>true,year:2026,containerScanned:scanned,
@@ -61,11 +62,11 @@ def test_group_pack_scanner_browser():
                     },load:async()=>{},render:()=>{}});
             };
             openPack(1);
-        }""")
+        }""", {"containerId": container_id, "description": description})
         # No group action until a physical Container scan establishes context.
         assert not page.locator('[data-confirm-groups]').count()
         assert not page.evaluate('writes.length')
-        page.fill('[data-scan]', 'CONT:34')
+        page.fill('[data-scan]', f'CONT:{container_id}')
         page.press('[data-scan]', 'Enter')
         page.wait_for_selector('[data-confirm-groups]')
         page.click('[data-pack-groups] details:first-of-type summary')
@@ -75,6 +76,7 @@ def test_group_pack_scanner_browser():
         page.wait_for_selector('[data-pack-groups]:has-text("2/2 confirmed")')
         assert page.evaluate('writes[1].groups') == [{'stage_id':25,'display_ids':[101,102]}]
         assert page.evaluate('writes[1].action') == 'GROUP_CONFIRM'
+        assert page.evaluate('writes[1].container_id') == container_id
         assert not page.locator('[data-command="END_CHECK"]').count()
         page.click('[data-close]')
         page.evaluate('openPack(2,true)')

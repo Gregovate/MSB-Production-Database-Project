@@ -419,10 +419,12 @@ unassigned and missing links before changing the catalog. Do not write test
 events into Production. Use the existing disposable browser runner and
 migration validation before authorizing any release.
 
-### Operator decision · December 30 — reverse the Setup Arch Trailer groups
+### Operator decision · December 30 — reverse the Setup shared-trailer groups
 
-Greg authorizes C034 Arch Trailer to be packed using the same Stage groups
-used to unload it in Setup. This is a narrow exception to the October 19
+Greg authorizes C034 Arch Trailer and C131 Antenna Trailer to be packed
+using the same Stage groups used to unload them in Setup. The controlled
+Setup Mixed-Stage Container Unload Contract (2026-09-09) identifies both;
+the Setup #206 material authority checkpoint confirms C131 identity. This is a narrow exception to the October 19
 scan-each rule, not a blanket relaxation for ordinary Containers. Reuse Setup's
 active Display-to-Container and LOR Scene Stage grouping: one unambiguous
 Stage per Display. A group can be checked only after its complete listed
@@ -432,7 +434,7 @@ in one action. Individual scans remain available for partial groups, unreadable
 or ambiguous membership, wrong-item reconciliation and other exceptions.
 Ambiguous/unassigned Displays never contribute to a bulk confirmation.
 
-Use an explicit, reusable Container policy opt-in, initially C034 only; no
+Use an explicit, reusable Container policy opt-in, initially C034 and C131; no
 assumed eligibility from a name, mixed Stage membership or a task category.
 C202 has no approved inventory and is not opted in. A future dedicated
 trailer with several groups within one Stage needs verified group
@@ -454,7 +456,7 @@ pickup release, transport and receipt remain distinct. Stale, duplicate
 or conflicting groups fail without changes. No group confirmation itself
 records a movement, ends a check, dispatches a trailer or proves storage.
 
-Test C034-style data with two groups, partial pack across assigned Stages,
+Test both C034 and C131 with two groups, partial pack across assigned Stages,
 selective and remaining group confirmation, a previously individually scanned
 member, duplicate/stale membership and revision, holds, ambiguous membership,
 non-opted-in Container, unauthorized actor, final check and pickup release.

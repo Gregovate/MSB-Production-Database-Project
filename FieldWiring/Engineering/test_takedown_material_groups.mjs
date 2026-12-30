@@ -31,22 +31,22 @@ try{
    CREATE TABLE ref.setup_task_display(setup_task_id bigint,display_id bigint);
    CREATE TABLE ref.setup_task_container_support(setup_task_id bigint,container_id integer);
    CREATE TABLE ref.setup_resource(setup_resource_id bigint PRIMARY KEY,resource_name text,display_order integer,active_flag boolean);
-   INSERT INTO ref.stage VALUES(25,'25','Racing Arches'),(4,'04','Food Collection'),(26,'26','Magic Igloo');
-   INSERT INTO ref.container VALUES(34,1,'HOME34','Arch Trailer'),(202,1,'HOME202','Magic Igloo Trailer'),(71,2,'HOME71','Kit');
+   INSERT INTO ref.stage VALUES(25,'25','Racing Arches'),(4,'04','Food Collection'),(26,'26','Magic Igloo'),(40,'40','Antenna fixture A'),(41,'41','Antenna fixture B');
+   INSERT INTO ref.container VALUES(34,1,'HOME34','Arch Trailer'),(131,1,'HOME131','Antenna Trailer'),(202,1,'HOME202','Magic Igloo Trailer'),(71,2,'HOME71','Kit');
    INSERT INTO ref.display VALUES(101,34,1,'Race A'),(102,34,1,'Race B'),(103,34,1,'Food A'),
-     (108,34,1,'Race C'),(104,34,1,'Unassigned'),(105,34,1,'Ambiguous'),(106,34,2,'Retired'),(107,202,1,'Igloo skin fixture');
-   INSERT INTO ref.lor_scene VALUES(25,25),(4,4),(26,26);
-   INSERT INTO ref.lor_scene_display VALUES(25,101),(25,102),(25,108),(4,103),(25,105),(4,105),(25,106),(26,107);
-   INSERT INTO ref.setup_task VALUES(36,'Race work',25,25,true,true),(37,'Food work',4,4,true,true),(38,'Igloo work',26,26,true,true);
-   INSERT INTO ops.setup_session_task VALUES(2,36,true),(2,37,true),(2,38,true);
+     (108,34,1,'Race C'),(104,34,1,'Unassigned'),(105,34,1,'Ambiguous'),(106,34,2,'Retired'),(107,202,1,'Igloo skin fixture'),(111,131,1,'Fixture A'),(112,131,1,'Fixture B'),(113,131,1,'Fixture C');
+   INSERT INTO ref.lor_scene VALUES(25,25),(4,4),(26,26),(40,40),(41,41);
+   INSERT INTO ref.lor_scene_display VALUES(25,101),(25,102),(25,108),(4,103),(25,105),(4,105),(25,106),(26,107),(40,111),(40,112),(41,113);
+   INSERT INTO ref.setup_task VALUES(36,'Race work',25,25,true,true),(37,'Food work',4,4,true,true),(38,'Igloo work',26,26,true,true),(40,'Antenna fixture A',40,40,true,true),(41,'Antenna fixture B',41,41,true,true);
+   INSERT INTO ops.setup_session_task VALUES(2,36,true),(2,37,true),(2,38,true),(2,40,true),(2,41,true);
    INSERT INTO ref.setup_task_container_support VALUES(38,71);
-   INSERT INTO ref.setup_task_display VALUES(36,101),(36,102),(36,108),(37,103),(38,107);
+   INSERT INTO ref.setup_task_display VALUES(36,101),(36,102),(36,108),(37,103),(38,107),(40,111),(40,112),(41,113);
   `);
   await sql('Setup/Database/423_takedown_planning.sql');
   await sql('Setup/Database/423_takedown_loader_progress.sql');
   await sql('Setup/Database/423_takedown_catalog.sql');
   const plan=d=>command('plan_takedown',d);
-  for(const stage_id of [25,4,26])await plan({action:'PAIR',stage_id});
+  for(const stage_id of [25,4,26,40,41])await plan({action:'PAIR',stage_id});
   await plan({action:'CREATE',stage_id:26,task_name:'Store frame'});
   const task=async(stage,phase)=>(await q('SELECT * FROM ref.takedown_task WHERE stage_id=$1 AND phase=$2',[stage,phase]))[0];
   const race=await task(25,'PANELS'),food=await task(4,'PANELS'),igloo=await task(26,'OTHER');
@@ -132,9 +132,26 @@ try{
     {event_type:'GROUP_CONFIRM',actor:2,stage_id:4,display_ids:[103]}]);
   assert.equal((await q("SELECT count(*)::int n FROM ops.takedown_check_event WHERE event_type='SCAN' AND display_id IN (103,108)"))[0].n,0);
   assert.equal((await q('SELECT count(*)::int n FROM ops.setup_movement_event'))[0].n,0);
+  // The Antenna Trailer uses identical Stage-group rules and no separate workflow.
+  assert.deepEqual(await q('SELECT container_id FROM ref.takedown_group_pack_container WHERE enabled ORDER BY container_id'),[{container_id:34},{container_id:131}]);
+  const antennaA=await task(40,'PANELS'),antennaB=await task(41,'PANELS');
+  await schedule(antennaA);await schedule(antennaB);
+  assert.deepEqual(await required(antennaA),[131]);
+  const antennaGroups=await q('SELECT stage_id,display_ids FROM ops.takedown_pack_groups WHERE container_id=131 ORDER BY stage_id');
+  assert.deepEqual(antennaGroups,[{stage_id:40,display_ids:[111,112]},{stage_id:41,display_ids:[113]}]);
+  await field(antennaA,'BEGIN_CHECK',131);
+  await assert.rejects(()=>field(antennaA,'GROUP_CONFIRM',131,{groups:[groups[0]]}),/membership changed/);
+  await field(antennaA,'GROUP_CONFIRM',131,{groups:[antennaGroups[0]]});
+  await assert.rejects(()=>field(antennaA,'END_CHECK',131),/Reconcile/);
+  await field(antennaB,'GROUP_CONFIRM',131,{groups:[antennaGroups[1]]});
+  await field(antennaB,'END_CHECK',131);
+  await field(antennaB,'READY',131,{notes:'Food Collection'});
+  const antennaPack=(await q('SELECT * FROM ops.takedown_pack_status WHERE setup_session_id=2 AND container_id=131'))[0];
+  assert.equal(antennaPack.state,'READY');assert.deepEqual(antennaPack.seen,[111,112,113]);
+  assert.equal((await q('SELECT count(*)::int n FROM ops.setup_movement_event'))[0].n,0);
   // Reapplication does not reset approved policy, catalog edits or issued checks.
   await sql('Setup/Database/423_takedown_materials.sql');await sql('Setup/Database/423_takedown_group_pack.sql');
   assert.deepEqual(await required(race),[34]);
-  assert.equal((await q('SELECT count(*)::int n FROM ops.takedown_group_pack_event'))[0].n,2);
-  console.log('Phase 3 actual SQL: explicit/default/empty materials, issued snapshots, protected work, grouped pack authorization, membership, holds, release and audit PASS');
+  assert.equal((await q('SELECT count(*)::int n FROM ops.takedown_group_pack_event'))[0].n,4);
+  console.log('Phase 3 actual SQL: explicit/default/empty materials, issued snapshots, protected work, grouped pack authorization, membership, holds, Arch and Antenna Trailer release and audit PASS');
 }finally{await db.close();}

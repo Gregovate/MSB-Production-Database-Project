@@ -1,4 +1,4 @@
--- #504: reversible Stage-group packing, initially the approved Arch Trailer.
+-- #504: reversible Stage-group packing, for the approved Arch and Antenna Trailers.
 -- Apply after the Phase 2 and #504 material migrations, on the disposable clone first.
 BEGIN;
 CREATE TABLE IF NOT EXISTS ref.takedown_group_pack_container (
@@ -12,7 +12,10 @@ BEGIN
  IF NOT EXISTS (SELECT FROM ref.container WHERE container_id=34 AND lower(description) LIKE '%arch%trailer%') THEN
   RAISE EXCEPTION 'Review C034 Arch Trailer identity before enabling group packing';
  END IF;
- INSERT INTO ref.takedown_group_pack_container(container_id) VALUES(34) ON CONFLICT DO NOTHING;
+ IF NOT EXISTS (SELECT FROM ref.container WHERE container_id=131 AND lower(description) LIKE '%antenna%trailer%') THEN
+  RAISE EXCEPTION 'Review C131 Antenna Trailer identity before enabling group packing';
+ END IF;
+ INSERT INTO ref.takedown_group_pack_container(container_id) VALUES(34),(131) ON CONFLICT DO NOTHING;
 END $policy$;
 
 -- Exactly the same grouping basis as Setup container_contents: current active
