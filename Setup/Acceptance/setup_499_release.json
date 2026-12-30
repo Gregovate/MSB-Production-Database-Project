@@ -1,0 +1,10 @@
+{
+  "profile": "499-takedown",
+  "release_tag": "PR499-423",
+  "candidate": "0af0e7ac19331c53ef820874492f9d339498896a",
+  "target": "0af0e7ac19331c53ef820874492f9d339498896a",
+  "version": "V0.3.143-takedown-work",
+  "migrations": [
+    "Setup/Database/423_takedown_planning.sql"
+  ]
+}
