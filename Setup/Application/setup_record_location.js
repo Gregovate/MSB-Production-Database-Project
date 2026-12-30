@@ -1478,19 +1478,32 @@
         fields.innerHTML = '<h2>Home · ' + esc(home) + '</h2><p>' +
           (unit.received ? 'Already received at Workshop.' :
            'Record arrival only. Contents stay packed. Put-away is separate.') + '</p>';
-        if (unit.received) return;
-        if (!unit.ready) {
+        if (unit.last_location) fields.innerHTML += '<p>Last recorded · ' + esc(unit.last_location) +
+          (unit.observed_at ? ' · ' + esc(new Date(unit.observed_at).toLocaleString()) : '') + '</p>';
+        const storing = unit.received;
+        if (storing) {
+          if (unit.stored || !unit.home || !unit.at_receiving) return;
+          fields.innerHTML += '<label>At the storage spot, type the location printed there ' +
+            '<input data-location autocomplete="off" maxlength="100"></label>';
+        } else if (!unit.ready) {
           fields.innerHTML += '<p>Missing or unresolved packing release. Manager review required.</p>';
           if (!manager) return;
           fields.innerHTML += '<label>Exception reason <input data-exception maxlength="250"></label>';
         }
-        fields.innerHTML += '<button type="button" class="primary" data-receive>Confirm Workshop arrival</button>';
+        fields.innerHTML += '<button type="button" class="primary" data-receive>' +
+          (storing ? 'Confirm put-away at Home' : 'Confirm Workshop arrival') + '</button>';
         const confirm = get('[data-receive]');
         const eventId = uuid();
         confirm.onclick = async () => {
           if (session.busy || !current()) return;
           const exception = get('[data-exception]')?.value.trim() || '';
-          if (!unit.ready && exception.length < 5) {
+          const location = get('[data-location]')?.value.trim().toUpperCase();
+          if (storing && location !== unit.home.toUpperCase()) {
+            error.textContent = 'Location does not match Home. Nothing changed.';
+            return;
+          }
+          const placement = storing ? {location, last_id:unit.last_id} : undefined;
+          if (!storing && !unit.ready && exception.length < 5) {
             error.textContent = 'Enter a reason for this exception (5–250 characters).';
             return;
           }
@@ -1500,10 +1513,10 @@
             const result = await apiJson(endpoint, {
               method:'POST', headers:{'Content-Type':'application/json','X-MSB-Setup-Command':'1'},
               body:JSON.stringify({season_year:year, client_event_id:eventId, capture_method:captureMethod,
-                device_id:deviceId(), revision:unit.revision, home:unit.home, exception})
+                device_id:deviceId(), revision:unit.revision, home:unit.home, exception, placement})
             });
-            if (!result.unit?.received || result.unit.container_id !== id) throw new Error('Receipt unconfirmed. Rescan.');
-            session.message = code(id) + ' received · Home ' + home + ' · scan next';
+            if (!result.unit?.received || result.unit.container_id !== id || (storing && !result.unit.stored)) throw new Error('Receipt unconfirmed. Rescan.');
+            session.message = code(id) + (storing ? ' stored at ' : ' received · Home ') + home + ' · scan next';
             tool.close();
           } catch (err) {
             error.textContent = err.message + ' Check receipt before retrying.';
@@ -1517,7 +1530,14 @@
         const {unit} = await apiJson('../api/setup/movements/expected/' + id);
         if (!current()) return;
         title.textContent += ' · ' + unit.description;
-        fields.innerHTML = '<p>Expected contents · read only</p><ul>' +
+        // Keep expected contents available even if location history is unavailable.
+        const state = await fetchState(identity).catch(() => null);
+        if (!current()) return;
+        const last = state?.current_location_note || state?.stage_name || 'No location recorded';
+        fields.innerHTML = '<h3>Assigned Home · ' + esc(state?.home_location_code || 'Unknown') + '</h3>' +
+          '<p>Last recorded · ' + esc(state ? last : 'Location unavailable') +
+          (state?.last_movement_at ? ' · ' + esc(new Date(state.last_movement_at).toLocaleString()) : '') +
+          '</p><p>Expected contents · read only</p><ul>' +
           unit.expected.map(d => '<li>Display ' + d.id + ' · ' + esc(d.name) + '</li>').join('') + '</ul>';
         if (unit.kit) {
           const result = await apiJson('../api/setup/containers/' + id + '/extra-materials');

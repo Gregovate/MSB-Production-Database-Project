@@ -51,11 +51,17 @@ def test_workshop_scanner():
             return route.fulfill(path=root/url.split('/')[-1])
         if url.endswith('/access'):
             return route.fulfill(json={'access': dict(can_move_setup_assets=True, authenticated_email='test@example.org')})
+        if '/expected/' in url:
+            return route.fulfill(json=dict(unit=dict(description='Packed unit',kit=False,expected=[])))
+        if url.endswith('/state'):
+            return route.fulfill(json=dict(state=dict(home_location_code='A-12',current_location_note='Workshop receiving')))
         if route.request.method == 'POST':
             posted.append(route.request.post_data_json)
         if '/workshop/' in url:
             cid = int(url.split('/')[-1])
             return route.fulfill(json=dict(manager=False,unit=dict(container_id=cid,description='Kit',
+                last_id='123',at_receiving=len(posted)==1,stored=len(posted)==2,
+                last_location='A-12' if len(posted)==2 else 'Workshop receiving',
                 ready=cid==80,received=bool(posted) and cid==80,revision=4,home='A-12' if cid==80 else None)))
         route.fulfill(json={})
 
@@ -85,12 +91,31 @@ def test_workshop_scanner():
         p.wait_for_selector('#movement-feedback:has-text("scan next")')
         scan('CONT:80')
         p.wait_for_selector('#container-tool:has-text("Already received")')
+        p.fill('[data-location]', 'B-34')
+        p.click('[data-receive]')
+        p.wait_for_selector('#container-tool:has-text("does not match Home")')
+        assert len(posted)==1
+        p.fill('[data-location]', 'a-12')
+        p.click('[data-receive]')
+        p.wait_for_selector('#movement-feedback:has-text("stored at A-12")')
+        assert posted[1]['placement']==dict(location='A-12',last_id='123')
+        scan('CONT:80')
+        p.wait_for_selector('#container-tool:has-text("Last recorded · A-12")')
         assert not p.locator('[data-receive]').count()
         p.click('[data-close]')
         p.wait_for_selector('#movement-feedback:has-text("scan a Container")')
         scan('CONT:81')
         p.wait_for_selector('#container-tool:has-text("Missing — ask Manager")')
         assert not p.locator('[data-receive]').count()
-        assert len(posted)==1 and posted[0]['capture_method']=='HID_SCAN'
+        p.click('[data-close]')
+        p.wait_for_selector('#movement-feedback:has-text("scan a Container")')
+        p.click('#movement-scanner-toggle')
+        p.click('#movement-scanner-toggle')
+        p.click('#choose-mode button[value=inquiry]')
+        p.wait_for_selector('#movement-mode:disabled')
+        scan('CONT:80')
+        p.wait_for_selector('#container-tool:has-text("Last recorded · Workshop receiving")')
+        assert 'Assigned Home · A-12' in p.inner_text('#container-tool')
+        assert len(posted)==2 and posted[0]['capture_method']=='HID_SCAN'
         assert 'unloaded_display_ids' not in posted[0] and not errors
         browser.close()
