@@ -89,7 +89,7 @@ def test_reusable_save_preserves_pending_annual_fields_across_reload():
 
 def test_client_build_is_visible_and_write_paths_fail_closed_on_mismatch():
     js = guard_source()
-    assert "V0.3.129-qc-peer-gates" in js
+    assert "V0.3.143-takedown-work" in js
     assert "const CLIENT_BADGE = `Client ${CLIENT_BUILD.split('-')[0]}`;" in js
     assert "badge.textContent = CLIENT_BADGE;" in js
     assert "badge.textContent = ok ? CLIENT_BADGE" in js
@@ -130,7 +130,7 @@ def test_navigation_uses_explicit_save_discard_cancel_decision():
     assert "Discard and continue" in js
     assert "Stay on this task" in js
     assert "resolveDirtyBeforeNavigation('opening another task')" in js
-    assert "resolveDirtyBeforeNavigation('returning to the Reusable Task Catalog')" in js
+    assert "resolveDirtyBeforeNavigation('returning to the Reusable Setup Task Catalog')" in js
     assert "changing Setup seasons" in js
     assert "beforeunload" in js
     assert "window.msbSetupHasDirtyEdits = anyDirty;" in js

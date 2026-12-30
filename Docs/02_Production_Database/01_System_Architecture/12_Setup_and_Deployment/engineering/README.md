@@ -1,5 +1,9 @@
 # Setup and Deployment Engineering
 
+## January 2027 removal of the 2026 show
+
+[2026 Takedown engineering contract and read-only review](Setup_423_Takedown.md) covers #423 under #122. Planning only. Field implementation and acceptance remain open.
+
 ## November 11 QC release
 
 [Current QC contract](Setup_Scheduling_Board_Contract_2026-09-17.md#current-agreed-qc-workflow) governs the deployed V0.3.121 workflow. [Release record](../../../../../Setup/Acceptance/Setup_485_QC_Production_Release.md) retains exact source, snapshot and pending live-browser/local-cleanup checks.

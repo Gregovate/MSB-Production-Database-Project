@@ -1,0 +1,210 @@
+# 2026 Takedown engineering contract
+
+| Document control | Value |
+|---|---|
+| Owner | Setup and Deployment #122, Takedown #423 |
+| Reviewed | 2026-12-29 |
+| Status | Proposed for field review. Read-only review report first. No runtime acceptance or deployment. |
+
+[Scheduling Board](Setup_Scheduling_Board_Contract_2026-09-17.md) governs shared planning.
+[Movement](Setup_88_Pick_Mode_Movement_Design_2026-09-29.md) owns physical evidence.
+For #423 the October 19 scan-each decision supersedes the October 7 proposal permitting bulk confirmation.
+
+## Implementation decision · December 29
+
+Retain the existing Setup Scheduling Board and Pick List architecture for Takedown. The HTML in the MSB Database shared drive under `takedown_testing` is a manager review copy only. Do not deploy it as a separate scheduler, picking application, scanner or system of record. Local edits do not synchronize. The 659 Display rows in that copy cannot establish complete inventories.
+
+- Keep the familiar day, Captain, equipment and rescheduling controls in `Setup/Application/setup_scheduling_board.js` and the existing board repository. Keep `Setup/Application/pick_list.html`, the material readiness API and `SetupMaterialReadinessRepository` as the scheduled demand path under #206. The existing `season_year` request alone cannot distinguish both operations. Resolve the authorized operation and show season together on the server before reading or changing work, demand, overrides, cached results or queued events. Preserve existing Setup callers. Reject ambiguous or mismatched Takedown writes. Test both operations for 2026 on the same clone.
+- A Captain schedules work once. Derive the Workshop list from that schedule. Use the established material resolver for Displays, direct Containers and kits. Group each physical unit once per pick while retaining all requesting tasks, Stages and ordered stops. Schedule delivery ahead of the work day when needed. If a task moves, recompute outstanding demand without erasing movement history or losing another crew's request. A unit already in the park needs its current position verified before deciding whether to move it.
+- Show two independent answers. **Is it in place?** Compare the required stop with a verified physical observation. A planned drop, Home or old Setup scan alone cannot satisfy it. **Is it packed correctly?** Compare the selected physical Container and each actual removable Display with the canonical assignment. Keep discrepancies visible through Workshop receipt and testing. Neither scheduling nor delivery proves contents.
+- Acceptance example: two scheduled tasks need C068. Show one kit with both reasons. Move one task to another day and preserve the remaining demand. Moving a task cannot mark the kit delivered. A confirmed kit drop cannot confirm a Display load.
+
+## Automatic operation by show calendar
+
+Tom and Mark should not choose Setup or Takedown. Resolve the active show season and operation on the server using the MSB local work date (America/Chicago). Display both in the existing Pick List. Use the annual opening milestone already calculated by setupAnnualMilestoneDates in Setup/Application/setup_next_pass.js as the default Setup cutoff, with a season-specific adjustment if needed. Keep the server and board dates consistent.
+
+- From the scheduled Setup start until opening day, default to Setup.
+- The show runs from opening night through December 31 inclusive. Track show status independently of the movement operation. Starting early Takedown must leave show dates, controls and unrelated Stages unchanged.
+- Santa’s Station is eligible for Takedown after Christmas Eve, starting December 25 local time. Resolve its work and returns as Takedown even while the show runs. An early date alone does not establish that a unit belongs to Santa’s Station.
+- Through December 31 allow other pre-Takedown work according to its scheduled scope, including December 30 advance staging. From December 26 default the material handling view to Takedown without releasing the whole park. Match the scheduled task, Stage or active trip for the scanned unit. Preserve the exceptions for unmanifested west lot arrivals and unexpected Workshop returns. Route ambiguous scans to review.
+- General Takedown begins January 1 of the following calendar year and continues through closeout under the original show season. Keep the Food Collection release and individual task prerequisites in force.
+- Outside these windows or if seasons conflict, flag the missing context for management. Do not silently default to Setup or assign an open-ended Takedown across seasons.
+
+Calendar selection establishes the operation only. Use scan point and unit history to resolve direction. Recheck the date on a tablet left open overnight. Keep the original operation and season on offline scans during replay. Never reclassify a past scan by sync date.
+
+Acceptance for the 2026 show covers November 26 (Setup), November 27 (opening), December 24 (Santa’s Station still active), December 25 (Santa’s Station eligible, unrelated Stage still active), December 30 (west lot arrival during the show), December 31 (final show and scoped early work), and January 1, 2027 (2026 general Takedown). Check a delayed Christmas Day scan and the next season's Setup start.
+
+## Material handler scans in the existing Pick List
+
+Tom and Mark use one Pick List. Set the physical scan point once per work session and keep it visible. At the Workshop both directions use the same entry field. Resolve the next action on the server from the authorized operation, current physical scan point and latest movement, contents and release evidence for that unit within the active operation and season. The schedule supplies destinations. Do not ask handlers to choose a direction or answer Setup unload questions. Manual ID entry follows the same logic.
+
+### Setup · full to park, empty to Workshop
+
+| Physical scan point and evidence | Handler sees | Effect of accepted scan |
+|---|---|---|
+| Workshop, full unit with scheduled Setup pick | Take to first assigned Stage | Record pick for park transport. Keep Stage arrival outstanding. |
+| Park, scanned at first assigned Stage | Unload here and show any remaining stops | Record delivery. Keep unloading separate. Preserve shared loads through their remaining stops. |
+| Park, unloaded and empty, loaded onto return transport | Return to Workshop | Keep the empty return outstanding until Workshop receipt. No additional trailer departure scan required. |
+| Workshop, empty return from Setup | Receive empty and show Home | Record receipt once. Do not start a Takedown pick. |
+
+### Takedown · empty to park, packed to Workshop
+
+| Physical scan point and evidence | Handler sees | Effect of accepted scan |
+|---|---|---|
+| Workshop, empty for Takedown with an outstanding pick | Take to park and show the next scheduled stop | Record outbound pick once. Keep arrival outstanding. |
+| Park holding area, empty physically unloaded | Show actual holding location and next Stage if known. Keep Stage delivery open. | Record temporary arrival. Accept arrival without a prior pick on every load. Keep the missing pick visible in history without interrupting the handler. |
+| Assigned Stage, empty delivered | In place and show expected Display names and IDs for packing | Confirm placement only. |
+| Park, packing open or unresolved | Hold and show discrepancies | No release or normal receipt. |
+| Stage, final packing passed and unit released | Move to Food Collection for trailer loading | Add to ready queue. Release alone does not prove arrival at Food Collection. |
+| Food Collection, packed and released | Staged for Workshop | Record actual staging time. Keep outstanding until received. |
+| Workshop, packed and released or Captain released kit | Receive and show permanent Home prominently | Record loaded receipt once even if staging was skipped. Preserve contents and flag missing expected staging for review. Kits may return directly. |
+| Workshop, already received | Already received and show Home | No repeat movement. Physical put-away remains separate. |
+
+### Location precedence for Setup and Takedown
+
+A pick is useful evidence, never a prerequisite for recording a physical location. Accept a valid Container or Kit observation at a known stop even if it was never picked, never scheduled or last seen somewhere else. Use the normal scanner with the current stop visible. One Start Scanning control serves all supported scan locations. Do not ask the handler to recreate a missed move.
+
+The latest valid physical observation by capture time sets current location. Preserve earlier events, including delayed offline uploads, without letting them overwrite a later scan. Replaying one event ID cannot create another move. A later scan at a different stop is new evidence even when both stops have the same movement status. Keep the actual stop visible if it differs from the planned destination. Remove stale Workshop pickup demand for a unit already in the park, but retain unmet delivery stops. Location alone does not verify packing, release a unit, change Home or complete a task.
+
+Acceptance: no pick, 08:45 west lot, 09:15 assigned Stage. Sync the 08:45 observation last. Both observations remain in history, the Stage stays current and no Workshop pick is invented. Repeat with a direct Stage scan without either earlier event and with two distinct holding stops.
+
+### Direction and duplicate protection
+
+Full and empty describe contents. Loading an empty container onto a trailer does not make the container full. A pick starts a scheduled trip and a receipt closes a return. Use the operation and open trip to distinguish those actions. Require fresh authorized demand to pick a previously received unit again. Test the same physical ID through Setup and Takedown in one season. Rescanning the empty Setup receipt or packed Takedown receipt must never start the opposite operation. Cover both direct Stage delivery and temporary holding, including a hold at Food Collection during Takedown that must never appear in the loaded return queue.
+
+The initial unloaded assumption applies only to Takedown packing. It cannot override a later release, establish location, dispatch an unscheduled unit or turn a standalone Display into an empty pick. A valid release takes precedence over old empty flags and stale pick demand. A missing stop, contradictory evidence or revoked release needs review. Allow accountable exceptions for unexpected arrivals. Never guess a destination.
+
+Test mixed direction on the same Workshop tablet, including a released unit with stale demand immediately followed by an empty scheduled unit. Repeat both scans, replay a delayed outbound event after receipt and verify that none reverse direction. Bind offline evidence to original point, operation, event identity and observed state. Show pending until acknowledged. A retry must never become a different action. No departure scan required.
+
+## Single scanner candidate · V0.3.132-single-scanner
+
+West lot arrival is available for the selected 2026 show without fixed calendar dates, including December 29 and January 2027. In the Pick List choose **Workshop** or **Food Collection · west lot** under **Scanning at** and press **Start Scanning**. The location stays fixed until Stop Scanner. Workshop uses existing Setup picks. At the west lot scan Container or Kit IDs as unloaded, including those without a pickup. Use Record for a printed ID. Stop Scanner leaves the stop. The server maps the scoped command to an #88 STAGED observation with a fixed location note and TAKEDOWN 2026 marker. An open 2026 session and movement access are required. This records location only. No manifest, contents verification, live Takedown dispatch list, loaded receipt, automatic routing or annual scheduling change is included in this increment.
+
+### Disposable review and operator checks
+
+- Use the established Setup disposable browser preview at its assigned port 8898. Verify matching client and server versions. Use the preview Pick List and Training / device test for a no-write rehearsal. Check printed ID and Zebra input with no write. Verify Stop Scanner and normal Workshop picks separately.
+- On the disposable clone, test an unpicked Container and Kit, duplicate, unauthorized account, dropped connection and replay. Verify exactly one staging observation per accepted unit and unchanged Home, Display attachments and Stage completion. Check the movement event ID and actual named location independently. Reject a Display scan and wrong season. Stop on any mismatch.
+- Rows are per screen. Pending sync is not a receipt. Keep the original device and operator, reconnect, inspect the queue and verify saved events. Independently tally physical units and use paper if unavailable. Do not clear app data. General Setup Record Location and Return Empty are separate workflows.
+- Production remains gated on disposable review, explicit authorization and the current Server Management release procedure. No migration. Before acceptance, verify the current Setup session is open and tablet identities have movement access.
+
+## December 30 readiness · first load to west lot
+
+The first trailer is already loaded without pickup scans. Start with actual arrivals. Santa’s Station reconciliation is deferred and does not block readiness. Keep its historical exceptions out of this load.
+
+For December 30 use one arrival list per load. The current Setup Pick List sends PICKED for park transport and cannot certify west lot arrival. Until the Takedown receipt path is deployed and verified, use a sheet headed with date, load number and Food Collection west lot. One handler calls out the printed Container or Kit ID as each unit is set down. The other records ID, local time, initials and any exception. Count physical units separately and compare with distinct recorded IDs. Note unreadable tags and any units left aboard separately. Resolve duplicates and retain the original sheet for reconciliation. Never invent a Workshop scan to fill the gap.
+
+The next distribution list must use the west lot as the source for observed arrivals, with the assigned Stage still outstanding. Check these IDs against later Workshop picks before loading again.
+
+Three field priorities are outbound delivery, packing verification and loaded Workshop receiving. On the morning of December 30, 2026 some Workshop kits and containers go to the **west side of the Food Collection parking lot**. This is temporary staging for empty units before the January 1 release. It does not authorize general Stage distribution. Separate this stop from the loaded return queue even when both use Food Collection.
+
+Use existing #206 material demand and #88 movement identity in the live implementation. Preserve planned work date, future Stage stops, permanent Home and contents. Identify each physical unit at Workshop pickup and separately at west lot arrival. Keep units with no arrival outstanding. Duplicate scans must not advance a unit. Suppress repeat Workshop picks and direct the next distribution from the west lot. Do not infer final delivery, change contents, require unload answers, record a return or mark a task done. Test both kits and Containers, early arrivals, interrupted work and repeated scans. Until deployed, any local review file or paper manifest is independent evidence for later reconciliation, never proof of database synchronization.
+
+## First shift
+
+Friday January 1, 2027 belongs to **show season 2026, Takedown**. Meet at the Workshop at 8:30 AM, leave at 8:45. Clear the road by removing the car counter arches. Record where the arches are set aside, clear of staging and trailer access. Leave the car counter huts (C159 and C160) in place. Release Food Collection once the road, staging area and trailer loading access are clear. Keep C034 collection outstanding until Who House returns and the Arch Trailer is reconfigured. Verify the staged arches at loading. A Captain must confirm the area is usable before releasing distribution. The 11:30 to noon target depends on staffing. Stage empty containers and kits for January 2 onward. Skip Sundays. Plan by day and Captain, reschedule for weather and attendance. Do not schedule collection based on a guessed drop.
+
+## Workshop access order
+
+After the Captain clears Food Collection, take down the Front Entrance Arch and put it away at the back of the Workshop first. Return Magic Igloo next. The dependency is physical arch storage before igloo return. Do not treat the arch arrival scan as storage confirmation or block unrelated preparation work. Keep this separate from C034 and the Food Collection car counter arches.
+
+Carry the order into editable task prerequisites. Verify the candidate DS, MD and PS entrance arch references C151, C152 and C153 before approving links. Their names alone do not prove assignments. C202 is the Magic Igloo trailer. Distinguish the trailer from kits and other materials. Test out-of-order return handling, correct order, rescheduling and persistence. The shared HTML is a review scaffold with provisional dates. Implement inside Setup after workflow review.
+
+## January 1 park-wide redistribution
+
+Empty Containers supporting sponsor signs must move to the places where crews need them. First remove the LED sign display lights, then scan each empty Container at the sign. A Setup sign task link is neither necessary nor sufficient to identify the support. Show scheduled work and proposed drops, record pickup location, resolve missing or conflicting destinations with the Captain, and confirm the actual drop separately. Do not send a park unit back to the Workshop merely because it has a Home.
+
+The Daily Pick List must combine work-day demand, advance delivery dates and in-park redistribution. Retain one physical row with all reasons and separate later pickups. Show January 2 staging demand on January 1 unless explicitly planned otherwise. Keep unscheduled references visibly separate. A park scan can introduce a Container with no task that day. Test it across offline resume, rescheduling, duplicate scans and final arrival. Never infer packing, a Workshop pick or a release from a scan alone.
+
+## Manager review before conversion
+
+Run [the review query](../../../../../Setup/Database/validation/setup_423_takedown_review.sql) as a single SELECT in a read-only session. Export all result rows as UTF-8 CSV with headers. Treat as internal data. The output is a planning aid, never a dispatch authorization. Review Food Collection first, then common trailers, missing assignments and other work. Compare totals to the active Catalog and included season-only work. Keep every exclusion visible. Source group names are evidence only. Use Setup's real Scene classifier. Explicit Display assignments alone cannot establish all material demand. Reconcile active Displays without active owners against the existing material resolver before releasing picks. Check shared and unassigned kits separately. Home indicates where to look after a confirmed return. Verify actual stock, stale park observations and intended drops independently.
+
+### December 29 review · planning and manual demand
+
+The new catalog must show starter work before the first save. Stage pairs come from active Setup Stages, network work covers each Stage, and optional controller work stays opt-in. One governed Manager command initializes missing defaults without changing existing definitions or creating assignments. Show ten working days from January 1 excluding Sundays plus any explicitly planned dates, AM and PM including empty slots. Dates are proposed until scheduled.
+
+Preserve #206 Setup behavior. Expose Takedown Manager override from both the Pick List and Material Status. Store one versioned override per physical unit and season with Stage, Pick By and reason. A manual request has no required work date. Keep actual scheduled work dates independent. Use Pick By for manual date filtering when no work date exists. A cancellation preserves scheduled reasons. Use #88 latest recorded location separately from Home. No demand action generates a scan or marks an item packed. Keep the existing Pickup List independent.
+
+### Catalog and scheduling implementation · #423 under #205
+
+Name the existing library **Reusable Setup Task Catalog**. Add **Reusable Takedown Task Catalog** and **Takedown Scheduling Board** in the same application with the shared season selector, authorization, navigation and board presentation. Store reusable Takedown definitions in ref.takedown_task and separately versioned annual plans in ops.takedown_plan keyed to the existing session and task. Use explicit Takedown routes on the board blueprint and repository. Never use Setup task IDs as Takedown commands. The server validates management authority again in a governed PostgreSQL function. Installation targets a disposable clone first.
+
+Classify NETWORK and CONTROLLERS as Technician work, separate from general volunteer labor. These are distinct specialties. Managers may add controller work at applicable Stages and leave the technician unassigned. Never infer that Rich is responsible for controllers. Use People Manager capability records for any future individual matching. Do not invent person IDs, change formal qualifications or grant access from a planning classification.
+
+Every Stage also requires a separate NETWORK task for specialist removal. For 2026 Rich handles network cabling and RJ45 connectors. Store the specialist requirement with the reusable phase. Show Rich on this season's board without inventing a person ID, granting access or treating a Captain as the specialist. Do not allocate volunteer labor to network removal or allow the standard task to be duplicated as general work. Keep the specialist lane separate from general assignments. Explicitly exclude network cable and connectors from volunteer cord collection. No new panel dependency or mass disconnect is implied. Keep active show infrastructure in service until released. Managers can initialize all network tasks in one action, preserving previous edits.
+
+Start with editable Stage pairs suggested from active Setup Stages. Show cords first as a planning preference. Cords and panels may be scheduled in either order, separately or simultaneously. Moving or unscheduling one must leave the other assignment intact. Do not copy hookup or locate work. Permit custom tasks, estimates, lift/resource notes and procedures. Schedule dated AM/PM work with a Captain and delivery date. Keep an annual snapshot, require explicit replanning for revised defaults, guard stale edits and keep both assignments independent. Never derive a movement from a date. Existing Setup scheduling and Pick List behavior remains in place until Takedown material routing has separate acceptance.
+
+Seed an independent reusable Takedown Catalog once from reviewed Setup knowledge. Preserve source IDs across merges and splits. Never insert Takedown rows into the unfiltered Setup launch set or reuse its 2026 estimate triggers. Full Manager editing must include create, duplicate, retire, scope, ordering, descriptions, procedures, resources, estimates, dependencies, Displays, containers and kits after scheduling starts. Carry corrections into 2027 Takedown. Keep day, Captain, actuals, one-off work and completed history seasonal. Never rerun conversion over edits. Review dependency direction and cycles after exclusions and consolidation. Eliminate locates and hookup details. Retain disconnect work. Return Who House before reconfiguring the Arch Trailer, then allow remaining pickups. One trailer cannot serve two crews simultaneously.
+
+## 2026 Takedown opening balance · operator decision December 29
+
+Treat every Container as unloaded of removable Displays at the start of 2026 Takedown. Some physical unloads were never recorded in Setup. Do not require retroactive unloads. Derive an empty observed load for each Container when no Takedown evidence exists, even if Setup shows attached cargo. Do not copy Setup attachment state, use it to suppress pick demand, or create synthetic empty events. Preserve Setup history, permanent Display assignments, integral bases, standalone identity, kit links and Home Locations. Last movement is only a location clue. This assumption is neither a verified physical inspection nor a Workshop receipt.
+
+List expected Display IDs and names from the normal material relationships. Only this Takedown's verification and removal events determine checked contents. Never reset them on a rescan, day change, session resume, redeployment or offline replay. A zero opening balance never releases a unit for pickup. Test a stale attached Display, a partially loaded shared Container, a previously removed item, and a resumed check. The 2026 decision does not set a blanket rule for later sessions.
+
+## Check Packing · December 29 operator sequence
+
+This clarifies the timing of the scan-each requirement for #423. Use the existing Scan and Perform Work infrastructure. At the Stage, scanning the empty Container opens the expected loading list with the printed Display ID and human-readable Display name together on each row. Lookups do not record packed contents. Let the crew fill the unit. The final verification pass is the last physical contents check before release. The designated checker then scans the Container and each removable Display physically on it. Match against authoritative contents. Keep the Container selected through rapid scans and preserve duplicate, missing, damaged, unreadable and unexpected evidence. Show the intended Container when known. Only an explicit physical removal clears a wrong item from the observed contents. Preserve that event and require a fresh scan into the correct unit. Never change permanent assignments.
+
+For a filled kit, the Captain scans its label and confirms the repacked kit as a whole. No cord or kit inventory item scans. Both flows support notes, explicit exception disposition, ending the check and reopening a held check. Ending a check never dispatches the unit. Partial stops on a shared trailer remain resumable. Require a reconciled final check, responsible operator and pickup spot before a separate Ready for Food Collection action. Reopening a check withdraws stale readiness. Verify Captain authority on the server and protect against duplicate releases and concurrent edits.
+
+Show ready units once on the pickup list. Actual Food Collection staging and Workshop receipt remain distinct scans. Preserve the approved direct kit return exception when applicable. A partial review export cannot certify production readiness. Test wrong scan, physical removal, rescan, missing items, interrupted checks, kits, role denial and replay before live use.
+
+## Field acceptance contract
+
+- Use existing Setup and Scan. Show each physical unit once. Confirm pallets already in the park by scan. Keep a Home, last observed position and approved destination separate. Plan successive stops or a central pickup. Hold ambiguous shared units for review.
+- One designated operator per active container initially. Retain context through rapid Zebra scans, offline restart and controlled handoff. Persist locally before acknowledgement. Replay once by event identity. Show pending and conflicting records. Require each removable Display scan. Handle damaged, unreadable, missing, wrong and duplicate items explicitly. Never infer packed contents or rewrite permanent membership. A standalone unit counts once. An integral base stays attached while removable cargo is verified.
+- Track physical kits only. Repack original kits, flag Ready to Return with pickup location, permit direct Workshop receipt. Inventory contents in spring. For loaded containers record Food Collection staging and separate Workshop receipt. Outstanding means staged without receipt. No trailer departure action or inferred loads. Show Home prominently on receipt. Receipt alone cannot prove put-away or testing.
+- Provide verified contents and unresolved exceptions to #231 testing for 2027 preparation and link genuine repairs to #419. Simple Stage inspection with notes and optional spring recovery remains open for follow-up independently of winter closeout.
+
+## Santa’s Station · deferred December 28 reconciliation
+
+After current readiness, review actual returns without reconstructing unobserved trips. For future seasons retain the full early workflow in the reusable catalog, including scheduled demand for empty Containers and kits, delivery to Santa’s Station before packing, verification, release and Workshop receipt.
+
+The operator reported the Setup Empty / Not Empty / Not Sure prompts at Workshop receipt. Setup Return Empty requires EMPTY and can infer Display unloads. Never use that command for loaded Takedown receipts. A separate Workshop Receiving action must select a physical unit, display Home, preserve contents and record actual loaded receipt. Permit accountable exception review for legacy returns without a preceding packing or staging record. No false empty, inferred unload, invented scan, duplicate return or automatic put-away.
+
+Use the [read-only return audit](../../../../../Setup/Database/validation/setup_423_return_audit.sql) to review the entire local day across Stages. Check event time and receipt time independently, including late sync, Display-only events and generated unloads. A pickup request is not a receipt. Preserve pending queues on the original devices. Neither a missing row nor an empty queue proves a scan was never attempted. Review any corrections separately under #70 and #88.
+
+## December 29 operator review of #205 scheduling
+
+Use the Setup sticky day indicator and edge scrolling. Both AM and PM on an existing row accept work across the entire cell, including over another assignment. Inherit the destination Captain and shift. A new crew still needs Captain selection. Keep technician work separate. Retain the visible day and filters across a save and surface rejected moves without discarding the original assignment. Exercise both shifts on existing crews, including rescheduling and the click alternative, before operator review.
+
+## Takedown staffing and Perform Work
+
+Use the existing AM/PM crew rows and Perform Work activity tabs. Planned counts include the Captain and belong to one show, day, Captain and shift. Count a crew once across its tasks. Keep technician effort separate. An unknown headcount is unstaffed. Managers maintain plans.
+
+Use #061 execution identity for Report Work. Retain the scheduled day, shift, Stage task, Captain, actual work date, actual crew including the Captain, elapsed minutes, cumulative percentage, notes and reporting identity for each report. A partial report leaves the task open. Preserve reports on continuation. Explicit 100 percent records physical work and protects its assignment. For cords and panels, keep the task open until every linked kit or container has a current accurate check and an explicit pickup release. Missing links, unresolved contents and reopened checks keep work open. Recompute status for every Stage sharing the unit. Technician and custom work without material requirements can close on 100 percent. Show completed work on request. Preserve both unscheduled tasks and outstanding packing checks. No report verifies contents, changes location, releases material, or completes a Stage inspection implicitly.
+
+Use the #206 Stage material links and a single check per seasonal physical unit. Preserve scan, exception, physical removal, whole-kit confirmation, check end, explicit release with pickup spot, and reopen evidence. Require current operator authority and revision. A held check is never a pickup. Do not invent item scans for kits. Show the ready queue and keep transport separate.
+
+## December 29 browser review • staffing and location evidence
+
+Enter planned people including the Captain on the scheduling dialog. Use one headcount per season, date, shift and Captain (including TBD). Show existing staffing and distinguish unknown from zero. Save assignment and staffing atomically with stale edit protection. Blank leaves staffing unchanged. Show the count on each assigned card, counting each crew once in summaries.
+
+Show the route on each Pick List row and name the requested Stages on shared stops. A Setup pick alone does not prove Takedown transit. Use the current movement's Takedown Workshop pick marker. Keep unconfirmed positions in Verify location. For 2026 Entrance Arch C151, C152 and C153 the Display and Container labels identify the same physical segment. Suppress empty dispatch, preserve verification and return tracking. Retain general identity normalization for off-season review.
+
+## December 29 • elapsed time and Check Packing
+
+Use separate whole Hours and Minutes (0–59) for Takedown estimates and reports. Keep the existing total minutes contract and 1–1440 minute report bounds. Show elapsed time in hours and minutes.
+Launch packing scanner mode from the scheduled task or its unit row. Accept the existing scanner keyboard labels and permanent URLs. Require the assigned Container or Kit label before any item. Show expected Display IDs and names with progress. Only verified complete contents allow End check. A Kit uses whole-kit confirmation. Cancel exits without ending a check or releasing a unit, retaining acknowledged observations for resumption. Keep pickup release explicit. Do not alter movement history or issue a movement from packing.
+
+## Scheduling Captain eligibility • People Manager
+
+Both annual scheduling boards must offer Captain TBD and active people with an active CAPTAIN_CANDIDATE role in ref.person_setup_role. An Advisor or volunteer role alone is insufficient. The candidate list does not require an email, Directus identity or policy. Use one shared scheduling rule and validate new selections at save. Retain existing assignments and names if eligibility changes. Preserve the broader active-person lookup for identity, training and reusable knowledge. No role changes, account provisioning or new access rights.
+
+## Takedown dates during delayed Setup refresh
+
+The Setup year guard must preserve the same Takedown year window as ops.plan_takedown and ops.takedown_field when a dialog is already open. Use the show season and following calendar year for Takedown dates only. Leave Setup year restrictions intact.
+
+## December 29 operator review • Perform Work and sequence
+
+Use Setup work status colors on collapsed assignments. Show Report Work and Check Packing directly. Distinguish holds, missing checks, checked units awaiting Captain release, and released units. Release still requires the assigned Captain or Manager, accurate contents, and pickup spot. Keep the park-wide ready count visible when completed work is hidden.
+
+Within the same Captain, day, shift and staffing class, a manager may change the presentation order of annual tasks by drag or arrows. Use one atomic order operation against the current assignments and their revisions. Sorting must never rewrite reusable instructions, change prerequisites, schedule times, staffing, material demand or work reports. Perform Work and print follow saved order.
+
+Phase one is scheduling and material planning. Release does not establish physical acceptance of scanning or completion of transport. Before maintenance verify the installed Setup and shared revisions under the existing deployment procedure.
+
+## Release boundary
+
+The report creates no catalog, assignments, movements or mail. Validate SQL on an isolated fixture and current disposable clone. Before operational release require role checks, annual isolation and rollover tests, shared trailer ordering, duplicate/offline replay, physical exception cases, glove and scanner rehearsal, operator SOP and acceptance. Follow existing Server Management runbooks for authorized deployment and recovery. Keep #423 open.

@@ -263,7 +263,7 @@ function applySetupReviewLabels() {
   const reviewTab = document.querySelector('.tab[data-view="review"]');
   const libraryTab = document.querySelector('.tab[data-view="library"]');
   if (reviewTab) reviewTab.textContent = '2025 Verification';
-  if (libraryTab) libraryTab.textContent = 'Manage Reusable Tasks';
+  if (libraryTab) libraryTab.textContent = 'Reusable Setup Task Catalog';
 
   const reviewTitle = document.querySelector('#review-view .section-title h2');
   if (reviewTitle) reviewTitle.textContent = '2025 Verification Queue';
@@ -274,7 +274,7 @@ function applySetupReviewLabels() {
   const libraryTitle = document.querySelector('#library-view .section-title h2');
   const libraryHint = document.querySelector('#library-view .hint');
   if (libraryEyebrow) libraryEyebrow.textContent = 'Permanent reusable knowledge';
-  if (libraryTitle) libraryTitle.textContent = 'Reusable Task Catalog';
+  if (libraryTitle) libraryTitle.textContent = 'Reusable Setup Task Catalog';
   if (libraryHint) libraryHint.textContent = 'Managers maintain permanent task identity, order, prerequisites, normal crew/resources, and task boundaries here. Annual 2025 verification status is intentionally not shown in this catalog.';
 }
 

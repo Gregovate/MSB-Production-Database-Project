@@ -587,3 +587,53 @@ def scheduling_board_database_error(exc: psycopg2.Error) -> tuple[Response, int]
         or "Setup Scheduling Board database command failed"
     ).strip()
     return jsonify(error=message, engineering_error=str(exc)), status
+
+# #423 uses the existing scheduling authority. A separate route prevents an
+# annual Setup command from inadvertently treating a Takedown ID as its own.
+@setup_scheduling_board_api.get("/api/setup/scheduling-board/takedown")
+def takedown_planning_read():
+    require_reader()
+    response = jsonify(board=repo().takedown_board(required_year()))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@setup_scheduling_board_api.post("/api/setup/scheduling-board/takedown")
+def takedown_planning_save():
+    require_setup_command()
+    _, email, _ = require_manager()
+    data = json_body()
+    if data.get("operation") != "TAKEDOWN" or data.get("action") not in (
+            "INITIALIZE", "OVERRIDE", "CANCEL_OVERRIDE", "NETWORK_ALL", "CONTROLLERS", "PAIR", "CREATE", "EDIT", "SCHEDULE", "UNSCHEDULE", "REORDER"):
+        raise SetupCommandError("Choose a Takedown planning action")
+    year = required_int(data.get("season_year"), "season_year")
+    if data["action"] in ("CREATE", "EDIT") and not str(data.get("task_name") or "").strip():
+        raise SetupCommandError("Enter a task name")
+    repo().plan_takedown(email,year,data)
+    return jsonify(saved=True)
+
+@setup_scheduling_board_api.get("/api/setup/scheduling-board/takedown/materials")
+def takedown_materials_read():
+    manager = request.args.get("manager") == "1"
+    if manager:
+        require_manager()
+    else:
+        require_reader()
+    response = jsonify(materials=repo().takedown_materials(required_year(),manager=manager))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@setup_scheduling_board_api.post("/api/setup/scheduling-board/takedown/field")
+def takedown_field_save():
+    """Keep staffing Manager-only. The #061 actor function authorizes field reporting."""
+    require_setup_command()
+    data = json_body()
+    action = data.get("action")
+    if data.get("operation") != "TAKEDOWN" or action not in (
+        "STAFF","REPORT","BEGIN_CHECK","SCAN","KIT","ISSUE","RESOLVE","REMOVE","END_CHECK","READY","REOPEN"
+    ):
+        raise SetupCommandError("Choose a Takedown field action")
+    _, email, _ = require_manager() if action == "STAFF" else require_reader()
+    repo().takedown_field(email,required_int(data.get("season_year"),"season_year"),data)
+    return jsonify(saved=True)

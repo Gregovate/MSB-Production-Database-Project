@@ -803,7 +803,7 @@ def test_205_season_task_editor_is_in_annual_plan_not_reusable_catalog() -> None
     ui = read_app("setup_scheduling_board.js")
     assert "Add Task" in ui
     assert "THIS SEASON ONLY" in ui
-    assert "It does not enter the Reusable Task Catalog" in ui
+    assert "It does not enter the Reusable Setup Task Catalog" in ui
     assert "Selected Work Order<select" in ui
     assert "setup-board205-season-work-order-results" in ui
     assert "The full open Work Order list is intentionally not shown." in ui

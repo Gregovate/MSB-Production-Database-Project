@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import psycopg2
 from flask import Blueprint, Response, jsonify, request
@@ -255,6 +256,63 @@ def api_setup_container_contents() -> Response:
     return jsonify(container=contents)
 
 
+def _authorize_takedown_pick(payload, email):
+    """Only a current Workshop request or exact retry may enter #88 as PICKED."""
+    from setup_scheduling_board_repository import SetupSchedulingBoardRepository
+    if (payload.get("operation") != "TAKEDOWN" or payload.get("asset_type") != "CONTAINER"
+            or payload.get("training") or type(payload.get("asset_id")) is not int
+            or str(payload.get("captured_operator_email") or "").lower() != email.lower()
+            or any(k in payload for k in ("reconciliation","unloaded_display_ids",
+                                          "display_placement","destination_stage_id","destination_location_note"))):
+        raise SetupCommandError("Check Takedown operator and Container identity")
+    event_id = required_uuid(payload.get("client_event_id"), "client_event_id")
+    board = SetupSchedulingBoardRepository(setup_database_dsn())
+    year = positive_int(payload.get("season_year"), "season_year")
+    data = board.takedown_materials(year)
+    if not data["session"] or data["session"]["session_status"] in ("COMPLETE", "HISTORICAL_VERIFICATION"):
+        raise SetupCommandError("Open Takedown season required")
+    if not any(u["container_id"] == payload["asset_id"] and u["route"] == "WORKSHOP" for u in data["items"]):
+        # A lost acknowledgement must remain replayable after the unit has moved.
+        with board.connect() as conn, conn.cursor() as cur:
+            cur.execute("""SELECT 1 FROM ops.setup_movement_event WHERE setup_session_id=%s
+                           AND client_event_id=%s::uuid AND container_id=%s AND event_type='PICKED'
+                           AND notes='TAKEDOWN | WORKSHOP_PICK'""",
+                        (data["session"]["setup_session_id"],str(event_id),payload["asset_id"]))
+            if not cur.fetchone():
+                raise SetupCommandError("No current Takedown Workshop pick. Check location or demand.")
+    return dict(payload,movement_action="PICKED",notes="TAKEDOWN | WORKSHOP_PICK")
+
+
+def _west_arrival(payload: dict, email: str) -> dict:
+    """Translate only the authorized 2026 advance stop into #88 location evidence."""
+    # A distinct command fails closed on old servers. Never accept client-specified
+    # contents, Stage, destination or pick flags for this temporary stop.
+    if (payload.get("operation") != "TAKEDOWN" or payload.get("season_year") != 2026
+            or payload.get("asset_type") != "CONTAINER" or payload.get("training")
+            or type(payload.get("asset_id")) is not int or payload["asset_id"] <= 0
+            or payload.get("capture_method") not in ("HID_SCAN", "MANUAL_ENTRY")
+            or type(payload.get("offline_captured")) is not bool
+            or str(payload.get("captured_operator_email") or "").lower() != email.lower()
+            or any(key in payload for key in ("destination_stage_id", "destination_location_note",
+                   "display_placement", "unloaded_display_ids", "reconciliation"))):
+        raise SetupCommandError("Check west lot operator, operation, season and Container ID")
+    zone = ZoneInfo("America/Chicago")
+    observed = datetime.fromisoformat(required_timestamp(
+        payload.get("occurred_at"), "occurred_at").replace("Z", "+00:00")).astimezone(zone)
+    now = datetime.now(zone)
+    # Validate the capture clock, not a fixed list of permitted work days.
+    # Offline events retain the observation date across midnight and New Year.
+    if ((observed - now).total_seconds() > 300
+            or (not payload["offline_captured"] and observed.date() != now.date())):
+        raise SetupCommandError("Check the tablet clock and local scan time for west lot arrival")
+    result = {key: payload.get(key) for key in (
+        "season_year", "client_event_id", "asset_type", "asset_id", "occurred_at",
+        "device_id", "captured_operator_email", "capture_method", "offline_captured")}
+    return dict(result, movement_action="STAGED",
+                destination_location_note="Food Collection parking lot — west side",
+                notes="TAKEDOWN 2026 | WEST_LOT_ARRIVAL | temporary hold")
+
+
 @setup_movement_api.post("/api/setup/movements")
 def api_setup_movement_record() -> tuple[Response, int] | Response:
     require_setup_command()
@@ -264,6 +322,13 @@ def api_setup_movement_record() -> tuple[Response, int] | Response:
     season_year = positive_int(payload.get("season_year"), "season_year")
     asset_type = normalize_asset_type(payload.get("asset_type"))
     asset_id = positive_int(payload.get("asset_id"), "asset_id")
+    td_pick = payload.get("movement_action") == "TAKEDOWN_PICK"
+    if td_pick:
+        payload = _authorize_takedown_pick(payload,email)
+    elif payload.get("movement_action") == "WEST_LOT_ARRIVAL":
+        payload = _west_arrival(payload, email)
+    elif payload.get("operation") == "TAKEDOWN":
+        raise SetupCommandError("Unsupported Takedown movement")
     movement_action = normalize_action(payload.get("movement_action"))
     offline_captured = bool(payload.get("offline_captured", False))
     if (asset_type == "CONTROLLER") != (movement_action == "CONTROLLER_MOVE"):
@@ -273,7 +338,7 @@ def api_setup_movement_record() -> tuple[Response, int] | Response:
     # Offline replay preserves the original field observation even if the live
     # schedule has changed since capture; the client only queues cached-valid
     # active demand and the DB still enforces identity/idempotency/state safety.
-    if movement_action == "PICKED" and not offline_captured:
+    if not td_pick and movement_action == "PICKED" and not offline_captured:
         _validate_live_pick_demand(
             season_year=season_year,
             asset_type=asset_type,

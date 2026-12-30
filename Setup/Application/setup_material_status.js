@@ -526,6 +526,142 @@
     seasonSelect.appendChild(option);
   }
 
+  // Use the same manager page, row actions and override form for both operations.
+  // Choose the command handler before registering listeners so a save cannot hit Setup.
+  const td=params.get('operation')==='TAKEDOWN';
+  const switcher=document.getElementById('td-manage');
+  switcher.onclick=()=>{ location.href='?operation='+(td?'SETUP':'TAKEDOWN')+'&season_year='+seasonSelect.value; };
+  if(td){
+    switcher.textContent='Setup Material Status';
+    document.querySelector('.page-header .eyebrow').textContent='Annual Takedown · Manager';
+    document.querySelector('main h2').textContent=requestedSeason+' Takedown material view';
+    document.title='MSB Takedown Manager Material Status';
+    unresolvedPanel.hidden=true;
+    const link=document.getElementById('production-report-button');
+    link.textContent='Takedown Pick List';
+    link.onclick=()=>{location.href='../pick-list/?operation=TAKEDOWN&season_year='+requestedSeason;};
+    seasonSelect.onchange=()=>{location.href='?operation=TAKEDOWN&season_year='+seasonSelect.value;};
+    const endpoint='../api/setup/scheduling-board/takedown';
+    const labels={UNSCHEDULED:'Unscheduled',WORKSHOP:'Workshop picks',PARK:'In-park moves',IN_PLACE:'At required Stage',
+      IN_TRANSIT:'In transit',VERIFY:'Verify location',SHARED:'Shared stops',HOLD:'Hold'};
+    const code=u=>'C'+String(u.container_id).padStart(3,'0');
+    const stage=id=>data.stages.find(s=>s.stage_id===id)?.stage_name || '';
+    const names=u=>u.ids.map(stage).filter(Boolean).join(' · ');
+    const kind=u=>u.container_type_id===2?'Kit':'Container';
+    searchFilter.placeholder='ID, description, Stage, location, date, reason';
+    sceneFilter.parentElement.firstChild.textContent='Type';
+    sceneFilter.replaceChildren(new Option('Containers and kits',''),new Option('Container','Container'),new Option('Kit','Kit'));
+    statusFilter.replaceChildren(new Option('All material',''),new Option('Manager override','MANUAL'),
+      new Option('Workshop · last seen','RETURNED'),...Object.entries(labels).map(([k,v])=>new Option(v,k)));
+    sortMode.options[0].textContent='Stage';
+    sortMode.options[5].textContent='Container / Kit';
+    function draw(){
+      if(!data) return;
+      const q=searchFilter.value.trim().toLowerCase();
+      const status=statusFilter.value;
+      const rows=data.items.filter(u=>
+        (!stageFilter.value || u.ids.includes(Number(stageFilter.value))) &&
+        (!sceneFilter.value || kind(u)===sceneFilter.value) &&
+        (!status || (status==='MANUAL'?u.manual:status==='RETURNED'?u.movement_status==='RETURNED':u.route===status)) &&
+        [code(u),'CONT:'+u.container_id,u.description,u.location_code,u.current_stage,u.current_location_note,names(u),
+         labels[u.route],...u.stops.flatMap(s=>[s.reason,s.delivery_date,s.needed_date])].join(' ').toLowerCase().includes(q));
+      const value=u=>({STAGE:names(u),STATUS:labels[u.route],PICK_BY:u.stops[0]?.delivery_date,
+        NEEDED_FOR:u.stops[0]?.needed_date,HOME:u.location_code,IDENTITY:code(u)})[sortMode.value]||'~';
+      rows.sort((a,b)=>value(a).localeCompare(value(b),undefined,{numeric:true}) || a.container_id-b.container_id);
+      visibleCount.textContent=rows.length+' of '+data.items.length+' material items shown';
+      summaryNode.innerHTML=[['Workshop picks',u=>u.route==='WORKSHOP'],['In-park moves',u=>u.route==='PARK'],
+        ['Unscheduled',u=>!u.stops.length],['Manager overrides',u=>u.manual],['Verify location',u=>u.route==='VERIFY']]
+        .map(([label,test])=>`<div class="summary-card"><span>${label}</span><strong>${rows.filter(test).length}</strong></div>`).join('');
+      materialList.innerHTML=rows.map(u=>{
+        const stop=u.stops[0];
+        return `<article class="material-row">
+          <div class="material-identity"><div class="identity">${code(u)} · ${kind(u)}</div>
+          <div class="label">${esc(u.description)}</div><div class="home">${esc(u.location_code||'Home not recorded')}</div></div>
+          <div class="material-status"><strong>${esc(labels[u.route])}</strong>${u.route_note?'<div>'+esc(u.route_note)+'</div>':''}${u.manual?'<div class="badge">Manager override</div>':''}</div>
+          <div class="material-stage"><strong>${esc(stage(stop?.stage_id)||'No planned destination')}</strong>
+          <div class="muted">Linked · ${esc(u.linked_stage_ids?.map(stage).join(', ')||'None')}</div></div>
+          <div class="material-timing"><strong>Pick By</strong><div>${esc(stop?.delivery_date||'Not scheduled')}</div>
+          ${stop?.needed_date?'<strong>Needed For</strong><div>'+esc(stop.needed_date)+'</div>':''}</div>
+          <div class="material-home"><strong>Current</strong><div>${esc(u.current_stage||u.current_location_note||u.movement_status||'Unknown')}</div></div>
+          <div class="material-contents"><strong>Needed for</strong>${u.stops.map(s=>'<div>'+esc(stage(s.stage_id))+' · '+esc(s.reason)+'</div>').join('')||'<div>Unscheduled</div>'}</div>
+          <div class="actions"><button data-unit="${u.container_id}" ${u.route==='HOLD'?'disabled':''}>${u.manual?'Edit override':'Add to Pick List'}</button>
+          ${u.manual?'<button class="secondary" data-remove="'+u.container_id+'">Cancel override</button>':''}</div></article>`;
+      }).join('')||'<div class="empty">No material matches the selected filters.</div>';
+    }
+    let busy=false, request=0;
+    async function reload(note=''){
+      const token=++request;
+      data=null;
+      materialList.replaceChildren(); summaryNode.replaceChildren();visibleCount.textContent='';
+      statusLine.textContent='Loading Takedown materials…';
+      try{
+        const r=await fetch(endpoint+'/materials?manager=1&season_year='+requestedSeason,{cache:'no-store'});
+        const json=await r.json();
+        if(token!==request)return;
+        const result=json.materials;
+        if(!r.ok || String(result?.session?.season_year)!==requestedSeason ||
+          ['COMPLETE','HISTORICAL_VERIFICATION'].includes(result.session.session_status)) throw new Error(json.error||'No open Takedown session');
+        data=result;
+        for(const u of data.items) u.ids=[...new Set([...u.stops.map(s=>s.stage_id),...(u.linked_stage_ids||[])])];
+        const prior=stageFilter.value;
+        stageFilter.replaceChildren(new Option('All Stages',''),...data.stages.map(s=>new Option(s.stage_name,s.stage_id)));
+        stageFilter.value=prior;
+        statusLine.textContent=note||'Takedown · Stage includes linked and planned material. Planning never records a scan.';
+        draw();
+      }catch(e){if(token===request)showError(e);}
+    }
+    async function save(u,cancel){
+      if(busy || !u || (cancel && !confirm('Cancel the override for '+code(u)+'? Scheduled demand remains.')))return;
+      busy=true;
+      const feedback=cancel?statusLine:formMessage;
+      feedback.textContent='Saving…';
+      const payload={operation:'TAKEDOWN',season_year:Number(requestedSeason),action:cancel?'CANCEL_OVERRIDE':'OVERRIDE',
+        container_id:u.container_id,revision:u.revision};
+      if(!cancel) Object.assign(payload,{stage_id:destinationInput.value,delivery_date:pickByInput.value,
+        reason:reasonInput.value});
+      for(const node of form.elements)node.disabled=true;
+      try{
+        const r=await fetch(endpoint,commandOptions('POST',payload));
+        const json=await r.json();
+        if(!r.ok || !json.saved)throw new Error(json.error||'Save not confirmed');
+        dialog.close();
+        await reload(code(u)+(cancel?' · Override cancelled':' · Saved for Takedown'));
+      }catch(e){feedback.textContent=e.message;}
+      finally{busy=false;for(const node of form.elements)node.disabled=false;}
+    }
+    materialList.onclick=e=>{
+      const button=e.target.closest('button');
+      if(!button || busy || !data)return;
+      const u=data.items.find(row=>row.container_id===Number(button.dataset.unit||button.dataset.remove));
+      if(!u)return;
+      if(button.dataset.remove)return void save(u,true);
+      editingContainerId=u.container_id;
+      formTitle.textContent=u.manual?'Edit override':'Add to Pick List';
+      formSubmit.textContent=u.manual?'Save override':'Add to Pick List';
+      formItem.textContent=code(u)+' · '+u.description+' · Takedown';
+      formMessage.textContent='';
+      destinationInput.replaceChildren(new Option('Select destination Stage',''),...data.stages.map(s=>new Option(s.stage_name,s.stage_id)));
+      destinationInput.value=u.manual?u.stage_id:stageFilter.value||(u.ids.length===1?u.ids[0]:'');
+      // A manual pick is independent of a crew assignment or scheduled work date.
+      neededForInput.required=false;
+      neededForInput.disabled=true;
+      neededForInput.closest('label').style.display='none';
+      reasonInput.placeholder='Reason for this pick';
+      pickByInput.value=u.stops[0]?.delivery_date||'';
+      reasonInput.value=u.manual?u.reason:'';
+      dialog.showModal();
+    };
+    form.onsubmit=e=>{e.preventDefault();void save(data.items.find(u=>u.container_id===editingContainerId),false);};
+    dialog.oncancel=e=>{if(busy)e.preventDefault();};
+    document.getElementById('override-cancel').onclick=()=>dialog.close();
+    document.getElementById('refresh-button').onclick=()=>{if(!busy)void reload();};
+    document.getElementById('back-button').onclick=()=>{location.href='../?view=td-board&season_year='+requestedSeason;};
+    searchFilter.oninput=draw;
+    for(const node of [stageFilter,sceneFilter,statusFilter,sortMode])node.onchange=draw;
+    void reload();
+    return;
+  }
+
   seasonSelect.addEventListener('change', () => {
     const url = new URL(location.href);
     url.searchParams.set('season_year', seasonSelect.value);
@@ -558,3 +694,4 @@
 
   load().catch(showError);
 })();
+

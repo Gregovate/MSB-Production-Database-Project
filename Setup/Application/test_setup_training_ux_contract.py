@@ -29,7 +29,7 @@ def test_training_ux_assets_are_loaded_after_live_review_fixes():
 def test_catalog_open_gets_contextual_return_navigation():
     js = read("setup_training_ux.js")
     assert "#library-view .open-task" in js
-    assert "← Back to Reusable Task Catalog" in js
+    assert "← Back to Reusable Setup Task Catalog" in js
     assert "rememberLibraryOrigin" in js
     assert "showView('library')" in js
     assert "scrollIntoView({ block: 'center', behavior: 'auto' })" in js

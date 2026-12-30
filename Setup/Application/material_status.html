@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>MSB Setup Manager Material Status</title>
-  <link rel="stylesheet" href="assets/setup_material_status.css?v=2026-10-08.1">
+  <link rel="stylesheet" href="assets/setup_material_status.css?v=2026-12-29.135">
 </head>
 <body>
 <header class="page-header">
@@ -17,6 +17,7 @@
     <label>Season
       <select id="season-select"></select>
     </label>
+    <button id="td-manage" type="button">Takedown Manager override</button>
     <button id="refresh-button" type="button">Refresh</button>
     <button id="production-report-button" type="button">Container Movement</button>
     <button id="back-button" type="button">Back to Setup</button>
@@ -81,7 +82,6 @@
     <div id="unresolved-list" class="unresolved-list"></div>
   </section>
 </main>
-
 <dialog id="override-dialog">
   <form id="override-form" method="dialog">
     <input id="override-container-id" type="hidden">
@@ -115,6 +115,6 @@
 </dialog>
 
 <footer><span id="generated-at"></span></footer>
-<script src="assets/setup_material_status.js?v=2026-11-11.111"></script>
+<script src="assets/setup_material_status.js?v=2026-12-29.135"></script>
 </body>
 </html>

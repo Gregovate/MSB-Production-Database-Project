@@ -55,7 +55,7 @@ def test_pick_list_defaults_to_needs_pick_and_keeps_back_navigation_while_scanni
     assert 'class="cancel-override' not in html
 
 
-def test_pick_list_is_workshop_only_and_record_location_is_separate():
+def test_pick_list_uses_one_scanner_and_record_location_is_separate():
     pick_html = read("pick_list.html")
     pick_ui = read("setup_pick_mode.js")
     location_html = read("record_location.html")
@@ -63,7 +63,9 @@ def test_pick_list_is_workshop_only_and_record_location_is_separate():
     backend = read("production_backend.py")
 
     assert 'id="start-pick-mode"' in pick_html
-    assert "Start Picking" in pick_html
+    assert "Start Scanning" in pick_html
+    assert 'id="scan-point"' in pick_html
+    assert 'id="west-arrival"' not in pick_html
     assert "Park Scan" not in pick_html
     assert 'id="start-park-mode"' not in pick_html
     assert "CONTAINER_MOVE" not in pick_ui
@@ -430,15 +432,15 @@ def test_release_identity_and_offline_shells_are_synchronized():
     location_sw = read("setup_record_location_sw.js")
     location_html = read("record_location.html")
 
-    assert 'PRODUCTION_VERSION = "V0.3.129-qc-peer-gates"' in backend
-    assert "const CLIENT_BUILD = 'V0.3.129-qc-peer-gates';" in guard
-    assert "msb-setup-pick-mode-v19-local-calendar" in pick_sw
+    assert 'PRODUCTION_VERSION = "V0.3.143-takedown-work"' in backend
+    assert "const CLIENT_BUILD = 'V0.3.143-takedown-work';" in guard
+    assert "msb-setup-pick-mode-v26-takedown-routes" in pick_sw
     assert "setup_pick_mode.css?v=2026-10-01.5" in pick_sw
     assert "setup_pick_mode.css?v=2026-10-01.5" in pick_html
     assert "setup_pick_list.js?v=2026-11-11.111" in pick_sw
     assert "setup_pick_list.js?v=2026-11-11.111" in pick_html
-    assert "setup_pick_mode.js?v=2026-10-06.1" in pick_sw
-    assert "setup_pick_mode.js?v=2026-10-06.1" in pick_html
+    assert "setup_pick_mode.js?v=2026-12-29.425" in pick_sw
+    assert "setup_pick_mode.js?v=2026-12-29.425" in pick_html
     assert "msb-setup-record-location-v24-local-calendar" in location_sw
     assert "setup_record_location.css?v=2026-10-10.62" in location_sw
     assert "setup_record_location.css?v=2026-10-10.62" in location_html

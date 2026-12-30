@@ -12,7 +12,7 @@
 (() => {
   'use strict';
 
-  const CLIENT_BUILD = 'V0.3.129-qc-peer-gates';
+  const CLIENT_BUILD = 'V0.3.143-takedown-work';
   const CLIENT_BADGE = `Client ${CLIENT_BUILD.split('-')[0]}`;
   const reusableFieldIds = new Set([
     'edit-task-name',
@@ -489,7 +489,7 @@
         event.preventDefault();
         event.stopImmediatePropagation();
         void (async () => {
-          if (await resolveDirtyBeforeNavigation('returning to the Reusable Task Catalog')) replayClick(returnToCatalog);
+          if (await resolveDirtyBeforeNavigation('returning to the Reusable Setup Task Catalog')) replayClick(returnToCatalog);
         })();
         return;
       }

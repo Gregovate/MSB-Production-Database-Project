@@ -19,13 +19,22 @@ function setupYearGuardCurrentSession() {
   return currentSeasonRecord();
 }
 
+// Only Takedown spans the next calendar year. Delayed Setup refreshes can
+// run while a January schedule or report dialog is already open.
+function setupYearGuardTakedown(input) {
+  return Boolean(input.closest('#td-board-view, #td-catalog-view, #td-execution'));
+}
+
 function setupYearGuardValidateInput(input, year) {
   if (!input?.value) {
     input?.setCustomValidity('');
     return;
   }
   const valueYear = Number(String(input.value).slice(0, 4));
-  if (valueYear !== year) {
+  if (setupYearGuardTakedown(input)) {
+    input.setCustomValidity(valueYear === year || valueYear === year + 1
+      ? '' : 'Choose a Takedown date in ' + year + ' or ' + (year + 1) + '.');
+  } else if (valueYear !== year) {
     input.setCustomValidity(`This Setup Session only accepts operational dates in ${year}.`);
   } else {
     input.setCustomValidity('');
@@ -39,7 +48,7 @@ function setupYearGuardApplyDateInputs() {
 
   document.querySelectorAll('input[type="date"]').forEach((input) => {
     input.min = bounds.dateMin;
-    input.max = bounds.dateMax;
+    input.max = setupYearGuardTakedown(input) ? setupYearGuardBounds(year + 1).dateMax : bounds.dateMax;
     input.dataset.setupSessionYear = String(year);
     setupYearGuardValidateInput(input, year);
     if (!input.dataset.setupYearGuardBound) {
@@ -51,7 +60,7 @@ function setupYearGuardApplyDateInputs() {
 
   document.querySelectorAll('input[type="datetime-local"]').forEach((input) => {
     input.min = bounds.dateTimeMin;
-    input.max = bounds.dateTimeMax;
+    input.max = setupYearGuardTakedown(input) ? setupYearGuardBounds(year + 1).dateTimeMax : bounds.dateTimeMax;
     input.dataset.setupSessionYear = String(year);
     setupYearGuardValidateInput(input, year);
     if (!input.dataset.setupYearGuardBound) {

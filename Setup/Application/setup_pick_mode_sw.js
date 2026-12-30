@@ -1,13 +1,13 @@
 'use strict';
 
-const CACHE_NAME = 'msb-setup-pick-mode-v19-local-calendar';
+const CACHE_NAME = 'msb-setup-pick-mode-v26-takedown-routes';
 const SHELL = [
   './',
   'assets/setup_pick_list.css?v=2026-10-05.1',
   'assets/setup_pick_mode.css?v=2026-10-01.5',
   'assets/qrcode.min.js?v=1',
   'assets/setup_pick_list.js?v=2026-11-11.111',
-  'assets/setup_pick_mode.js?v=2026-10-06.1'
+  'assets/setup_pick_mode.js?v=2026-12-29.425'
 ];
 
 self.addEventListener('install', function (event) {
@@ -33,6 +33,7 @@ self.addEventListener('activate', function (event) {
 function isSetupReadRequest(request) {
   if (request.method !== 'GET') return false;
   const url = new URL(request.url);
+  if (url.pathname.endsWith('/api/setup/scheduling-board/takedown/materials')) return !url.searchParams.has('manager');
   return url.pathname.indexOf('/api/setup/material-readiness') >= 0
     || url.pathname.indexOf('/api/setup/access') >= 0;
 }
@@ -44,7 +45,7 @@ async function networkFirst(request) {
     if (response.ok) await cache.put(request, response.clone());
     return response;
   } catch (error) {
-    const cached = await cache.match(request, {ignoreSearch: true});
+    const cached = await cache.match(request, {ignoreSearch: !request.url.includes('/takedown/materials')});
     if (cached) return cached;
     throw error;
   }

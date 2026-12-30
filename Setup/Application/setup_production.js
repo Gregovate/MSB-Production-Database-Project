@@ -225,7 +225,7 @@ function setupNavigationActionLabel(route) {
   const view = String(route?.view || 'review');
   if (view === 'schedule') return 'returning to the Task Finder';
   if (view === 'review') return 'opening reusable task detail';
-  if (view === 'library') return 'opening the Reusable Task Catalog';
+  if (view === 'library') return 'opening the Reusable Setup Task Catalog';
   if (view === 'perform') return 'opening Perform Work';
   if (view === 'action-center') return 'opening Manager Setup Action Center';
   if (view === 'extra-materials') return 'opening Extra Materials / Inventory';
@@ -287,7 +287,9 @@ async function setupRestoreRoute(route) {
   setupSetFinderReturnVisible(false);
   showView(view);
 
-  if (view === 'schedule') {
+  if (view === 'td-board' || view === 'td-catalog') {
+    await board205LoadTakedown(view);
+  } else if (view === 'schedule') {
     // The #205 Scheduling Board is the canonical Plan / Schedule renderer.
     // Do not fall back to the obsolete async loadNextSchedule() during startup:
     // production.js initializes before later scripts finish loading, so that
@@ -861,7 +863,7 @@ async function applyRequestedRoute() {
     appState.pendingExtraMaterialRequirementId = requestedExtraMaterialRequirementId;
   }
 
-  const allowedViews = ['review', 'library', 'extra-materials', 'schedule', 'perform', 'action-center'];
+  const allowedViews = ['td-board', 'td-catalog', 'review', 'library', 'extra-materials', 'schedule', 'perform', 'action-center'];
   if (requestedView && allowedViews.includes(requestedView)) {
     await setupRestoreRoute({ view: requestedView });
   }

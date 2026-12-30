@@ -1,6 +1,6 @@
 /* Setup #205 rolling Scheduling Board.
    This upgrades the legacy V0.3 Plan / Schedule surface without changing the
-   Reusable Task Catalog or the #132 Report Work implementation. */
+   Reusable Setup Task Catalog or the #132 Report Work implementation. */
 
 const setupBoard205State = {
   board: { session: null, work_days: [], crews: [], captain_candidates: [], work_orders: [], tasks: [], assignments: [], dependencies: [] },
@@ -245,7 +245,11 @@ function board205CaptainCandidate(personId) {
 
 function board205CaptainOptions(selectedPersonId = null) {
   const selected = selectedPersonId == null ? '' : String(selectedPersonId);
-  return '<option value="">TBD</option>' + (setupBoard205State.board.captain_candidates || []).map((person) => (
+  // A saved Captain may have retired. Never turn that selection into TBD on autosave.
+  const current=selected && !board205CaptainCandidate(selected)
+    ? (setupBoard205State.board.crews||[]).find(c=>String(c.captain_person_id)===selected) : null;
+  const retained=current ? `<option selected value="${selected}">${board205Esc(current.captain_display_name||'Person '+selected)} (existing)</option>` : '';
+  return '<option value="">TBD</option>' + retained + (setupBoard205State.board.captain_candidates || []).map((person) => (
     `<option value="${person.person_id}" ${String(person.person_id) === selected ? 'selected' : ''}>${board205Esc(person.display_name)}</option>`
   )).join('');
 }
@@ -794,6 +798,7 @@ function board205StopAutoScroll() {
   if (setupBoard205State.dragAutoScrollFrame != null) {
     window.cancelAnimationFrame(setupBoard205State.dragAutoScrollFrame);
   }
+  setupBoard205State.dragStillActive = null;
   setupBoard205State.dragAutoScrollPane = null;
   setupBoard205State.dragAutoScrollClientY = null;
   setupBoard205State.dragAutoScrollFrame = null;
@@ -803,7 +808,7 @@ function board205AutoScrollTick() {
   setupBoard205State.dragAutoScrollFrame = null;
   const pane = setupBoard205State.dragAutoScrollPane;
   const clientY = setupBoard205State.dragAutoScrollClientY;
-  if (!pane || clientY == null || !setupBoard205State.dragged || !pane.isConnected) {
+  if (!pane || clientY == null || !setupBoard205State.dragStillActive?.() || !pane.isConnected) {
     board205StopAutoScroll();
     return;
   }
@@ -837,11 +842,12 @@ function board205AutoScrollTick() {
   setupBoard205State.dragAutoScrollFrame = window.requestAnimationFrame(board205AutoScrollTick);
 }
 
-function board205AutoScrollPane(pane, event) {
-  if (!pane || !setupBoard205State.dragged) {
+function board205AutoScrollPane(pane, event, active=()=>Boolean(setupBoard205State.dragged)) {
+  if (!pane || !active()) {
     board205StopAutoScroll();
     return;
   }
+  setupBoard205State.dragStillActive = active;
   setupBoard205State.dragAutoScrollPane = pane;
   setupBoard205State.dragAutoScrollClientY = event.clientY;
   if (setupBoard205State.dragAutoScrollFrame == null) {
@@ -2184,15 +2190,20 @@ function board205Day(day) {
 // A day header nested inside a scrolled/clipped day cannot substitute for the
 // always-visible current-day identity in the right-hand scheduling pane.
 function board205UpdateStickyDay() {
-  const heading = document.querySelector('.setup-board205-board-heading');
+  const scope = document.getElementById('schedule-view') || document;
+  const heading = scope.querySelector('.setup-board205-board-heading');
   const label = document.getElementById('setup-board205-current-day');
-  const pane = document.querySelector('.setup-board205-right');
+  const pane = (document.getElementById('schedule-view') || document).querySelector('.setup-board205-right');
   const days = [...document.querySelectorAll('#setup-board205-days .setup-board205-day[data-day-id]')];
+  board205ShowDay(heading,label,pane,days,'No matching Setup Days');
+}
+
+function board205ShowDay(heading,label,pane,days,emptyText){
   if (!heading || !label || !pane) return;
   const height = heading.getBoundingClientRect().height;
   pane.style.setProperty('--setup-board205-sticky-heading-height', height + 'px');
   if (!days.length) {
-    label.textContent = 'No matching Setup Days';
+    label.textContent = emptyText;
     return;
   }
   // Changes when the following day reaches the bottom of the shared sticky
@@ -2213,7 +2224,7 @@ function board205UpdateStickyDay() {
 
 let board205StickyDayWindowBound = false;
 function board205BindStickyDay() {
-  const pane = document.querySelector('.setup-board205-right');
+  const pane = (document.getElementById('schedule-view') || document).querySelector('.setup-board205-right');
   if (!pane) return;
   if (pane.dataset.stickyDayBound !== 'true') {
     pane.dataset.stickyDayBound = 'true';
@@ -2832,7 +2843,8 @@ async function board205SaveCrew(crewId, crewNode) {
         crew.am_planned_crew_count = saved.am_planned_crew_count;
         crew.pm_planned_crew_count = saved.pm_planned_crew_count;
         crew.captain_person_id = saved.captain_person_id;
-        crew.captain_display_name = board205CaptainCandidate(crew.captain_person_id)?.display_name || null;
+        crew.captain_display_name = board205CaptainCandidate(crew.captain_person_id)?.display_name ||
+          (priorCaptain === draft.captain_person_id ? crew.captain_display_name : null);
         // Refresh only this crew's computed status; do not discard another
         // crew's unsaved form fields by rerendering the whole workday.
         const row = crewNode.closest?.('.setup-board205-crew-row');
@@ -4399,7 +4411,7 @@ function board205InstallView() {
           <button id="setup-board205-add-season-only" type="button" class="secondary">
             Season Task Only — this season
           </button>
-          <p class="muted">Creates annual work only. It does not enter the Reusable Task Catalog.</p>
+          <p class="muted">Creates annual work only. It does not enter the Reusable Setup Task Catalog.</p>
         </div>
         <menu><button type="button" class="secondary setup-board205-dialog-cancel">Cancel</button></menu>
       </form>
@@ -4408,7 +4420,7 @@ function board205InstallView() {
     <dialog id="setup-board205-season-dialog" class="setup-board205-dialog">
       <form id="setup-board205-season-form">
         <h3 id="setup-board205-season-heading">Add Season Task</h3>
-        <p class="muted"><strong>THIS SEASON ONLY.</strong> This work belongs only to the annual Setup Session and does not enter the Reusable Task Catalog.</p>
+        <p class="muted"><strong>THIS SEASON ONLY.</strong> This work belongs only to the annual Setup Session and does not enter the Reusable Setup Task Catalog.</p>
         <label>Task name<input id="setup-board205-season-name" type="text" required></label>
         <div class="setup-board205-form-grid">
           <label>Stage<select id="setup-board205-season-stage"></select></label>
@@ -4537,7 +4549,7 @@ function board205InstallView() {
     board205CollapseScheduledSearchResults();
     board205RevealScheduledAssignment(first);
   });
-  document.querySelectorAll('.setup-board205-backlog, .setup-board205-right').forEach((pane) => {
+  document.getElementById('schedule-view').querySelectorAll('.setup-board205-backlog, .setup-board205-right').forEach((pane) => {
     pane.addEventListener('dragover', (event) => board205AutoScrollPane(pane, event), true);
   });
   document.getElementById('setup-board205-print')?.addEventListener('click', () => window.print());
@@ -4611,6 +4623,8 @@ function board205InstallView() {
 const board205PriorLoadSeason = loadSeason;
 loadSeason = async function loadSeasonWithSchedulingBoard(year) {
   await board205PriorLoadSeason(year);
+  const current = currentSetupViewName();
+  if (current === 'td-board' || current === 'td-catalog') await board205LoadTakedown(current);
   if (document.getElementById('schedule-view')?.classList.contains('active-view')) {
     await board205Load();
   }
@@ -4621,3 +4635,821 @@ if (document.getElementById('schedule-view')?.classList.contains('active-view'))
   void board205Load();
 }
 
+
+// #423: use #205 navigation, API, shift controls and card styling. Takedown IDs
+// never enter Setup's drag, assignment or completion handlers.
+let tdRequest = 0;
+let tdStage = '';
+async function board205LoadTakedown(view, restore=false) {
+  const root = document.getElementById(view + '-view');
+  const year = Number(appState.seasonYear);
+  const token = ++tdRequest;
+  const endpoint = 'api/setup/scheduling-board/takedown';
+  const catalog = view === 'td-catalog';
+  const esc = board205Esc;
+  const current = () => token === tdRequest && year === Number(appState.seasonYear)
+    && root.classList.contains('active-view');
+  const prior=restore && !catalog ? {
+    board:root.querySelector('.setup-board205-board').scrollTop,
+    queue:root.querySelector('.setup-board205-backlog').scrollTop,
+    pane:root.querySelector('[data-tablet-pane]').dataset.tabletPane,
+    sort:root.querySelector('[data-sort]').value,empty:root.querySelector('[data-empty]').checked,
+    find:root.querySelector('[data-find]').value,query:root.querySelector('[data-query]').value,
+    tech:Boolean(root.querySelector('[data-list] details[open]'))
+  }:null;
+  if(!prior) root.textContent = 'Loading Takedown planning…';
+  let data;
+  try {
+    data = (await api(endpoint + '?season_year=' + year)).board;
+  } catch (error) {
+    if (current()) root.textContent = 'Takedown planning unavailable. ' + error.message;
+    return;
+  }
+  if (!current()) return;
+  const writable = appState.access?.can_manage_setup && data.session &&
+    !['COMPLETE','HISTORICAL_VERIFICATION'].includes(data.session.session_status);
+  const button = (action, title, id = '') =>
+    `<button type="button" class="small ${['CLEAR','COLLAPSE','EXPAND','HERE'].includes(action)||id && action!=='EDIT'?'secondary':''}" data-td="${action}" data-key="${id}">${title}</button>`;
+  const captain = id => data.captains.find(c => c.person_id === id)?.display_name ||
+    data.tasks.find(t=>t.scheduled && t.captain_person_id===id)?.captain_display_name ||
+    (Number(id)?'Person '+id:'Captain TBD');
+  // Retain a prior selection only on its own scheduled task.
+  const captainChoices=t=>{
+    const id=t.scheduled?t.captain_person_id:null;
+    const retained=id && !data.captains.some(c=>c.person_id===id)
+      ? `<option value="${id}" selected>${esc(captain(id))} (existing)</option>` : '';
+    return retained+options(data.captains,'person_id','display_name',id);
+  };
+  const options = (rows,id,name,selected) => rows.map(r =>
+    `<option value="${r[id]}" ${String(selected) === String(r[id]) ? 'selected' : ''}>${esc(r[name])}</option>`).join('');
+  // Use the Setup catalog and #205 grid classes, keeping annual commands scoped to Takedown.
+  const stagePicker = `<label>Stage / area<select data-stage><option value="">All Stages / areas</option>
+    ${options(data.stages,'stage_id','stage_name',tdStage)}</select></label>`;
+  const searchBox = `<input data-query type="search" placeholder="Stage, task name, or Captain">`;
+  const print = button('PRINT',catalog?'Print Planning Summary…':'Print Schedule');
+  const header = `<div class="section-title"><div><div class="eyebrow">${catalog?'Permanent reusable Takedown knowledge':'Rolling annual dispatch · '+year+' show'}</div>
+    <h2>${catalog?'Reusable Takedown Task Catalog':'Takedown Scheduling Board'}</h2></div>
+    ${catalog && writable?button('CREATE','Add Task'):''}${print}
+    ${catalog?button('EXPAND','Expand All')+button('COLLAPSE','Collapse All'):''}</div>`;
+  root.innerHTML = `<div class="td-planning">
+    ${catalog ? `<div class="card section-title"><label>Find task or Stage${searchBox}</label>${button('CLEAR','Clear')}</div>
+    <section class="card">${header}<div class="setup-board205-actions">${stagePicker}
+    ${writable ? button('NETWORK_ALL','Add network work for every Stage') + button('CONTROLLERS','Add controller work') + button('PAIR','Add cords + panels') : ''}
+    ${button('SWITCH','Schedule work')}${button('REFRESH','Refresh')}</div>
+    <p class="hint" role="status" data-summary></p><div class="library-list" data-list></div></section>` :
+    `<div class="setup-board205-shell">
+      <div class="setup-board205-pane-navigation" role="group" aria-label="Scheduling workspace">
+      <button type="button" data-td-pane="board" aria-pressed="true">Scheduling Board</button>
+      <button type="button" data-td-pane="tasks" aria-pressed="false">Find Tasks</button></div>
+      <div class="setup-board205-main" data-tablet-pane="board">
+      <aside class="card setup-board205-backlog"><div class="eyebrow">Current reusable Catalog</div><h3>Needs Scheduling</h3>
+      <div class="setup-board205-filters setup-board205-finder"><div class="setup-board205-primary-filters">${stagePicker}
+      <label>Sort<select data-sort><option>Plan order</option><option>Task name</option><option>Minimum crew</option></select></label></div>
+      <label class="setup-board205-search">Task name${searchBox}</label>${button('CLEAR','Clear')}</div>
+      <div class="setup-board205-queue" data-queue></div></aside>
+      <div class="setup-board205-right"><section class="card setup-board205-planning-header">
+      ${header}<p role="status" data-summary></p><strong data-placement role="alert"></strong>
+      <div class="setup-board205-actions">${button('SWITCH','Open Takedown catalog')}${button('PICKS','Takedown Pick List')}${button('WORK','Perform Work')}${button('REFRESH','Refresh')}
+      <label><input type="checkbox" checked data-empty> Empty days</label></div></section>
+      <section class="card setup-board205-board"><div class="setup-board205-board-heading"><div class="setup-board205-board-title-row">
+      <h3>Rolling Work Days</h3><strong class="setup-board205-current-day" data-current-day></strong><label class="setup-board205-scheduled-search">Find scheduled task<input data-find type="search" placeholder="Stage, task name, or Captain"></label></div></div>
+      <div class="setup-board205-days" data-list></div></section></div></div></div>`}
+
+    <dialog class="setup-board205-dialog"><form><h2></h2><div data-fields></div>
+      <p role="alert"></p><menu><button type="button" data-close>Cancel</button><button type="submit">Save</button></menu>
+    </form></dialog></div>`;
+  const stage = root.querySelector('[data-stage]');
+  const list = root.querySelector('[data-list]');
+  const dialog = root.querySelector('dialog');
+  const form = dialog.querySelector('form');
+  // Offer only missing definitions. Opening a tab is read-only.
+  const starters = data.stages.map(s => {
+    const existing = new Set(data.tasks.filter(t=>t.stage_id===s.stage_id).map(t=>t.phase));
+    const names = [];
+    if (Number(s.source_count)>0) {
+      if (!existing.has('CORDS')) names.push('Collect power cords into original kits');
+      if (!existing.has('PANELS')) names.push('Take down and pack panels');
+    }
+    if (!existing.has('NETWORK')) names.push('Technician · Network cables');
+    return {...s,names};
+  }).filter(s=>s.names.length);
+  const missing = starters.reduce((n,s)=>n+s.names.length,0);
+  const calendar = [];
+  for (const cursor=new Date(Date.UTC(year+1,0,1)); calendar.length<10; cursor.setUTCDate(cursor.getUTCDate()+1)) {
+    if (cursor.getUTCDay()!==0) calendar.push(cursor.toISOString().slice(0,10));
+  }
+  // Build from the entire assignment list so filtering cannot drop hidden work.
+  function shiftRows(t){
+    return data.tasks.filter(x=>x.scheduled && x.work_date===t.work_date && x.shift===t.shift &&
+      x.captain_person_id===t.captain_person_id && x.staffing_class===t.staffing_class).sort(tdOrder);
+  }
+  function arrows(t){
+    if(!t.scheduled||!writable)return '';
+    const rows=shiftRows(t), i=rows.indexOf(t);
+    if(rows.length<2)return '';
+    return [-1,1].map(n=>`<button type="button" class="small secondary" data-step="${n}"
+      aria-label="Move ${esc(t.task_name)} ${n<0?'up':'down'} in shift" ${rows[i+n]?'':'disabled'}>${n<0?'↑':'↓'}</button>`).join('');
+  }
+  async function moveWithinShift(t,to){
+    if(!current()||pending||!writable)return;
+    const rows=shiftRows(t), from=rows.indexOf(t);
+    if(from<0||from===to||!rows[to])return;
+    rows.splice(to,0,rows.splice(from,1)[0]);
+    pending=true;
+    feedback.textContent='Saving shift order…';
+    try{
+      await api(endpoint,commandOptions('POST',{operation:'TAKEDOWN',season_year:year,action:'REORDER',
+        task_id:t.task_id,rows:rows.map(x=>({id:x.task_id,revision:x.plan_revision}))}));
+      if(current())await board205LoadTakedown(view,true);
+    }catch(err){feedback.textContent=err.message;}
+    finally{pending=false;}
+  }
+  const matches=(t,q)=>[t.stage_name,t.phase,t.task_name,t.task_snapshot?.task_name,t.instructions,t.specialist,
+    t.phase==='NETWORK'&&year===2026?'Rich':'',captain(t.captain_person_id)].join(' ').toLowerCase().includes(q);
+  const taskLabel=t=>'Task '+t.task_id+' · '+t.task_name;
+  const card = t => {
+    const assigned = t.scheduled;
+    const task = assigned ? t.task_snapshot : t;
+    const specialist = t.staffing_class === 'TECHNICIAN';
+    const owner = task.specialist || (t.phase === 'NETWORK' && year === 2026 ? 'Rich' : 'Unassigned');
+    const details = [task.crew ? task.crew + (specialist ? ' technician(s)' : ' people estimated') : (specialist?'':'Crew estimate TBD'),task.minutes ? tdDuration(task.minutes) : '',task.equipment].filter(Boolean);
+    return `<article class="td-task ${assigned?'setup-board205-assignment':'setup-board205-task-card'}" draggable="${Boolean(writable && t.active && t.progress!==100)}" data-drag="${t.task_id}">
+      <strong>Task ${t.task_id} · ${esc(task.task_name)}</strong>${!t.active ? ' · Retired' : ''}
+      <div class="setup-board205-meta">${esc(t.stage_name)} · Stage-level</div>
+      ${specialist ? `<strong class="td-specialist">Technician · ${t.phase==='NETWORK'?'Network cables':'Controllers'} · ${esc(owner)}</strong>` : ''}
+      <div class="setup-board205-meta">${esc(details.join(' · '))}</div>
+      ${task.instructions?`<div class="setup-board205-meta"><strong>Reusable notes:</strong> ${esc(task.instructions)}</div>`:''}
+      ${assigned ? `<strong>${esc(tdStatus(t))}</strong>${specialist?'':'<div>Planned crew incl. Captain · '+(t.planned_count||'TBD')+'</div>'}<div>${specialist ? 'No volunteer crew' : esc(captain(t.captain_person_id)) + ' · Deliver by ' + esc(t.delivery_date)}</div>
+        ${task.revision !== t.revision ? '<strong>Catalog changed since scheduling</strong>' : ''}` : ''}
+      <div class="td-actions">${arrows(t)}${!writable ? '' :
+        (t.active && t.progress!==100 ? button('SCHEDULE',assigned ? 'Reschedule' : 'Schedule',t.task_id) : '') +
+        (assigned && !t.progress ? button('UNSCHEDULE','Unschedule',t.task_id) : '')}</div></article>`;
+  };
+  const board=root.querySelector('.setup-board205-board');
+  function updateDay(){
+    if(board && current())board205ShowDay(board.querySelector('.setup-board205-board-heading'),
+      board.querySelector('[data-current-day]'),board,[...list.querySelectorAll('[data-work-day]')],'No matching days');
+  }
+  if(board){
+    board.onscroll=updateDay;
+    list.addEventListener('toggle',updateDay,true);
+    // Bind once per pane, detach window listeners when it is replaced.
+    root.tdEvents?.abort();
+    root.tdEvents=new AbortController();
+    for(const type of ['resize','scroll']) window.addEventListener(type,updateDay,{passive:true,signal:root.tdEvents.signal});
+  }
+  function render() {
+    tdStage = stage.value;
+    const tasks = data.tasks.filter(t => matches(t,query.value.trim().toLowerCase()) && (!tdStage || String(t.stage_id) === tdStage) && (catalog || t.active || t.scheduled));
+
+    const technicians = tasks.filter(t => t.staffing_class==='TECHNICIAN');
+    const regular = tasks.filter(t => t.staffing_class!=='TECHNICIAN');
+    const planned = regular.filter(t => t.scheduled);
+    root.querySelector('[data-summary]').textContent = catalog ? tasks.length + ' saved reusable tasks · ' + missing + ' suggested across all Stages' :
+      planned.length + ' regular tasks scheduled · ' + (regular.length - planned.length) + ' need scheduling · ' + technicians.filter(t=>t.scheduled).length + '/' + technicians.length + ' technician tasks scheduled · '+ tasks.filter(t=>t.complete).length+' complete · '+tasks.filter(t=>t.progress===100&&!t.complete).length+' awaiting packing';
+    const suggestions = starters.filter(s=>!tdStage || String(s.stage_id)===tdStage);
+    const seed = !suggestions.length ? '' : `<section class="td-day"><h3>Suggested Stage tasks · not saved</h3>
+      <p>Cords are listed first for planning. Cords and panels can be scheduled separately or together. Network work is separate. Add controller work where needed.</p>
+      ${writable ? button('INITIALIZE','Save '+missing+' missing tasks across all Stages') : ''}
+      <details ${catalog && !tasks.length ? 'open' : ''}><summary>Review suggested work by Stage</summary>
+      <div class="td-cards">${suggestions.map(s=>`<article class="td-task"><strong>${esc(s.stage_name)}</strong>
+        ${s.names.map(n=>'<div>'+esc(n)+'</div>').join('')}</article>`).join('')}</div></details></section>`;
+    if (catalog) {
+      const closed = new Set([...list.querySelectorAll('details[data-group]:not([open])')].map(d=>d.dataset.group));
+      const expanded = key => !closed.has(key) ? 'open' : '';
+      list.innerHTML = seed + data.stages.map(s=>{
+        const rows=tasks.filter(t=>t.stage_id===s.stage_id);
+        if (!rows.length) return '';
+        const id=s.stage_id;
+        return `<details class="library-stage next-stage-group" data-group="${id}" ${expanded(String(id))}>
+          <summary class="library-stage-heading">Stage ${esc(s.stage_name.split('-')[0])} — ${esc(s.stage_name)}
+          ${button('PRINT','Print Stage',id)}<span class="next-count">${rows.length} tasks</span></summary>
+          <div class="next-stage-body"><details class="next-scope-group" data-group="scope${id}" ${expanded('scope'+id)}>
+          <summary>Stage-level / General <span class="next-count">${rows.length} tasks</span></summary>
+          <div class="next-scope-dropzone"><div class="library-actions">${writable?button('HERE','Add Task Here',id):''}</div>
+          ${rows.map(t=>`<div class="library-task next-task-row">
+            <div class="library-order">${10*(data.tasks.filter(a=>a.stage_id===id).indexOf(t)+1)}</div>
+            <div class="next-task-main"><strong>${esc(t.task_name)}</strong><div class="task-meta">Task ${t.task_id} · ${esc(t.phase)}${t.active?'':' · retired'}</div></div>
+            <div class="task-meta">${t.staffing_class==='TECHNICIAN'?'Technician · '+esc(t.specialist || (t.phase==='NETWORK'&&year===2026?'Rich':'Unassigned')):'No prerequisite'}</div>
+            <div class="library-actions">${t.phase==='CORDS'?'Kits':t.phase==='PANELS'?'Containers':''}
+            ${writable && t.staffing_class!=='TECHNICIAN'?button('CREATE','Copy',t.task_id):''}${writable?button('EDIT','Open',t.task_id):''}</div>
+          </div>`).join('')}</div></details></div></details>`;
+      }).join('') || '<p>No matching tasks.</p>';
+      return;
+    }
+    const days = [...new Set([...calendar,...data.tasks.filter(t=>t.scheduled).map(t=>t.work_date)])].sort();
+    const sort=root.querySelector('[data-sort]').value;
+    const queue=regular.filter(t=>!t.scheduled);
+    if(sort==='Task name') queue.sort((a,b)=>a.task_name.localeCompare(b.task_name));
+    if(sort==='Minimum crew') queue.sort((a,b)=>(a.crew??Infinity)-(b.crew??Infinity));
+    root.querySelector('[data-queue]').innerHTML=seed+queue.map(card).join('')+(queue.length?'':'No matching unscheduled tasks.');
+    const find=root.querySelector('[data-find]').value.trim().toLowerCase();
+    const specialistLane=`<details class="next-scope-group" ${list.querySelector('details[open]')?'open':''}><summary>Technician work · Network cables and controllers · ${technicians.length}</summary>
+      ${technicians.map(t=>(t.scheduled?esc(t.work_date)+' · '+esc(t.shift):'Needs scheduling')+card(t)).join('')}</details>`;
+    // Count each Captain once in each shift, even across several Stage assignments.
+    function crewField(work,key,h){
+      const t=work.find(t=>t.shift===h && t.staffing_class!=='TECHNICIAN' && (t.captain_person_id||'TBD')===key);
+      if(!t)return '';
+      return `<label>${h} Crew w/Captain<input data-count-for="${t.task_id}" type="number" min="1" placeholder="Crew TBD" value="${t.planned_count||''}" ${writable?'':'disabled'}></label>`;
+    }
+    function shiftText(work,h){
+      const tasks=work.filter(t=>t.shift===h);
+      const counts=new Map(tasks.filter(t=>t.staffing_class!=='TECHNICIAN').map(t=>[t.captain_person_id,t.planned_count]));
+      const sizes=[...counts.values()];
+      return h+' · '+tasks.length+' tasks · '+(sizes.length && !sizes.some(Boolean)?'Crew TBD':sizes.reduce((n,x)=>n+(x||0),0)+' volunteers'+(sizes.some(x=>!x)?' · staffing incomplete':''));
+    }
+    list.innerHTML=specialistLane+days.map((day,i)=>{
+      const work=tasks.filter(t=>t.scheduled && t.work_date===day && matches(t,find));
+      if(!work.length && (find || !root.querySelector('[data-empty]').checked)) return '';
+      const shifts=['AM','PM'];
+      const groups=[...new Set(work.map(group))];
+      function group(t){return t.staffing_class==='TECHNICIAN'?'TECH':t.captain_person_id||'TBD';}
+      const weekday=new Date(day+'T12:00:00Z').toLocaleDateString('en-US',{weekday:'short',timeZone:'UTC'}).toUpperCase();
+      return `<section class="setup-board205-day" data-work-day="${day}" data-day-label="TAKEDOWN DAY ${i+1} · ${weekday} · ${day}">
+        <div class="setup-board205-day-header"><strong>TAKEDOWN DAY ${i+1} · ${weekday} · ${day}</strong>
+        <span class="setup-board205-badge">${work.length?'PLANNED':'EMPTY'}</span></div>
+        <div class="td-staff">${shifts.map(h=>shiftText(work,h)).join(' · ')}</div>
+        <div class="setup-board205-table-wrap"><div class="setup-board205-grid">
+        <div class="setup-board205-grid-head">Crew / Captain / Volunteers</div><div class="setup-board205-grid-head">AM</div><div class="setup-board205-grid-head">PM</div>
+        ${writable?`<div class="setup-board205-new-crew-row"><div class="setup-board205-new-crew-label">+ New Crew</div>
+        ${shifts.map(h=>`<button class="setup-board205-new-crew-drop secondary" data-slot="${day}" data-shift="${h}">Drop here · New ${h} Crew</button>`).join('')}</div>`:''}
+        ${groups.map((key,j)=>{
+          const letter=String.fromCharCode(65+j);
+          return `<div class="setup-board205-crew-row"><div class="setup-board205-crew-label" data-crew-letter="${letter}">
+          <strong>${key==='TECH'?'Technicians':'Crew '+letter+' · '+esc(captain(key))}</strong>
+          ${key==='TECH'?'':`<div class="setup-board205-crew-counts">${shifts.map(h=>crewField(work,key,h)).join('')}</div><small role="status"></small>`}</div>
+          ${shifts.map(h=>`<div class="setup-board205-cell" data-crew-letter="${letter}" data-slot="${day}" data-shift="${h}" data-crew="${key}">
+            ${writable?`<button type="button" class="small secondary" data-add-slot>+ ${h} task</button>`:''}
+            ${work.filter(t=>group(t)===key && t.shift===h).sort(tdOrder).map(card).join('')}</div>`).join('')}</div>`;
+        }).join('')}</div></div></section>`;
+    }).join('');
+    updateDay();
+  }
+  for(const tab of root.querySelectorAll('[data-td-pane]')) tab.onclick=()=>{
+    requestAnimationFrame(updateDay);
+    root.querySelector('.setup-board205-main').dataset.tabletPane=tab.dataset.tdPane;
+    for(const node of root.querySelectorAll('[data-td-pane]')) node.setAttribute('aria-pressed',String(node===tab));
+  };
+  const query=root.querySelector('[data-query]');
+  query.oninput=render;
+  for(const node of root.querySelectorAll('[data-sort],[data-empty],[data-find]')) node.oninput=render;
+  // Share Setup edge scrolling. Keep the dragged Takedown ID out of Setup's assignment state.
+  let dragged=null, target=null, pending=false;
+  const feedback=root.querySelector('[data-placement]');
+  function accepts(slot,t){
+    return slot && t && (!slot.dataset.crew ||
+      (slot.dataset.crew==='TECH')===(t.staffing_class==='TECHNICIAN'));
+  }
+  function highlight(slot){
+    if(target===slot)return;
+    target?.classList.remove('drop-target');
+    target=slot;
+    target?.classList.add('drop-target');
+  }
+  function finishDrag(){
+    highlight(null);
+    dragged=null;
+    board205StopAutoScroll();
+    root.querySelector('.dragging')?.classList.remove('dragging');
+  }
+  root.onchange=async event=>{
+    const input=event.target.closest('[data-count-for]');
+    if(!input || !writable || !current())return;
+    const t=data.tasks.find(t=>t.task_id===Number(input.dataset.countFor));
+    const status=input.closest('.setup-board205-crew-label').querySelector('small');
+    if(!input.reportValidity()||pending){input.value=t.planned_count||'';return;}
+    input.disabled=pending=true;
+    status.textContent='Saving…';
+    try{
+      await tdFieldSave(year,t,'STAFF',{headcount:input.value?Number(input.value):null,staff_revision:t.staff_revision||0});
+      if(current())await board205LoadTakedown(view,true);
+    }catch(err){status.textContent=err.message;input.value=t.planned_count||'';}
+    finally{input.disabled=pending=false;}
+  };
+  root.ondragstart=e=>{
+    const row=e.target.closest('[data-drag]');
+    if(!row || pending || !current() || !writable)return;
+    dragged=data.tasks.find(t=>t.task_id===Number(row.dataset.drag) && t.active);
+    if(!dragged)return;
+    e.dataTransfer.effectAllowed='move';
+    e.dataTransfer.setData('application/x-msb-takedown',row.dataset.drag);
+    row.classList.add('dragging');
+  };
+  root.ondragend=finishDrag;
+  root.ondragleave=e=>{
+    if(!root.contains(e.relatedTarget)){highlight(null);board205StopAutoScroll();}
+  };
+  root.ondragover=e=>{
+    if(!dragged)return;
+    const slot=e.target.closest('[data-slot]');
+    const pane=e.target.closest('.setup-board205-board,.setup-board205-backlog');
+    board205AutoScrollPane(pane,e,()=>Boolean(dragged && current()));
+    if(!accepts(slot,dragged)){highlight(null);return;}
+    e.preventDefault();
+    e.dataTransfer.dropEffect='move';
+    highlight(slot);
+  };
+  function destination(slot,t){
+    const key=slot.dataset.crew;
+    const day=slot.dataset.slot;
+    // A same-day shift move must not change an earlier material request.
+    const delivery=t.scheduled && t.delivery_date<t.work_date && t.delivery_date<=day ? t.delivery_date : null;
+    return {work_date:day,shift:slot.dataset.shift,delivery_date:delivery,
+      captain_person_id:key ? (Number(key)||null) : (t.captain_person_id||null)};
+  }
+  function openSlot(slot,t){
+    editTask(null,'SCHEDULE',t);
+    for(const [name,value] of Object.entries(destination(slot,t))){
+      if(form.elements[name]) form.elements[name].value=value??'';
+    }
+    form.elements.work_date.onchange?.();
+  }
+  root.ondrop=async e=>{
+    const slot=e.target.closest('[data-slot]');
+    const t=dragged;
+    finishDrag();
+    if(!accepts(slot,t) || pending || !current() || !writable)return;
+    e.preventDefault();
+    e.stopPropagation();
+    // As in Setup, an existing crew is already a complete destination.
+    // Review changed catalog snapshots or a new Captain before saving.
+    if(!slot.dataset.crew || (t.scheduled && t.task_snapshot.revision!==t.revision)){
+      openSlot(slot,t);
+      return;
+    }
+    const dest=destination(slot,t);
+    if(t.scheduled && t.work_date===dest.work_date && t.shift===dest.shift &&
+      (t.captain_person_id||null)===dest.captain_person_id){
+      const target=e.target.closest('[data-drag]');
+      const rows=shiftRows(t);
+      return moveWithinShift(t,target?rows.findIndex(x=>x.task_id===Number(target.dataset.drag)):rows.length-1);
+    }
+    pending=true;
+    feedback.textContent='Saving '+t.task_name+'…';
+    try{
+      await api(endpoint,commandOptions('POST',{operation:'TAKEDOWN',season_year:year,
+        action:'SCHEDULE',task_id:t.task_id,stage_id:t.stage_id,revision:t.revision,
+        plan_revision:t.plan_revision,...dest}));
+      if(current())await board205LoadTakedown(view,true);
+    }catch(error){
+      feedback.textContent=error.message;
+    }finally{pending=false;}
+  };
+
+  stage.onchange = render;
+  if(prior){
+    query.value=prior.query;
+    root.querySelector('[data-find]').value=prior.find;
+    root.querySelector('[data-sort]').value=prior.sort;
+    root.querySelector('[data-empty]').checked=prior.empty;
+    root.querySelector('[data-td-pane="'+prior.pane+'"]').click();
+  }
+  render();
+  if(prior){
+    list.querySelector('details').open=prior.tech;
+    board.scrollTop=prior.board;
+    root.querySelector('.setup-board205-backlog').scrollTop=prior.queue;
+    updateDay();
+  }
+  root.querySelector('[data-close]').onclick = () => dialog.close();
+  // Save against the version opened. Never replay an edit across a season change.
+  root.onclick = event => {
+    if(pending)return;
+    const step=event.target.closest('[data-step]');
+    if(step){
+      const t=data.tasks.find(x=>x.task_id===Number(step.closest('[data-drag]').dataset.drag));
+      if(t)void moveWithinShift(t,shiftRows(t).indexOf(t)+Number(step.dataset.step));
+      return;
+    }
+    const slot = event.target.closest('button[data-slot],[data-add-slot]')?.closest('[data-slot]');
+    if (slot && writable && current() && !dialog.open) {
+      const options = data.tasks.filter(t=>accepts(slot,t) && matches(t,query.value.trim().toLowerCase()) && t.active && !t.scheduled && (!tdStage || String(t.stage_id)===tdStage));
+      dialog.querySelector('h2').textContent = slot.dataset.slot+' · '+slot.dataset.shift;
+      form.querySelector('[data-fields]').innerHTML = options.length ?
+        '<label>Unscheduled task<select name="choice">'+options.map(t=>
+        '<option value="'+t.task_id+'">'+esc(t.stage_name)+' · '+(t.staffing_class==='TECHNICIAN'?'Technician · ':'')+esc(taskLabel(t))+'</option>').join('')+'</select></label>' :
+        'No unscheduled tasks here. Save starter tasks or choose another Stage.';
+      form.querySelector('[role=alert]').textContent='';
+      const next=form.querySelector('[type=submit]');
+      next.textContent='Continue';
+      next.disabled=!options.length;
+      form.onsubmit=e=>{
+        e.preventDefault();
+        const selected=form.elements.choice.value;
+        // Keep focus in this dialog while moving from the picker to the assignment.
+        openSlot(slot,options.find(t=>t.task_id===Number(selected)));
+      };
+      dialog.showModal();
+      return;
+    }
+    const b = event.target.closest('button[data-td]');
+    if (!b || !current() || dialog.open) return;
+    let action = b.dataset.td;
+    if(action==='CLEAR'){stage.value=query.value='';render();return;}
+    if(action==='EXPAND'||action==='COLLAPSE'){
+      list.querySelectorAll('details[data-group]').forEach(d=>d.open=action==='EXPAND');
+      return;
+    }
+    if(action==='PRINT'){
+      event.preventDefault();
+      const closed=[...list.querySelectorAll('details:not([open])')];
+      closed.forEach(d=>d.open=true);
+      const other=[...list.querySelectorAll('.library-stage')].filter(d=>b.dataset.key && d.dataset.group!==b.dataset.key);
+      other.forEach(d=>d.hidden=true);
+      try { window.print(); } finally {other.forEach(d=>d.hidden=false);closed.forEach(d=>d.open=false);}
+      return;
+    }
+    if(action==='WORK'){
+      void navigateSetupView('perform').then(ok=>{if(ok)document.getElementById('td-perform-tab')?.click();});
+      return;
+    }
+    if (action === 'PICKS') {
+      window.location.href='pick-list/?operation=TAKEDOWN&season_year='+year;
+      return;
+    }
+    if (action === 'SWITCH') return void navigateSetupView(catalog ? 'td-board' : 'td-catalog');
+    if (action === 'REFRESH') return void board205LoadTakedown(view);
+    if (!writable) return;
+    editTask(b,action);
+  };
+  function editTask(b,action,selected=null) {
+    if(!current() || !writable) return;
+    const t = selected || (action==='HERE'?{stage_id:Number(b.dataset.key)}:data.tasks.find(row=>row.task_id===Number(b.dataset.key)) || {});
+    if(action==='HERE') action='CREATE';
+    const save = form.querySelector('[type=submit]');
+    const message = form.querySelector('[role=alert]');
+    const assigned = t.scheduled;
+    save.disabled = false;
+    save.textContent = 'Save';
+    message.textContent = '';
+    const verb=b?.textContent || (t.scheduled?'Reschedule':'Schedule');
+    dialog.querySelector('h2').textContent = t.task_id ? verb+' · '+t.stage_name+' · '+taskLabel(t) : verb;
+    if(action==='SCHEDULE')save.textContent='Save Task '+t.task_id;
+    const stageField = `<label>Stage<select required name="stage_id"><option value="">Choose Stage</option>
+      ${options(data.stages,'stage_id','stage_name',t.stage_id || stage.value)}</select></label>`;
+    const fields = action === 'INITIALIZE' ? '<p>Save '+missing+' missing reusable tasks across all Stages, including those outside this filter? Existing edits and schedules will be kept. No dates or crews will be assigned.</p>' :
+      action === 'NETWORK_ALL' ? '<p>Add a specialist task at every Stage, including those outside this filter. Existing edits are preserved. No work is scheduled automatically.</p>' :
+      action === 'CONTROLLERS' ? stageField + '<p>Technician · Controllers. Add once for this Stage. No technician is assigned automatically.</p>' :
+      action === 'PAIR' ? stageField + '<p>Add missing cords and panels tasks. Existing edits are preserved.</p>' :
+      action === 'UNSCHEDULE' ? '<p>Remove this annual assignment and keep the reusable task?</p>' :
+      action === 'SCHEDULE' ? `<div class="setup-board205-form-grid">
+        <label>Work day<input type="date" required name="work_date" value="${assigned ? t.work_date : ''}"></label>
+        <label>Shift<select name="shift"><option>AM</option><option ${assigned && t.shift==='PM' ? 'selected' : ''}>PM</option></select></label>
+        <label>Captain<select name="captain_person_id"><option value="">Captain TBD</option>${captainChoices(t)}</select></label>
+        ${t.staffing_class==='TECHNICIAN'?'':'<label>Planned crew including Captain<input type="number" min="1" name="headcount" placeholder="Crew TBD"><small>Shared by this Captain and shift</small></label>'}
+        <label>Deliver by (blank uses work day)<input type="date" name="delivery_date" value="${assigned ? t.delivery_date : ''}"></label></div>
+        <p>Use the current catalog instructions and estimates. Sundays are excluded.</p>` :
+      `${action==='CREATE' ? stageField : esc(t.stage_name)}
+       <label>Task name<input name="task_name" maxlength="180" required value="${esc(t.task_name || '')}${action==='CREATE' && t.task_name ? ' copy' : ''}"></label>
+       <label>Instructions<textarea name="instructions" rows="4">${esc(t.instructions || '')}</textarea></label>
+       <label>Lift and equipment notes<input name="equipment" value="${esc(t.equipment || '')}"></label>
+       <div class="setup-board205-form-grid"><label>Crew<input type="number" min="1" name="crew" value="${t.crew || ''}"></label>
+       ${tdTimeFields(t.minutes)}</div>
+       ${action==='EDIT' ? `<label><input type="checkbox" name="active" ${t.active ? 'checked' : ''}> Active for future scheduling</label>` : ''}`;
+    form.querySelector('[data-fields]').innerHTML = fields;
+    if (t.staffing_class === 'TECHNICIAN') {
+      // A Captain is not a proxy for a specialist. Preserve the separate work lane.
+      form.elements.captain_person_id?.closest('label').remove();
+      form.elements.delivery_date?.closest('label').remove();
+      if (form.elements.crew) form.elements.crew.closest('label').firstChild.textContent = 'Technicians';
+      message.textContent = t.phase==='CONTROLLERS' ? 'Technician · Controllers · Unassigned' : 'Technician · Network cables' + (year===2026 ? ' · Rich' : '');
+    }
+    // A destination crew owns one count, even when several cards share it.
+    const size=form.elements.headcount;
+    let staffing;
+    if(size){
+      const f=form.elements;
+      let entered;
+      size.oninput=()=>{entered=size.value;};
+      const sync=()=>{
+        staffing=(data.staffing||[]).find(s=>s.day===f.work_date.value &&
+          s.shift===f.shift.value && s.captain===Number(f.captain_person_id.value));
+        size.value=staffing ? (staffing.count??'') : (entered??(assigned?t.planned_count:t.crew)??'');
+      };
+      f.work_date.onchange=f.shift.onchange=f.captain_person_id.onchange=sync;
+      sync();
+    }
+    form.onsubmit = async e => {
+      e.preventDefault();
+      if (!current() || save.disabled) return;
+      const payload = {operation:'TAKEDOWN',season_year:year,action,task_id:t.task_id,stage_id:t.stage_id,
+        revision:t.revision,plan_revision:t.plan_revision,...Object.fromEntries(new FormData(form))};
+      for (const field of ['minutes','crew','captain_person_id','delivery_date']) if (payload[field]==='') payload[field]=null;
+      if(size){
+        if(!size.value || Number(size.value)===staffing?.count) delete payload.headcount;
+        else payload.staff_revision=staffing?.revision||0;
+      }
+      if(form.elements.hours)tdTotalMinutes(payload);
+      if (action==='EDIT') payload.active = form.elements.active.checked;
+      save.disabled = true;
+      for(const node of form.querySelectorAll('[data-fields] input,[data-fields] select')) node.disabled=true;
+      try {
+        await api(endpoint, commandOptions('POST',payload));
+        dialog.close();
+        if (current()) await board205LoadTakedown(view,true);
+      } catch (error) {
+        message.textContent = error.message;
+        for(const node of form.querySelectorAll('[data-fields] input,[data-fields] select')) node.disabled=false;
+        save.disabled = false;
+      }
+    };
+    if(!dialog.open) dialog.showModal();
+    else form.elements.work_date?.focus();
+  }
+}
+
+
+// #423 shares the Perform Work tabs, day grouping, assignment details and #061 operator identity.
+// Keep stored minutes unchanged while presenting the same units as Setup.
+function tdDuration(total){
+  if(!total)return '—';
+  return [Math.floor(total/60)?Math.floor(total/60)+' hr':'',total%60?total%60+' min':''].filter(Boolean).join(' ');
+}
+function tdTimeFields(total,actual=false){
+  return `<label>${actual?'Hours worked':'Estimated hours'}<input type="number" inputmode="numeric" min="0" ${actual?'max="24"':''} name="hours" placeholder="0" value="${total?Math.floor(total/60):''}"></label>
+    <label>${actual?'Minutes worked':'Estimated minutes'}<input type="number" inputmode="numeric" min="0" max="59" name="minutes" placeholder="0" value="${total?total%60:''}"></label>`;
+}
+function tdTotalMinutes(payload){
+  const total=Number(payload.hours)*60+Number(payload.minutes);
+  delete payload.hours;
+  payload.minutes=total||null;
+  return total;
+}
+function tdOrder(a,b){
+  // Unranked tasks retain catalog order after explicitly ordered work.
+  return (a.shift_position??Number.MAX_SAFE_INTEGER)-(b.shift_position??Number.MAX_SAFE_INTEGER);
+}
+function tdStatus(t){
+  if(t.complete)return 'Complete';
+  if(t.progress===100)return 'Work reported · awaiting packing';
+  return t.progress ? t.progress+'% · In progress' : 'Scheduled';
+}
+async function tdFieldSave(year,t,action,fields){
+  const result=await api('api/setup/scheduling-board/takedown/field',commandOptions('POST',{
+    ...fields,action,operation:'TAKEDOWN',season_year:year,task_id:t.task_id,plan_revision:t.plan_revision
+  }));
+  if(!result.saved)throw new Error('Save not confirmed. Refresh before retrying.');
+}
+let tdFieldRequest=0;
+async function tdRenderWork(host){
+  const esc=board205Esc, year=Number(appState.seasonYear),token=++tdFieldRequest;
+  const current=()=>token===tdFieldRequest&&year===Number(appState.seasonYear)&&!host.hidden;
+  const code=id=>'C'+String(id).padStart(3,'0');
+  const access=appState.access||{};
+  const manager=access.can_manage_setup;
+  const operator=manager||access.role_name==='Production Crew'||access.policy_names?.includes('Production Crew');
+  const prior=host.querySelector('[data-filter]')?.value;
+  const completed=host.querySelector('[data-completed]')?.checked;
+  host.innerHTML='<p>Loading Takedown work…</p>';
+  let board;
+  async function load(){
+    const data=(await api('api/setup/scheduling-board/takedown?season_year='+year)).board;
+    if(!current())return;
+    if(Number(data.session?.season_year)!==year)throw new Error('Check the season before reporting.');
+    board=data;
+  }
+  try{await load();}catch(error){if(current())host.textContent=error.message;return;}
+  if(!current())return;
+  const canWrite=operator&&!['COMPLETE','HISTORICAL_VERIFICATION'].includes(board.session.session_status);
+  // Reporting filters must still find historical assignments.
+  const reportingCaptains=new Map(board.captains.map(c=>[c.person_id,c.display_name]));
+  for(const t of board.tasks){
+    if(t.scheduled && t.captain_person_id && !reportingCaptains.has(t.captain_person_id))
+      reportingCaptains.set(t.captain_person_id,t.captain_display_name||'Person '+t.captain_person_id);
+  }
+  const owner=t=>t.staffing_class==='TECHNICIAN'?t.task_snapshot.specialist||'Technician':
+    reportingCaptains.get(t.captain_person_id)||'Captain TBD';
+  host.innerHTML=`<div class="section-title"><h2>Perform Takedown Work · ${year} show</h2>
+    <button type="button" data-reload>Refresh</button></div>
+    <div class="next-perform-toolbar"><label>Captain<select data-filter><option value="">All scheduled work</option>
+      ${[...reportingCaptains].map(([id,name])=>`<option value="${id}">${esc(name)}</option>`).join('')}
+      <option value="TECH">Technicians</option><option value="TBD">Captain TBD</option></select></label>
+      <label><input type="checkbox" data-completed> Show completed</label>
+      <label>Find task or Stage<input type="search" data-search></label></div>
+    <p data-count role="status"></p><div data-ready></div><div data-work></div>
+    <dialog class="setup-board205-dialog td-planning"><form><h2></h2><div data-fields></div>
+    <p role="alert"></p><menu><button type="button" data-close>Close</button><button type="submit">Save report</button></menu></form></dialog>`;
+  const get=q=>host.querySelector(q);
+  const filter=get('[data-filter]'),show=get('[data-completed]'),search=get('[data-search]');
+  const dialog=get('dialog'),form=get('form'),fields=get('[data-fields]'),error=get('[role=alert]');
+  const submit=get('[type=submit]');
+  filter.value=prior??'';
+  show.checked=Boolean(completed);
+  const unitText=u=>u.ready?'Ready for pickup':u.issue?'Exception':u.state==='READY'?'Recheck required':u.state==='CHECKED'?'Awaiting release':u.state==='OPEN'?'Checking':'Check packing';
+  function render(){
+    const tasks=board.tasks.filter(t=>t.scheduled);
+    const done=tasks.filter(t=>t.complete).length;
+    const waiting=tasks.filter(t=>!t.complete&&t.progress===100).length;
+    const visible=tasks.filter(t=>(show.checked||!t.complete)&&(!filter.value||filter.value===String(t.staffing_class==='TECHNICIAN'?'TECH':t.captain_person_id||'TBD'))&&
+      [t.stage_name,t.task_snapshot.task_name,owner(t),t.work_date,...(t.units||[]).map(u=>code(u.container_id))].join(' ').toLowerCase().includes(search.value.trim().toLowerCase()))
+      .sort((a,b)=>(a.work_date+a.shift).localeCompare(b.work_date+b.shift)||tdOrder(a,b));
+    get('[data-count]').textContent=tasks.length+' scheduled · '+done+' complete · '+(tasks.length-done)+' remaining · '+waiting+' awaiting packing · '+visible.length+' shown';
+    const ready=new Map();
+    for(const t of tasks)for(const u of t.units||[])if(u.ready)ready.set(u.container_id,u);
+    const pickup=get('[data-ready]');
+    const expanded=ready.size && (pickup.dataset.total!==String(ready.size)||pickup.querySelector('details[open]'));
+    pickup.dataset.total=String(ready.size);
+    pickup.innerHTML=`<details class="next-scope-group" ${expanded?'open':''}><summary class="${ready.size?'td-released':''}">Ready for pickup · ${ready.size} park-wide</summary>
+      ${[...ready.values()].map(u=>`<p><strong>${code(u.container_id)}</strong> ${esc(u.description)} · ${esc(u.pickup_spot)}</p>`).join('')}</details>`;
+    let last='';
+    get('[data-work]').innerHTML=visible.map(t=>{
+      const stamp=t.work_date+' · '+t.shift;
+      const title=last===stamp?'':`<h3>${stamp}</h3>`;
+      last=stamp;
+      // Packing and work reports are independent. A checked unit still needs release.
+      const units=t.units||[];
+      const left=units.filter(u=>!u.ready);
+      const hold=t.packing_required&&(!units.length||left.some(u=>!u.container_id||u.issue||
+        u.unexpected?.length||(!u.kit&&!u.expected?.length)||['READY','CHECKED'].includes(u.state)&&!u.accurate));
+      const release=left.some(u=>u.state==='CHECKED'&&u.accurate);
+      const state=t.complete?'COMPLETE':hold?'HOLD':release?'RELEASE':t.progress===100?'PACK':t.progress?'IN_PROGRESS':'SCHEDULED';
+      const status=hold?'Packing hold':release?'Checked · awaiting pickup release':tdStatus(t);
+      const action=hold?'Review packing':release?'Review for pickup':'Check Packing';
+      const currentUnits=units.filter(u=>u.container_id);
+      return title+`<details class="next-perform-task next-perform-assignment" data-job="${t.task_id}" data-state="${state}">
+        <summary><strong>${esc(t.stage_name)} · ${esc(t.task_snapshot.task_name)}</strong>
+          <span class="td-owner">${esc(owner(t))}</span>
+          <span class="next-perform-assignment-pills">
+            <span class="pill setup-work-status" data-work-status="${state}">${esc(status)}</span>
+            ${units.length?`<span class="td-unit-count">${units.length-left.length}/${units.length} ready</span>`:''}
+          </span>
+          <span class="td-work-actions">
+            ${canWrite && t.progress!==100?'<button type="button" class="small" data-report>Report Work</button>':''}
+            ${canWrite&&t.packing_required&&currentUnits.length&&left.length?`<button type="button" class="small" data-pack="">${action}</button>`:''}
+          </span></summary>
+        <p>${esc(t.task_snapshot.instructions)}</p>
+        <p>Planned crew ${t.planned_count||'—'} · ${tdDuration(t.task_snapshot.minutes)} estimated</p>
+        ${(t.reports||[]).map(r=>`<p>${esc(r.actual_date)} · ${esc(r.reporter_name)} · ${r.actual_crew} people · ${tdDuration(r.minutes)} · ${r.percent_done}% · ${esc(r.notes)}</p>`).join('')}
+
+        ${t.packing_required&&!t.units?.length?'<p>Hold · No material assignment for this Stage. Review with a Manager.</p>':''}
+        ${(t.units||[]).map(u=>u.container_id?`<p><button type="button" class="secondary" data-pack="${u.container_id}">${code(u.container_id)} · ${unitText(u)}</button> ${esc(u.description)}</p>`:'<p>Hold · Display without a Container.</p>').join('')}
+        </details>`;
+    }).join('')||'<p>No matching scheduled work.</p>';
+  }
+  filter.onchange=show.onchange=search.oninput=render;
+  get('[data-reload]').onclick=()=>tdRenderWork(host);
+  render();
+  let busy=false;
+  dialog.oncancel=e=>{if(busy)e.preventDefault();};
+  get('[data-close]').onclick=()=>{if(!busy)dialog.close();};
+  function open(t){
+    fields.onclick=fields.onkeydown=null;
+    dialog.classList.remove('td-scanning');
+    get('[data-close]').textContent='Close';
+    get('dialog h2').textContent=t.stage_name+' · '+t.task_snapshot.task_name;
+    error.textContent='';
+    submit.hidden=false;
+    form.onsubmit=e=>e.preventDefault();
+    dialog.showModal();
+  }
+  get('[data-work]').onclick=e=>{
+    const row=e.target.closest('[data-job]');
+    if(!row||!current()||busy)return;
+    const t=board.tasks.find(t=>t.task_id===Number(row.dataset.job));
+    if(e.target.closest('[data-report],[data-pack]'))e.preventDefault();
+    if(e.target.closest('[data-report]')){
+      open(t);
+      fields.innerHTML=`<div class="setup-board205-form-grid">
+        <label>Actual work date<input name="actual_date" required type="date" value="${t.work_date}"></label>
+        <label>Actual crew including Captain<input name="actual_crew" required type="number" min="1"></label>
+        ${tdTimeFields(null,true)}
+        <label>Overall percent done<input type="number" name="percent_done" required min="${t.progress||1}" max="100"></label></div>
+        <label>Notes or remaining work<textarea name="notes" maxlength="2000"></textarea></label>
+        ${t.packing_required?'100% records the work. The task stays open until all required units pass Check Packing and are ready for pickup.':''}`;
+      form.onsubmit=async event=>{
+        event.preventDefault();
+        if(busy||!current())return;
+        const report=Object.fromEntries(new FormData(form));
+        const minutes=tdTotalMinutes(report);
+        if(!Number.isInteger(minutes)||minutes<1||minutes>1440){
+          error.textContent='Enter between 1 minute and 24 hours for this report.';
+          return;
+        }
+        busy=submit.disabled=true;
+        try{
+          await tdFieldSave(year,t,'REPORT',report);
+          dialog.close();
+          await tdRenderWork(host);
+        }catch(err){error.textContent=err.message;}
+        finally{busy=submit.disabled=false;}
+      };
+    }else if(e.target.closest('[data-pack]')){
+      const id=Number(e.target.closest('[data-pack]').dataset.pack);
+      open(t);
+      submit.hidden=true;
+      packing(t.task_id,id);
+    }
+  };
+  function packing(taskId,id){
+    let scanned=false,queue=[],inFlight;
+    dialog.classList.add('td-scanning');
+    get('[data-close]').textContent='Cancel';
+    get('dialog h2').textContent='Check Packing · '+get('dialog h2').textContent;
+    const scanInput=label=>`<label class="td-scan-prompt">${label}<input data-scan autocomplete="off" autocapitalize="off" inputmode="none" enterkeyhint="done"></label>`;
+    // Start at the task when no row was selected. Never infer the unit from a Display.
+    const hint='<small>Online scanner · Cancel keeps saved scans and exits without changing release status.</small>';
+    const action=(a,name)=>`<button type="button" data-command="${a}">${name}</button>`;
+    function paint(){
+      const t=board.tasks.find(t=>t.task_id===taskId);
+      if(!id){
+        fields.innerHTML=scanInput('Scan the Container or Kit first')+hint+
+          t.units.filter(u=>u.container_id).map(u=>`<p>${code(u.container_id)} · ${esc(u.description)} · ${unitText(u)}</p>`).join('');
+        get('[data-scan]').focus();
+        return;
+      }
+      const u=t?.units?.find(u=>u.container_id===id);
+      if(!u){fields.textContent='Assignment changed. Refresh.';return;}
+      const authorized=manager||Boolean(t.captain_person_id && t.captain_person_id===access.captain_person_id);
+      const editing=canWrite&&scanned&&u.state==='OPEN';
+      const wrong=u.seen.filter(d=>!u.expected.some(x=>x.id===d));
+      fields.innerHTML=`<h3>${code(id)} · ${esc(u.description)} · ${unitText(u)}</h3>
+        ${canWrite && (!scanned||editing&&!u.kit)?scanInput(scanned?'Scan each Display':'Scan '+code(id)+' first'):''}
+        ${hint}
+        ${!u.kit?`<p><strong>${u.expected.filter(d=>u.seen.includes(d.id)).length} of ${u.expected.length} Displays scanned</strong></p>`:''}
+        <div class="td-manifest">
+        ${u.kit?'Captain confirms the entire repacked kit.':u.expected.map(d=>`<div>${u.seen.includes(d.id)?'✓':'Missing'} · Display ${d.id} · ${esc(d.name)}</div>`).join('')||'<strong>Hold · No Display manifest. Manager review required.</strong>'}
+        </div>
+        ${wrong.map(d=>{const x=u.unexpected.find(item=>item.id===d);return `<p>Wrong Display ${d} · ${esc(x?.name||'Unknown')} · ${x?.home?code(x.home):'Check assignment'}
+          ${editing?`<button type="button" data-remove="${d}">Physically removed</button>`:''}</p>`;}).join('')}
+        ${editing&&!u.kit&&!wrong.length&&!u.issue&&!u.accurate&&u.expected.length&&u.expected.every(x=>u.seen.includes(x.id))?'<p>Check other Containers for duplicate placement. Remove the wrong item and rescan it here.</p>':''}
+        ${u.issue?'<strong>Hold · '+esc(u.issue)+'</strong>':''}
+
+        ${editing&&u.kit&&authorized&&!u.kit_confirmed?action('KIT','Confirm filled kit'):''}
+        ${editing&&u.kit_confirmed?'Kit confirmed':''}
+        ${canWrite && scanned?`<label>${u.state==='CHECKED'?'Pickup spot for release, or reason to reopen':'Exception, removal or reopening note'}<input data-note maxlength="500"></label>
+        ${editing?(!u.issue?action('ISSUE','Mark exception'):authorized?action('RESOLVE','Resolve exception'):'')+(u.accurate?action('END_CHECK','End check'):''):''}
+        ${authorized&&u.state==='CHECKED'&&u.accurate?action('READY','Ready for pickup'):''}
+        ${authorized&&['READY','CHECKED'].includes(u.state)?action('REOPEN','Reopen check'):''}`:''}`;
+      get('[data-scan]')?.focus();
+    }
+    // Serialize keyboard-wedge scans. Never call a queued or failed scan saved.
+    async function record(op,display_id,notes){
+      if(!current()||!dialog.open)return;
+      queue.push({op,display_id,notes});
+      if(busy)return;
+      busy=true;
+      get('[data-close]').disabled=true;
+      try{
+        while(queue.length){
+          const entry=queue.shift();
+          inFlight=entry.display_id||entry.op;
+          const t=board.tasks.find(t=>t.task_id===taskId);
+          const u=t.units.find(u=>u.container_id===id);
+          const duplicate=entry.op==='SCAN' && u.seen.includes(entry.display_id);
+          error.textContent='Saving…';
+          await tdFieldSave(year,t,entry.op,{container_id:id,check_revision:u.revision,display_id:entry.display_id,notes:entry.notes});
+          await load();
+          if(!current())return;
+          scanned=entry.op!=='REOPEN';
+          error.textContent=duplicate?'Duplicate scan · counted once':'Saved';
+        }
+        // Keep any partial barcode if a response arrives between wedge keystrokes.
+        const partial=get('[data-scan]')?.value || '';
+        paint();
+        if(partial && get('[data-scan]'))get('[data-scan]').value=partial;
+        render();
+      }catch(err){
+        error.textContent=err.message+' · Refresh and verify before continuing. Unconfirmed entries: '+[inFlight,...queue.map(x=>x.display_id||x.op)].join(', ');
+        queue=[];
+      }finally{busy=false;get('[data-close]').disabled=false;}
+    }
+    fields.onclick=e=>{
+      const b=e.target.closest('button');
+      if(!b||busy)return;
+      const op=b.dataset.command||'REMOVE';
+      const note=get('[data-note]')?.value.trim();
+      if(['READY','ISSUE','RESOLVE','REMOVE','REOPEN'].includes(op)&&!note){error.textContent='Enter the pickup spot or note first.';return;}
+      void record(op,Number(b.dataset.remove)||null,note);
+    };
+    fields.onkeydown=e=>{
+      if(!['Enter','Tab'].includes(e.key)||!e.target.matches('[data-scan]')||!e.target.value.trim())return;
+      e.preventDefault();
+      const raw=e.target.value.trim();
+      e.target.value='';
+      const match=raw.match(/^(?:https?:\/\/[^/]+\/scan\/)?(CONT|DISP)[:/](\d+)\/?$/i);
+      if(!match){error.textContent='Scan a Container or Display QR label.';return;}
+      const n=Number(match[2]);
+      if(!Number.isSafeInteger(n)||n<=0){error.textContent='Invalid label';return;}
+      // Wedge readers can send the first Display before BEGIN_CHECK returns.
+      // Queue behind that write only. A failed begin discards the queue.
+      if(!scanned&&busy&&inFlight==='BEGIN_CHECK'&&match[1].toUpperCase()==='DISP'){
+        if(!board.tasks.find(t=>t.task_id===taskId).units.find(u=>u.container_id===id)?.kit)void record('SCAN',n,null);
+        return;
+      }
+      if(!scanned){
+        const assigned=board.tasks.find(t=>t.task_id===taskId).units;
+        if(match[1].toUpperCase()!=='CONT'||(id && n!==id)||!assigned.some(u=>u.container_id===n)){
+          error.textContent=id?'Scan '+code(id)+' first.':'Scan a Container or Kit assigned to this task first.';
+          return;
+        }
+        if(busy)return;
+        id=n;
+        const u=board.tasks.find(t=>t.task_id===taskId).units.find(x=>x.container_id===id);
+        if(u.state==='NEW')void record('BEGIN_CHECK',null,null);
+        else{scanned=true;error.textContent='Unit matched';paint();}
+      }else if(match[1].toUpperCase()==='DISP')void record('SCAN',n,null);
+      else error.textContent='Scan a Display for '+code(id);
+    };
+    paint();
+  }
+}

@@ -1,0 +1,326 @@
+"""#423 protected Takedown planning: capability and full page browser fixtures."""
+from pathlib import Path
+import os
+from types import SimpleNamespace
+
+import pytest
+from flask import Flask
+import setup_scheduling_board_api as board_api
+from setup_api import SetupCommandError
+
+
+def test_manager_boundary(monkeypatch):
+    app = Flask(__name__)
+    app.register_blueprint(board_api.setup_scheduling_board_api)
+    posted = []
+    monkeypatch.setattr(board_api, "repo", lambda: SimpleNamespace(plan_takedown=lambda *args: posted.append(args)))
+    command = dict(operation="TAKEDOWN", season_year=2026, action="NETWORK_ALL")
+    def deny():
+        raise SetupCommandError("Manager only")
+    monkeypatch.setattr(board_api, "require_manager", deny)
+    def submit(data):
+        return app.test_client().post("/api/setup/scheduling-board/takedown", json=data,
+                                      headers={"X-MSB-Setup-Command":"1"}).status_code
+    assert submit(command) == 403
+    monkeypatch.setattr(board_api, "require_manager", lambda: (None, "manager@example.invalid", {}))
+    assert submit(dict(command, operation="SETUP")) == 403
+    assert not posted
+    assert submit(command) == 200
+    assert posted == [("manager@example.invalid",2026,command)]
+
+
+def test_board_browser():
+    """Run the production HTML and scripts against local fixtures, with no live writes."""
+    pw = pytest.importorskip("playwright.sync_api")
+    root = Path(__file__).resolve().parent
+    session = dict(season_year=2026,setup_session_id=11,active_flag=True,session_status="PLANNING")
+    stage = dict(stage_id=15,source_count=4,stage_name="15-Church-Bells-CH",stage_key="CH")
+    tasks = []
+    writes = []
+    def route(r):
+        path = r.request.url.split("?")[0].split("/")[-1]
+        if not r.request.url.startswith("https://test.invalid/"):
+            return r.abort()
+        if path.endswith((".css",".js",".html")):
+            return r.fulfill(path=root / path)
+        if path=='field':
+            from setup_scheduling_board_repository import takedown_completion
+            data=r.request.post_data_json
+            t=next(t for t in tasks if t['task_id']==data['task_id'])
+            unit=t.setdefault('units',[dict(container_id=80,description='Panels',state='NEW',kit=False,
+                expected=[dict(id=22,name='Panel 22'),dict(id=23,name='Panel 23')],seen=[],unexpected=[],revision=0,ready=False)])[0]
+            t.setdefault('reports',[])
+            action=data['action']
+            if action=='STAFF':
+                t['planned_count']=data['headcount']
+            elif action=='REPORT':
+                t['reports'].append(dict(**data,reporter_name='Captain One'))
+                t['reports'][-1]['percent_done']=int(data['percent_done'])
+            elif action=='BEGIN_CHECK':
+                unit['state']='OPEN'
+            elif action=='SCAN':
+                assert data['display_id'] in (22,23)
+                if data['display_id'] not in unit['seen']:
+                    unit['seen'].append(data['display_id'])
+                unit.update(accurate=len(unit['seen'])==2)
+            elif action=='END_CHECK':
+                unit['state']='CHECKED'
+            elif action=='READY':
+                assert data['notes']=='North end'
+                unit.update(ready=True,state='READY',pickup_spot=data['notes'])
+            takedown_completion(t)
+            return r.fulfill(json={'saved':True})
+        if path == "takedown":
+            if r.request.method == "POST":
+                data = r.request.post_data_json
+                writes.append(data)
+                if data["action"] == "NETWORK_ALL":
+                    tasks.append(dict(**stage,task_id=3,phase="NETWORK",staffing_class="TECHNICIAN",active=True,task_name="Remove network cables",
+                                      revision=1,plan_revision=0,crew=1))
+                elif data["action"] == "CONTROLLERS":
+                    tasks.append(dict(**stage,task_id=4,phase="CONTROLLERS",staffing_class="TECHNICIAN",
+                                      active=True,task_name="Remove controllers",revision=1,plan_revision=0))
+                elif data["action"] == "PAIR":
+                    for i,phase in enumerate(["CORDS","PANELS"],1):
+                        tasks.append(dict(**stage,task_id=i,phase=phase,active=True,task_name=phase.title(),
+                                          revision=1,plan_revision=0))
+                elif data["action"] == "REORDER":
+                    for pos,item in enumerate(data['rows'],1):
+                        next(t for t in tasks if t['task_id']==item['id'])['shift_position']=pos
+                elif data["action"] == "UNSCHEDULE":
+                    next(t for t in tasks if t["task_id"]==data["task_id"]).update(scheduled=False)
+                elif data["action"] == "SCHEDULE":
+                    t = next(t for t in tasks if t["task_id"]==data["task_id"])
+                    if data.get('headcount'):
+                        t['planned_count']=int(data['headcount'])
+                    t.update(scheduled=True,captain_person_id=int(data.get('captain_person_id') or 0) or None,work_date=data["work_date"],shift=data["shift"],
+                             delivery_date=data["work_date"],task_snapshot=t.copy())
+                return r.fulfill(json={"saved":True})
+            return r.fulfill(json={"board":dict(session=session,stages=[stage],captains=[dict(person_id=4,display_name="Captain One")],tasks=tasks)})
+        if r.request.method != "GET":
+            return r.abort()
+        return r.fulfill(json=dict(version="V0.3.143-takedown-work",access=dict(can_read_setup=True,
+            can_manage_setup=True),seasons=[session],tasks=[],stages=[stage],
+            board=dict(session=session,crews=[],tasks=[],work_days=[],dependencies=[],assignments=[],captain_candidates=[])))
+    with pw.sync_playwright() as engine:
+        if not os.getenv("MSB_TEST_CHROMIUM") and not Path(engine.chromium.executable_path).exists():
+            pytest.skip("Set MSB_TEST_CHROMIUM for full page review")
+        browser = engine.chromium.launch(executable_path=os.getenv("MSB_TEST_CHROMIUM"))
+        p = browser.new_page()
+        p.set_default_timeout(7000)
+        p.route("**/*",route)
+        p.goto("https://test.invalid/production.html?view=td-catalog")
+        p.wait_for_selector('#td-catalog-view [data-td="PAIR"]')
+        assert p.inner_text('[data-view="library"]') == "Reusable Setup Task Catalog"
+        assert 'Save 3 missing tasks' in p.inner_text('#td-catalog-view')
+        assert not writes
+        for action in ("NETWORK_ALL" ,"CONTROLLERS","PAIR"):
+            p.click(f'#td-catalog-view [data-td="{action}"]')
+            if action != "NETWORK_ALL":
+                p.select_option("dialog[open] select[name=stage_id]","15")
+            p.click("dialog[open] [type=submit]")
+            p.wait_for_selector("dialog[open]",state="detached")
+        assert p.locator('#td-catalog-view .library-stage .next-scope-group .library-task').count()==4
+        p.click('[data-td="COLLAPSE"]')
+        assert not p.locator('#td-catalog-view .library-stage[open]').count()
+        p.click('[data-td="EXPAND"]')
+        p.fill('#td-catalog-view [data-query]','controllers')
+        assert p.locator('#td-catalog-view .library-task').count()==1
+        p.click('#td-catalog-view [data-td="CLEAR"]')
+        p.click('[data-view="td-board"]')
+        p.set_viewport_size({'width':820,'height':900})
+        p.click('[data-td-pane="tasks"]')
+        p.wait_for_selector('#td-board-view .setup-board205-task-card')
+        p.click('[data-td-pane="board"]')
+        p.wait_for_selector('#td-board-view .setup-board205-grid')
+        p.set_viewport_size({'width':1280,'height':900})
+        p.click("#td-board-view summary")
+        p.get_by_text("Technician · Controllers · Unassigned",exact=True).last.wait_for()
+        p.get_by_text("Technician · Network cables · Rich",exact=True).last.wait_for()
+        p.click('#td-board-view [data-td="SCHEDULE"][data-key="3"]')
+        assert not p.locator("dialog[open] [name=captain_person_id]").count()
+        p.fill("dialog[open] [name=work_date]","2027-01-02")
+        p.click("dialog[open] [type=submit]")
+        p.wait_for_selector("dialog[open]",state="detached")
+        assert writes[-1]["season_year"]==2026 and writes[-1]["work_date"]=="2027-01-02"
+        assert "captain_person_id" not in writes[-1]
+        assert p.locator("#td-board-view aside .td-task").count()==2
+        assert p.locator('[data-work-day]').count()==10
+        assert not p.locator('[data-work-day="2027-01-03"]').count()
+        p.wait_for_selector('[data-work-day="2027-01-02"] [data-drag="3"]')
+        # Panels can be the first assignment. Never invent a matching cord assignment.
+        before=len(writes)
+        p.fill('#td-board-view [data-query]','Panels')
+        p.click('aside [data-key="2"]')
+        assert '15-Church-Bells-CH · Task 2' in p.inner_text('dialog[open] h2')
+        p.fill('dialog[open] [name=work_date]','2027-01-08')
+        p.select_option('dialog[open] [name=captain_person_id]','4')
+        # Force the delayed year guard to run while this dialog is open.
+        p.evaluate('setupYearGuardApplyDateInputs()')
+        assert p.locator('dialog[open] [name=work_date]').evaluate('(el)=>el.checkValidity()')
+        assert p.get_attribute('dialog[open] [name=delivery_date]', 'max')=='2027-12-31'
+        assert p.evaluate('''() => {
+            const el=document.createElement('input');
+            el.type='date';
+            document.body.append(el);
+            setupYearGuardApplyDateInputs();
+            el.value='2027-01-08';
+            const blocked=!el.checkValidity();
+            el.remove();
+            return blocked;
+        }''')
+        p.fill('dialog[open] [name=headcount]','6')
+        p.click('dialog[open] [type=submit]')
+        p.wait_for_selector("dialog[open]",state="detached")
+        p.wait_for_selector('[data-work-day="2027-01-08"] [data-drag="2"]')
+        assert len(writes)==before+1 and writes[-1]['task_id']==2
+        assert writes[-1]['staff_revision']==0
+        assert 'Planned crew incl. Captain · 6' in p.inner_text('[data-work-day="2027-01-08"] [data-drag="2"]')
+        assert p.input_value('[data-count-for="2"]')=='6'
+        assert not tasks[-2].get('scheduled')
+        p.click('[data-work-day="2027-01-08"] [data-td="UNSCHEDULE"]')
+        p.click('dialog[open] [type=submit]')
+        p.wait_for_selector('aside [data-drag="2"]')
+        p.fill('#td-board-view [data-query]','')
+        p.click('[data-slot="2027-01-01"][data-shift="PM"]')
+        p.select_option('dialog[open] select[name="choice"]','1')
+        p.click('dialog[open] [type=submit]')
+        assert p.input_value('dialog[open] [name=work_date]')=='2027-01-01'
+        assert p.input_value('dialog[open] [name=shift]')=='PM'
+        p.select_option('dialog[open] [name=captain_person_id]','4')
+        p.click('dialog[open] [type=submit]')
+        p.wait_for_selector("dialog[open]",state="detached")
+        assert writes[-1]['task_id']==1 and writes[-1]['season_year']==2026
+        # Target real existing cells, including the empty opposite shift and a nested card.
+        p.set_viewport_size({'width':1490,'height':1080})
+        cell='[data-slot="2027-01-01"][data-crew="4"]'
+        am=cell+'[data-shift="AM"]'
+        pm=cell+'[data-shift="PM"]'
+        p.wait_for_selector(pm+' [data-drag="1"]')
+        p.click('aside [data-key="2"]')
+        p.fill('dialog[open] [name=work_date]','2027-01-01')
+        assert p.is_enabled('dialog[open] [type=submit]')
+        p.select_option('dialog[open] [name=shift]','PM')
+        assert p.is_enabled('dialog[open] [type=submit]')
+        p.click('dialog[open] [data-close]')
+        p.drag_and_drop(pm+' [data-drag="1"]',am)
+        p.wait_for_selector(am+' [data-drag="1"]')
+        p.click(pm+' [data-add-slot]')
+        p.select_option('dialog[open] select[name="choice"]','2')
+        p.click('dialog[open] [type=submit]')
+        assert p.input_value('dialog[open] [name=shift]')=='PM'
+        assert p.input_value('dialog[open] [name=captain_person_id]')=='4'
+        p.click('dialog[open] [data-close]')
+        p.drag_and_drop('aside [data-drag="2"]',pm)
+        p.wait_for_selector(pm+' [data-drag="2"]')
+        assert writes[-1]['shift']=='PM' and writes[-1]['captain_person_id']==4
+        p.drag_and_drop(pm+' [data-drag="2"]',am+' [data-drag="1"] strong')
+        p.wait_for_selector(am+' [data-drag="2"]')
+        assert writes[-1]['shift']=='AM' and writes[-1]['captain_person_id']==4
+        p.click(am+' [data-drag="2"] [data-step="-1"]')
+        p.wait_for_selector(am+' article:first-of-type[data-drag="2"]')
+        assert writes[-1]['action']=='REORDER'
+        p.drag_and_drop(am+' [data-drag="2"]',am+' [data-drag="1"] strong')
+        p.wait_for_selector(am+' article:first-of-type[data-drag="1"]')
+        assert writes[-1]['action']=='REORDER'
+        p.click(am+' [data-key="1"][data-td="UNSCHEDULE"]')
+        p.click('dialog[open] [type=submit]')
+        p.wait_for_selector('aside [data-drag="1"]')
+        assert p.locator(am+' [data-drag="2"]').count()==1
+        pane='#td-board-view .setup-board205-board'
+        p.eval_on_selector(pane,"e=>e.scrollTop=e.scrollHeight")
+        p.wait_for_function("!document.querySelector('[data-current-day]').textContent.includes('DAY 1 ·')")
+        assert p.eval_on_selector(pane,"e=>Math.abs(e.querySelector('.setup-board205-board-heading').getBoundingClientRect().top-e.getBoundingClientRect().top)<5")
+        # Crew size belongs to a shift, and 100% never releases a unit.
+        p.fill('[data-count-for="2"]','5')
+        p.press('[data-count-for="2"]','Tab')
+        p.wait_for_function("document.querySelector('[data-work-day] .td-staff')?.textContent.includes('5 volunteers')")
+        p.click('#td-board-view [data-td="WORK"]')
+        p.click('[data-job="2"] summary')
+        p.click('[data-job="2"] [data-report]')
+        p.evaluate('setupYearGuardApplyDateInputs()')
+        assert p.locator('#td-execution [name=actual_date]').evaluate('(el)=>el.checkValidity()')
+        for field,value in [('actual_crew','4'),('hours','1'),('minutes','60'),('percent_done','100')]:
+            p.fill(f'#td-execution [name="{field}"]',value)
+        assert not p.locator('#td-execution [name=minutes]').evaluate('(el)=>el.checkValidity()')
+        p.fill('#td-execution [name=minutes]','30')
+        p.click('#td-execution [type=submit]')
+        p.wait_for_selector('[data-job="2"] summary:has-text("awaiting packing")')
+        assert p.is_visible('[data-state="PACK"]:not([open]) summary [data-pack]')
+        p.click('[data-job="2"] summary')
+        assert '1 hr 30 min' in p.inner_text('[data-job="2"]')
+        p.click('[data-job="2"] [data-pack=""]')
+        def scan(code):
+            p.fill('[data-scan]',code)
+            p.press('[data-scan]','Enter')
+        scan('DISP:22')
+        scan('CONT:81')
+        assert not p.locator('[data-command]').count()
+        p.get_by_role('button',name='Cancel',exact=True).click()
+        p.click('[data-job="2"] [data-pack=""]')
+        scan('CONT:80')
+        p.wait_for_selector('[data-command="ISSUE"]')
+        assert not p.locator('[data-command="END_CHECK"]').count()
+        scan('DISP:22')
+        p.get_by_text('1 of 2 Displays scanned',exact=True).wait_for()
+        assert not p.locator('[data-command="END_CHECK"]').count()
+        p.click('#td-execution [data-close]')
+        p.click('[data-job="2"] summary')
+        p.click('[data-pack="80"]')
+        scan('CONT:80')
+        scan('https://test.invalid/scan/DISP/23')
+        p.click('[data-command="END_CHECK"]')
+        p.wait_for_selector('[data-command="READY"]')
+        assert 'awaiting pickup release' in p.inner_text('[data-job="2"] summary')
+        p.fill('[data-note]','North end')
+        p.click('[data-command="READY"]')
+        p.wait_for_selector('[data-ready] summary:has-text("1 park-wide")')
+        p.click('#td-execution [data-close]')
+        assert p.is_visible('[data-ready] details[open] p:has-text("North end")')
+        assert not p.locator('[data-job="2"]').count()
+        p.check('#td-execution [data-completed]')
+        assert 'Complete' in p.inner_text('[data-job="2"] summary')
+        p.click('#next-qc-work-tab')
+        assert not p.is_visible('#td-execution')
+        browser.close()
+
+
+def test_shared_unit_reopening_and_unknown_assignments():
+    from setup_scheduling_board_repository import takedown_completion
+    shared = {"ready": True}
+    other = {"ready": False}
+    def complete(units, progress=100, phase="PANELS"):
+        task = dict(phase=phase, scheduled=True, reports=[dict(percent_done=progress)], units=units)
+        takedown_completion(task)
+        return task["complete"]
+    assert not complete([]) and not complete([{"ready": None}])
+    assert complete([shared]) and not complete([shared, other])
+    assert not complete([shared], 75)
+    assert complete([shared], phase="CORDS")
+    other["ready"] = True
+    assert complete([shared, other])
+    shared["ready"] = False
+    assert not complete([shared]) and not complete([shared, other])
+    assert complete([], phase="NETWORK")
+
+
+def test_captain_picker_scope_and_stale_setup_choice():
+    from unittest.mock import Mock
+    from setup_scheduling_board_repository import (
+        SetupSchedulingBoardRepository as Repository, SetupSchedulingBoardRepositoryError,
+    )
+    root = Path(__file__).parent
+    sql = (root.parent / "Database/423_takedown_planning.sql").read_text()
+    eligibility = sql.split("AS $eligible$")[1].split("$eligible$")[0]
+    assert "p.active_flag AND r.active_flag" in eligibility
+    assert "r.setup_role='CAPTAIN_CANDIDATE'" in eligibility
+    assert "directus" not in eligibility and "email" not in eligibility
+    assert (root / "setup_scheduling_board_repository.py").read_text().count(
+        "JOIN ref.schedule_captain_ids() USING (person_id)") == 2
+    cur = Mock()
+    Repository._check_captain(cur, None)
+    cur.execute.assert_not_called()
+    cur.fetchone.return_value = None
+    with pytest.raises(SetupSchedulingBoardRepositoryError):
+        Repository._check_captain(cur, 42, 3)
+    assert cur.execute.call_args.args[1] == (42, 3, 42)
