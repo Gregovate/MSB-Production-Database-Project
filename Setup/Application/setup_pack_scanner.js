@@ -90,6 +90,15 @@ function openPackingScanner(taskId,id,session){
       const wrong=u.seen.filter(d=>!u.expected.some(x=>x.id===d));
       fields.innerHTML=`<h3>${code(id)} · ${esc(u.description)} · ${unitText(u)}</h3>
         ${canWrite && (!scanned||editing&&!u.kit)?scanInput(scanned?'Scan each Display':'Scan '+code(id)+' first'):''}
+        ${wrong.length?`<div role="alert" style="border:2px solid #ed9b31;padding:10px;margin:8px 0">
+          ${wrong.map(d=>{
+            const x=u.unexpected.find(item=>item.id===d);
+            return `<div style="padding:6px 0"><strong>Wrong Display ${d} · ${esc(x?.name||'Unknown')}</strong>
+              <div>${x?.home?'Belongs on '+code(x.home):'Check assignment'}</div>
+              ${editing?`<button type="button" style="min-height:56px;margin-top:6px" data-remove="${d}">Physically removed</button>`:''}</div>`;
+          }).join('')}
+        </div>`:''}
+        ${placementWarnings(u,code)}
         ${hint}
         ${editing && stops.length>1 ? `<p>Shared container · ${stops.map(esc).join(' · ')}</p>
           <p>At another Stage, record the new location in Takedown, then resume Pack with the same label.
@@ -99,16 +108,13 @@ function openPackingScanner(taskId,id,session){
         <div class="td-manifest">
         ${u.kit?'Captain confirms the entire repacked kit.':u.expected.map(d=>`<div>${confirmed(d.id)?'✓':'Missing'} · Display ${d.id} · ${esc(d.name)}</div>`).join('')||'<strong>Hold · No Display manifest. Manager review required.</strong>'}
         </div>
-        ${placementWarnings(u,code)}
-        ${wrong.map(d=>{const x=u.unexpected.find(item=>item.id===d);return `<p>Wrong Display ${d} · ${esc(x?.name||'Unknown')} · ${x?.home?code(x.home):'Check assignment'}
-          ${editing?`<button type="button" data-remove="${d}">Physically removed</button>`:''}</p>`;}).join('')}
         ${editing&&!u.kit&&!wrong.length&&!u.issue&&!u.accurate&&u.expected.length&&u.expected.every(x=>u.seen.includes(x.id))?'<p>Scan the flagged display here once it is physically on this container.</p>':''}
         ${u.issue?'<strong>Hold · '+esc(u.issue)+'</strong>':''}
 
         ${editing&&u.kit&&authorized&&!u.kit_confirmed?`<p>${action('KIT','Confirm filled kit')}</p>`:''}
         ${u.kit_confirmed?'<p><strong>Kit confirmed</strong></p>':''}
         ${u.state==='READY'&&u.pickup_spot?`<p><strong>Pickup location</strong> · ${esc(u.pickup_spot)}</p>`:''}
-        ${editing?`<label style="display:block">Exception or removal note<input data-note maxlength="500"></label>
+        ${editing?`<label style="display:block">Exception note<input data-note maxlength="500"></label>
           ${!u.issue?action('ISSUE','Mark exception'):authorized?action('RESOLVE','Resolve exception'):''}
           ${u.accurate?action('END_CHECK','End check'):''}`:''}
         ${canWrite&&scanned&&authorized&&u.state==='CHECKED'&&u.accurate?pickupControls(t,stops):''}
@@ -167,7 +173,14 @@ function openPackingScanner(taskId,id,session){
         dialog.close();
         return;
       }
-      const op=b.dataset.command||'REMOVE';
+      // The tap confirms physical removal of this one unexpected display.
+      // Never attach a draft exception note to a removal event.
+      if(b.hasAttribute('data-remove')){
+        void record('REMOVE',Number(b.dataset.remove),null);
+        return;
+      }
+      const op=b.dataset.command;
+      if(!op)return; // Ignore the Stage selection click that just opened this check.
       let note=get('[data-note]')?.value.trim();
       if(op==='READY'){
         const stage=get('[data-pickup-stage]')?.value;
@@ -176,11 +189,11 @@ function openPackingScanner(taskId,id,session){
         note=[stage,get('[data-pickup-detail]')?.value.trim()].filter(Boolean).join(' · ');
       }
       if(op==='REOPEN')note=get('[data-reopen-reason]')?.value.trim();
-      if(['ISSUE','RESOLVE','REMOVE','REOPEN'].includes(op)&&!note){
+      if(['ISSUE','RESOLVE','REOPEN'].includes(op)&&!note){
         error.textContent=op==='REOPEN'?'Enter a reason to reopen.':'Enter a note first.';
         return;
       }
-      void record(op,Number(b.dataset.remove)||null,note);
+      void record(op,null,note);
     };
     captureDialogLabel(dialog,'[data-scan]',raw=>{
       const match=raw.match(/^(?:https?:\/\/[^/]+\/scan\/)?(CONT|DISP)[:/](\d+)\/?$/i);

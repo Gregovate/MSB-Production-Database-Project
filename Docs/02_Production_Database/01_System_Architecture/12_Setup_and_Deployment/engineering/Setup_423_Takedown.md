@@ -292,3 +292,9 @@ Use Pickup List → Takedown · Packed returns for the selected season. The list
 - Scan once in Workshop Receiving during unloading. Store at the displayed Home. The unit leaves the list. Returned to Home Location belongs only to Setup empty returns.
 
 Verify C071 appears once even if shared, loading moves it to the trailer section, and only receipt for the current packing revision clears it. Opening, switching and printing the lists must never record movements.
+
+### Wrong display in Pack
+
+Show the unexpected display and its assigned container directly below the scan field in Record Location and Perform Work. After physically removing it, tap Physically removed. No note is required or generated. The event retains operator, display, container, assignment, time and revision. Preserve valid checks and return focus to the scanner. Exception reporting, resolution and reopening still require notes. A scan at the assigned destination can still clear an earlier wrong placement.
+
+Reapply 423_takedown_loader_progress.sql on the disposable database before testing. On C001 with four valid scans, scan DISP:339. Verify C012 appears above the manifest, remove 339 with a blank note, and verify 4 of 18 remain after reopening.

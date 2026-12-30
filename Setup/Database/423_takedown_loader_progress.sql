@@ -147,4 +147,85 @@ BEGIN
 END $scan$;
 REVOKE ALL ON FUNCTION ops.takedown_scan_display(text,integer,jsonb,boolean) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION ops.takedown_scan_display(text,integer,jsonb,boolean) TO fieldwiring_app;
+-- Upgrade the Phase 1 Pack command in place for existing installations.
+CREATE OR REPLACE FUNCTION ops.takedown_field(p_email text,p_year integer,p_data jsonb)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,ops,ref AS $field$
+DECLARE
+ sid bigint; a record; t ref.takedown_task%ROWTYPE; p ops.takedown_plan%ROWTYPE;
+ op text:=p_data->>'action'; pct integer; prior integer;
+ cid integer:=(p_data->>'container_id')::integer; did integer:=(p_data->>'display_id')::integer;
+ note text:=nullif(btrim(p_data->>'notes'),''); k ops.takedown_check%ROWTYPE; pack record;
+BEGIN
+ SELECT * INTO STRICT a FROM ref.setup_execution_actor(p_email,NULL::bigint);
+ PERFORM set_config('app.directus_user_uuid',a.directus_user_id::text,true);
+ SELECT setup_session_id INTO STRICT sid FROM ops.setup_session WHERE season_year=p_year
+ AND session_status NOT IN ('COMPLETE','HISTORICAL_VERIFICATION') FOR SHARE;
+ SELECT * INTO STRICT t FROM ref.takedown_task WHERE task_id=(p_data->>'task_id')::bigint;
+ SELECT * INTO STRICT p FROM ops.takedown_plan WHERE setup_session_id=sid AND task_id=t.task_id AND scheduled FOR UPDATE;
+ IF p.revision IS DISTINCT FROM (p_data->>'plan_revision')::integer THEN
+  RAISE EXCEPTION 'Assignment changed. Refresh before recording.' USING ERRCODE='23505';
+ END IF;
+ IF op='STAFF' THEN
+  IF NOT coalesce(a.can_manage_setup,false) OR t.staffing_class='TECHNICIAN' THEN RAISE EXCEPTION 'Manager and volunteer crew required' USING ERRCODE='42501'; END IF;
+  INSERT INTO ops.takedown_staff AS s(setup_session_id,work_date,shift,captain_key,headcount,revision,changed_by)
+  VALUES(sid,p.work_date,p.shift,coalesce(p.captain_person_id,0),(p_data->>'headcount')::integer,1,a.person_id)
+  ON CONFLICT(setup_session_id,work_date,shift,captain_key) DO UPDATE SET headcount=excluded.headcount,
+   revision=s.revision+1,changed_by=a.person_id,changed_at=now() WHERE s.revision=(p_data->>'staff_revision')::integer;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Staffing changed. Refresh first.' USING ERRCODE='23505'; END IF;
+  RETURN;
+ END IF;
+ IF op='REPORT' THEN
+  pct:=(p_data->>'percent_done')::integer;
+  SELECT coalesce(max(percent_done),0) INTO prior FROM ops.takedown_report WHERE setup_session_id=sid AND task_id=t.task_id;
+  IF prior=100 OR pct IS NULL OR pct NOT BETWEEN 1 AND 100 OR pct<prior OR
+    (p_data->>'actual_date')::date IS NULL OR extract(year FROM (p_data->>'actual_date')::date) NOT IN (p_year,p_year+1)
+    OR length(note)>2000 THEN RAISE EXCEPTION 'Check work date and cumulative progress. Reports cannot reduce completed work.' USING ERRCODE='22023'; END IF;
+  INSERT INTO ops.takedown_report(setup_session_id,task_id,plan_revision,work_date,shift,captain_person_id,actual_date,
+   actual_crew,minutes,percent_done,notes,reporter,reporter_name)
+  VALUES(sid,t.task_id,p.revision,p.work_date,p.shift,p.captain_person_id,(p_data->>'actual_date')::date,
+    (p_data->>'actual_crew')::integer,(p_data->>'minutes')::integer,pct,coalesce(note,''),a.person_id,a.display_name);
+  UPDATE ops.takedown_plan SET revision=revision+1 WHERE setup_session_id=sid AND task_id=t.task_id;
+  RETURN;
+ END IF;
+ IF cid IS NULL OR NOT EXISTS(SELECT FROM ops.takedown_required r WHERE r.setup_session_id=sid AND r.task_id=t.task_id AND r.container_id=cid)
+ THEN RAISE EXCEPTION 'Unit does not belong to this assignment' USING ERRCODE='22023'; END IF;
+ IF op IN ('KIT','READY','RESOLVE','REOPEN') AND NOT (coalesce(a.can_manage_setup,false) OR EXISTS(
+   SELECT FROM ref.setup_captain_person_list() c WHERE c.person_id=a.person_id AND c.person_id=p.captain_person_id))
+ THEN RAISE EXCEPTION 'Assigned Captain or Manager required' USING ERRCODE='42501'; END IF;
+ IF op='BEGIN_CHECK' THEN
+  INSERT INTO ops.takedown_check(setup_session_id,container_id) VALUES(sid,cid) ON CONFLICT DO NOTHING;
+ END IF;
+ SELECT * INTO STRICT k FROM ops.takedown_check WHERE setup_session_id=sid AND container_id=cid FOR UPDATE;
+ IF k.revision IS DISTINCT FROM (p_data->>'check_revision')::integer THEN
+  RAISE EXCEPTION 'Packing check changed. Refresh before continuing.' USING ERRCODE='23505';
+ END IF;
+ SELECT * INTO STRICT pack FROM ops.takedown_pack_status WHERE setup_session_id=sid AND container_id=cid;
+ IF op='REOPEN' AND k.state IN ('CHECKED','READY') AND note IS NOT NULL THEN
+  k.state:='OPEN'; k.seen:='{}'; k.kit_confirmed:=false; k.pickup_spot:=NULL; k.checker:=NULL;
+ ELSIF op='READY' AND k.state='CHECKED' AND pack.accurate AND note IS NOT NULL THEN
+  k.state:='READY'; k.pickup_spot:=note;
+ ELSIF k.state='OPEN' THEN
+  IF op='BEGIN_CHECK' AND k.revision=0 THEN NULL;
+  ELSIF op='KIT' AND pack.kit THEN k.kit_confirmed:=true;
+  ELSIF op='SCAN' AND NOT pack.kit AND did>0 THEN
+   IF did=ANY(pack.expected_ids) AND EXISTS(SELECT FROM ops.takedown_check other
+     WHERE other.setup_session_id=sid AND other.container_id<>cid AND did=ANY(other.seen)) THEN
+    RAISE EXCEPTION 'Remove this Display from the wrong Container before rescanning.' USING ERRCODE='22023';
+   END IF;
+   IF did=ANY(k.seen) THEN op:='DUPLICATE'; ELSE k.seen:=array_append(k.seen,did); END IF;
+  -- A physical removal is its own audited event. Protect valid scans.
+  ELSIF op='REMOVE' AND NOT pack.kit AND did=ANY(k.seen) AND NOT did=ANY(pack.expected_ids) THEN
+   k.seen:=array_remove(k.seen,did);
+  ELSIF op='ISSUE' AND k.issue IS NULL AND note IS NOT NULL THEN k.issue:=note;
+  ELSIF op='RESOLVE' AND k.issue IS NOT NULL AND note IS NOT NULL THEN k.issue:=NULL;
+  ELSIF op='END_CHECK' AND pack.accurate THEN k.state:='CHECKED'; k.checker:=a.person_id;
+  ELSE RAISE EXCEPTION 'Reconcile missing or unexpected items and exceptions before ending the check.' USING ERRCODE='22023'; END IF;
+ ELSE RAISE EXCEPTION 'Check the current packing status, notes and pickup spot.' USING ERRCODE='22023'; END IF;
+ UPDATE ops.takedown_check SET state=k.state,seen=k.seen,kit_confirmed=k.kit_confirmed,issue=k.issue,
+  pickup_spot=k.pickup_spot,checker=k.checker,revision=revision+1 WHERE setup_session_id=sid AND container_id=cid;
+ INSERT INTO ops.takedown_check_event VALUES(sid,cid,k.revision+1,t.task_id,op,did,note,a.person_id,a.display_name,clock_timestamp());
+END $field$;
+REVOKE ALL ON FUNCTION ops.takedown_field(text,integer,jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION ops.takedown_field(text,integer,jsonb) TO fieldwiring_app;
+
 COMMIT;

@@ -59,10 +59,16 @@ def test_board_browser():
             elif action=='BEGIN_CHECK':
                 unit['state']='OPEN'
             elif action=='SCAN':
-                assert data['display_id'] in (22,23)
+                assert data['display_id'] in (22,23,339)
+                if data['display_id']==339:
+                    unit['unexpected']=[dict(id=339,name='SledPanel',home=12)]
                 if data['display_id'] not in unit['seen']:
                     unit['seen'].append(data['display_id'])
-                unit.update(accurate=len(unit['seen'])==2)
+                unit.update(accurate=set(unit['seen'])=={22,23})
+            elif action=='REMOVE':
+                assert data['display_id']==339 and data.get('notes') is None
+                unit['seen'].remove(339)
+                unit['unexpected']=[]
             elif action=='END_CHECK':
                 unit['state']='CHECKED'
             elif action=='READY':
@@ -343,6 +349,17 @@ def test_board_browser():
         p.keyboard.press('Tab')
         p.get_by_text('1 of 2 Displays scanned',exact=True).wait_for()
         assert not p.locator('[data-command="END_CHECK"]').count()
+        # The warning precedes even a long manifest. No exception note is needed.
+        scan('DISP:339')
+        remove=p.locator('[data-remove="339"]')
+        remove.wait_for()
+        assert remove.bounding_box()['y'] < p.locator('dialog .td-manifest').bounding_box()['y']
+        assert 'C012' in p.inner_text('dialog [role=alert]:has([data-remove])')
+        assert not p.locator('[data-command="END_CHECK"]').count()
+        remove.click()
+        remove.wait_for(state='detached')
+        assert p.get_by_text('1 of 2 Displays scanned',exact=True).is_visible()
+        assert p.locator('[data-scan]').evaluate('e=>e===document.activeElement')
         p.click('#td-execution [data-close]')
         p.click('[data-job="2"] summary')
         p.click('[data-pack="80"]')
