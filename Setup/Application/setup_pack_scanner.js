@@ -51,6 +51,22 @@ function openPackingScanner(taskId,id,session){
     // Start at the task when no row was selected. Never infer the unit from a Display.
     const hint='<small>Online scanner · Cancel keeps saved scans and exits without changing release status.</small>';
     const action=(a,name)=>`<button type="button" data-command="${a}">${name}</button>`;
+    // Let the operator release at the assigned Stage with one tap. A shared unit
+    // may have moved between stops, so explicitly choose its actual pickup Stage.
+    function pickupControls(t,stops){
+      const stages=[...new Set([t.stage_name,...stops,...(getBoard().stages||[]).map(s=>s.stage_name)].filter(Boolean))];
+      const choose=stops.length>1||!t.stage_name;
+      return `<label style="display:block;margin-top:1rem"><strong>Pickup Stage</strong>
+        <select data-pickup-stage style="display:block;width:100%;max-width:100%;min-height:56px;font-size:1.1rem;margin:.4rem 0">
+          ${choose?'<option value="">Choose the pickup Stage</option>':''}
+          ${stages.map(name=>`<option value="${esc(name)}">${esc(name)}</option>`).join('')}
+        </select></label>
+        <details><summary style="padding:.8rem 0">Add pickup details (optional)</summary>
+          <label>Landmark or specific spot<input data-pickup-detail maxlength="250"></label>
+        </details>
+        <button type="button" data-command="READY" style="min-height:56px;width:100%;font-size:1.1rem"
+          ${choose?'disabled':''}>Ready for pickup</button>`;
+    }
     function paint(){
       const t=getBoard().tasks.find(t=>t.task_id===taskId);
       if(!id){
@@ -89,12 +105,19 @@ function openPackingScanner(taskId,id,session){
         ${editing&&!u.kit&&!wrong.length&&!u.issue&&!u.accurate&&u.expected.length&&u.expected.every(x=>u.seen.includes(x.id))?'<p>Scan the flagged display here once it is physically on this container.</p>':''}
         ${u.issue?'<strong>Hold · '+esc(u.issue)+'</strong>':''}
 
-        ${editing&&u.kit&&authorized&&!u.kit_confirmed?action('KIT','Confirm filled kit'):''}
-        ${editing&&u.kit_confirmed?'Kit confirmed':''}
-        ${canWrite && scanned?`<label>${u.state==='CHECKED'?'Pickup spot for release, or reason to reopen':'Exception, removal or reopening note'}<input data-note maxlength="500"></label>
-        ${editing?(!u.issue?action('ISSUE','Mark exception'):authorized?action('RESOLVE','Resolve exception'):'')+(u.accurate?action('END_CHECK','End check'):''):''}
-        ${authorized&&u.state==='CHECKED'&&u.accurate?action('READY','Ready for pickup'):''}
-        ${authorized&&['READY','CHECKED'].includes(u.state)?action('REOPEN','Reopen check'):''}`:''}`;
+        ${editing&&u.kit&&authorized&&!u.kit_confirmed?`<p>${action('KIT','Confirm filled kit')}</p>`:''}
+        ${u.kit_confirmed?'<p><strong>Kit confirmed</strong></p>':''}
+        ${u.state==='READY'&&u.pickup_spot?`<p><strong>Pickup location</strong> · ${esc(u.pickup_spot)}</p>`:''}
+        ${editing?`<label style="display:block">Exception or removal note<input data-note maxlength="500"></label>
+          ${!u.issue?action('ISSUE','Mark exception'):authorized?action('RESOLVE','Resolve exception'):''}
+          ${u.accurate?action('END_CHECK','End check'):''}`:''}
+        ${canWrite&&scanned&&authorized&&u.state==='CHECKED'&&u.accurate?pickupControls(t,stops):''}
+        ${canWrite&&scanned&&authorized&&['READY','CHECKED'].includes(u.state)?
+          `<details><summary style="padding:.9rem 0">Reopen check</summary>
+          <label>Reason to reopen<input data-reopen-reason maxlength="500"></label>
+          ${action('REOPEN','Reopen check')}</details>`:''}`;
+      const stage=get('[data-pickup-stage]');
+      if(stage)stage.onchange=()=>{get('[data-command="READY"]').disabled=!stage.value;};
       get('[data-scan]')?.focus();
     }
     // Serialize keyboard-wedge scans. Never call a queued or failed scan saved.
@@ -145,8 +168,18 @@ function openPackingScanner(taskId,id,session){
         return;
       }
       const op=b.dataset.command||'REMOVE';
-      const note=get('[data-note]')?.value.trim();
-      if(['READY','ISSUE','RESOLVE','REMOVE','REOPEN'].includes(op)&&!note){error.textContent='Enter the pickup spot or note first.';return;}
+      let note=get('[data-note]')?.value.trim();
+      if(op==='READY'){
+        const stage=get('[data-pickup-stage]')?.value;
+        if(!stage){error.textContent='Choose the pickup Stage.';return;}
+        // The existing pickup list displays the saved spot without another lookup.
+        note=[stage,get('[data-pickup-detail]')?.value.trim()].filter(Boolean).join(' · ');
+      }
+      if(op==='REOPEN')note=get('[data-reopen-reason]')?.value.trim();
+      if(['ISSUE','RESOLVE','REMOVE','REOPEN'].includes(op)&&!note){
+        error.textContent=op==='REOPEN'?'Enter a reason to reopen.':'Enter a note first.';
+        return;
+      }
       void record(op,Number(b.dataset.remove)||null,note);
     };
     captureDialogLabel(dialog,'[data-scan]',raw=>{

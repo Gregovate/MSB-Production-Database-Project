@@ -138,7 +138,7 @@ def test_inquiry_and_shared_pack_browser():
         if path.endswith('/extra-materials'):
             return r.fulfill(json=dict(contents=[dict(material_name="Cord", expected_quantity=8)]))
         if path.endswith('/takedown'):
-            return r.fulfill(json=dict(board=dict(session=dict(season_year=2026, session_status='PLANNING'), tasks=tasks)))
+            return r.fulfill(json=dict(board=dict(session=dict(season_year=2026, session_status='PLANNING'), tasks=tasks, stages=[dict(stage_name='Food Collection')])))
         if r.request.method == 'POST':
             data = r.request.post_data_json
             writes.append((path.split('/')[-1], data.get('task_id'), data.get('action')))
@@ -146,6 +146,10 @@ def test_inquiry_and_shared_pack_browser():
             if data.get('action') == 'SCAN':
                 unit['seen'].append(data['display_id'])
                 unit['accurate']=len(unit['seen'])==2
+            if data['action']=='END_CHECK':
+                unit['state']='CHECKED'
+            if data['action']=='READY':
+                unit.update(state='READY',pickup_spot=data['notes'])
             return r.fulfill(json=dict(saved=True))
         r.fulfill(json={})
 
@@ -205,5 +209,29 @@ def test_inquiry_and_shared_pack_browser():
         p.wait_for_selector('#container-tool button:text("End check")')
         close()
         assert writes == [('field',2,'BEGIN_CHECK'),('field',2,'SCAN'),('field',1,'SCAN')]
+        # A shared container requires a real choice. No keyboard or note needed.
+        scan('pack')
+        p.click('#container-tool button:text("Stage 1")')
+        p.click('[data-command=END_CHECK]')
+        p.wait_for_selector('[data-pickup-stage]')
+        assert p.is_disabled('[data-command=READY]')
+        p.select_option('[data-pickup-stage]',label='Food Collection')
+        p.click('[data-command=READY]')
+        p.wait_for_selector('#container-tool p:has-text("Pickup location")')
+        assert unit['pickup_spot']=='Food Collection'
+        close()
+        # A single-Stage kit releases at the assigned Stage with one tap.
+        tasks.pop()
+        unit.update(kit=True,kit_confirmed=True,state='CHECKED',pickup_spot=None,seen=[],expected=[])
+        scan('pack')
+        p.wait_for_selector('[data-pickup-stage]')
+        assert p.input_value('[data-pickup-stage]')=='Stage 1'
+        p.click('#container-tool summary:has-text("Reopen check")')
+        p.click('[data-command=REOPEN]')
+        assert 'reason to reopen' in p.inner_text('#container-tool [role=alert]')
+        p.click('[data-command=READY]')
+        p.wait_for_selector('#container-tool p:has-text("Pickup location")')
+        assert unit['pickup_spot']=='Stage 1'
+        close()
         assert not errors
         browser.close()

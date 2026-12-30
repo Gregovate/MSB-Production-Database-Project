@@ -66,7 +66,7 @@ def test_board_browser():
             elif action=='END_CHECK':
                 unit['state']='CHECKED'
             elif action=='READY':
-                assert data['notes']=='North end'
+                assert data['notes']==stage['stage_name']+' · North end'
                 unit.update(ready=True,state='READY',pickup_spot=data['notes'])
             takedown_completion(t)
             return r.fulfill(json={'saved':True})
@@ -351,7 +351,9 @@ def test_board_browser():
         p.click('[data-command="END_CHECK"]')
         p.wait_for_selector('[data-command="READY"]')
         assert 'awaiting pickup release' in p.inner_text('[data-job="2"] summary')
-        p.fill('[data-note]','North end')
+        assert p.input_value('[data-pickup-stage]')==stage['stage_name']
+        p.click('dialog[open] summary:has-text("Add pickup details")')
+        p.fill('[data-pickup-detail]','North end')
         p.click('[data-command="READY"]')
         p.wait_for_selector('[data-ready] summary:has-text("1 park-wide")')
         p.click('#td-execution [data-close]')

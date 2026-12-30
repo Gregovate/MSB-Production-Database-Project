@@ -275,3 +275,9 @@ The disposable Setup preview marks documents and dialogs in orange and identifie
 Hold Ctrl or Shift before dragging the later task onto the task that must happen first. Both shortcuts are shown under Reorder. This saves a requirement without moving either row. The same gesture works in Setup. Links stay within their own catalog. Managers can also open a Takedown task, add prerequisites and notes, reorder the list for review, or remove a link and save. Reject cycles, self-links, duplicate prerequisites, inactive targets and stale revisions.
 
 Catalog edits apply when scheduled or rescheduled. The annual snapshot lists the requirements on scheduling cards and in Perform Work. Warn when a prerequisite is unscheduled or planned for a later shift. The warning does not change dispatch order, dates, completion or packing release. Same-shift order remains a crew decision. Verify Ctrl, Shift and plain drag in the disposable preview before live acceptance.
+
+## Pickup Stage selection
+
+On a checked unit the Captain or Manager checks the large Pickup Stage selector and taps Ready for pickup. A single scheduled Stage is preselected. For a shared unit with multiple scheduled Stages, choose the actual pickup Stage before release. Other Stages are available from the same list. A landmark is optional. Store the Stage name and any detail together in the existing pickup spot and show it in the park-wide queue. Selection alone never releases a unit, changes its assigned Home, or records a movement. Only a separate reason can reopen a check.
+
+Test a one-tap kit release without typing, an alternate Stage, a shared unit with no preselection, an optional landmark, and an empty reopen reason. Verify both Record Location and Perform Work.
