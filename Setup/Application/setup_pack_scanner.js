@@ -21,6 +21,11 @@ function openPackingScanner(taskId,id,session){
       }
       const u=t?.units?.find(u=>u.container_id===id);
       if(!u){fields.textContent='Assignment changed. Refresh.';return;}
+      if(u.trailer_loaded && u.state!=='READY'){
+        fields.textContent=code(id)+' · '+u.description+' · Verified on trailer'+
+          (u.workshop_received?' · Received at Workshop':' · Awaiting Workshop receipt');
+        return;
+      }
       const authorized=manager||Boolean(t.captain_person_id && t.captain_person_id===access.captain_person_id);
       const stops=[...new Set(getBoard().tasks.filter(a=>a.scheduled &&
         a.units?.some(item=>item.container_id===id)).map(a=>a.stage_name))];
@@ -125,7 +130,7 @@ function openPackingScanner(taskId,id,session){
         if(session.busy)return;
         id=n;
         const u=getBoard().tasks.find(t=>t.task_id===taskId).units.find(x=>x.container_id===id);
-        if(u.state==='NEW')void record('BEGIN_CHECK',null,null);
+        if(u.state==='NEW' && !u.trailer_loaded)void record('BEGIN_CHECK',null,null);
         else{scanned=true;error.textContent='Unit matched';paint();}
       }else if(match[1].toUpperCase()==='DISP')void record('SCAN',n,null);
       else error.textContent='Scan a Display for '+code(id);
@@ -136,7 +141,7 @@ function openPackingScanner(taskId,id,session){
     if(session.containerScanned && canWrite){
       const unit=getBoard().tasks.find(t=>t.task_id===taskId)?.units.find(u=>u.container_id===id);
       if(!unit)return;
-      if(unit.state==='NEW')void record('BEGIN_CHECK',null,null);
+      if(unit.state==='NEW' && !unit.trailer_loaded)void record('BEGIN_CHECK',null,null);
       else{scanned=true;paint();}
     }
 }

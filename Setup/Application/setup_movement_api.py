@@ -530,6 +530,14 @@ def api_workshop_receiving(cid, loading=False):
     if request.method == "POST":
         data = json_body()
         keys = {"season_year","client_event_id","capture_method","device_id","revision","home","exception"}
+        verified_ids = None
+        if loading and "verified_display_ids" in data:
+            keys.add("verified_display_ids")
+            verified_ids = data["verified_display_ids"]
+            if (not isinstance(verified_ids,list) or not verified_ids
+                    or any(type(i) is not int or i <= 0 for i in verified_ids)
+                    or len(set(verified_ids)) != len(verified_ids)):
+                raise SetupCommandError("Scan every assigned Display exactly once.")
         if set(data) != keys or data["capture_method"] not in ("HID_SCAN","CAMERA_SCAN"):
             raise SetupCommandError("Scan a physical Container or Kit.")
         if type(data["revision"]) is not int or not isinstance(data["exception"], str):
@@ -542,7 +550,8 @@ def api_workshop_receiving(cid, loading=False):
         unit = repo().receive_workshop(
             positive_int(data["season_year"],"season_year"), cid, email,
             required_uuid(data["client_event_id"],"client_event_id"), data["capture_method"],
-            optional_text(data["device_id"]), data["revision"], data["home"], exception, loading=loading)
+            optional_text(data["device_id"]), data["revision"], data["home"], exception, loading=loading,
+            verified_ids=verified_ids)
     else:
         unit = repo().receiving_unit(positive_int(request.args.get("season_year"),"season_year"), cid)
     response = jsonify(unit=unit, manager=manager)

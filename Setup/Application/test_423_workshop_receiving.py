@@ -39,6 +39,12 @@ def test_receipt_guard(monkeypatch):
     assert post(exception='Bypass release').status_code >= 400
     assert post().status_code == 200
     assert len(saved)==2
+    for invalid in ([],[1,1],[True],['1'],None):
+        assert post(verified_display_ids=invalid).status_code >= 400
+    access['can_manage_setup']=False
+    assert post(verified_display_ids=[7,8]).status_code == 200
+    path = '/api/setup/movements/workshop/80'
+    assert post(verified_display_ids=[7,8]).status_code >= 400
     assert saved[0][:3] == (2026,80,'crew@example.org')
 
 
@@ -62,9 +68,12 @@ def test_workshop_scanner():
         if '/trailer/' in url:
             cid = int(url.split('/')[-1])
             if route.request.method == 'POST':
+                if cid == 3:
+                    assert route.request.post_data_json['verified_display_ids']==[7,8]
                 loads.append(cid)
             return route.fulfill(json=dict(manager=True,unit=dict(container_id=cid,description='Kit',
-                ready=cid!=81,received=cid==79,trailer_loaded=cid in loads,revision=4,home='A-12')))
+                ready=cid not in [3,81],received=cid==79,can_verify=cid==3,
+                expected=[dict(id=7,name='East'),dict(id=8,name='West')],trailer_loaded=cid in loads,revision=4,home='A-12')))
         if '/workshop/' in url:
             cid = int(url.split('/')[-1])
             if route.request.method == 'POST':
@@ -111,7 +120,29 @@ def test_workshop_scanner():
             assert not p.locator('[data-receive]').count()
             p.click('[data-close]')
             p.wait_for_selector('#movement-feedback:has-text("scan a Container")')
+        scan('CONT:3')
+        p.click('[data-verify]')
+        scan('DISP:7')
+        p.wait_for_selector('[data-count]:has-text("1 of 2")')
+        p.click('[data-close]')
+        p.wait_for_selector('#movement-feedback:has-text("scan a Container")')
         assert loads==[80] and not posted
+        scan('CONT:3')
+        p.click('[data-verify]')
+        p.wait_for_selector('[data-count]:has-text("0 of 2")')
+        scan('DISP:7')
+        scan('DISP:7')
+        assert p.is_disabled('[data-load-verified]')
+        scan('DISP:999')
+        scan('https://test.invalid/scan/DISP/8')
+        assert p.is_disabled('[data-load-verified]')
+        p.click('[data-removed]')
+        assert loads==[80]
+        p.click('[data-load-verified]')
+        expect_home('Loaded on return trailer')
+        scan('CONT:3')
+        expect_home('Already loaded')
+        assert loads==[80,3] and not posted
         p.click('#movement-scanner-toggle')
         p.click('#movement-scanner-toggle')
         p.click('#choose-mode button[value=receive]')
@@ -172,3 +203,32 @@ def test_transfer_guards():
     with pytest.raises(SetupMovementConflictError):
         load()
     conn.commit.assert_not_called()
+
+
+def test_loader_verification_requires_current_exact_manifest():
+    """Bypassing the browser cannot waive conflicts or supply partial scans."""
+    from unittest.mock import MagicMock
+    from setup_movement_repository import SetupMovementRepository, SetupMovementConflictError
+    repo = SetupMovementRepository('fixture')
+    conn = MagicMock()
+    repo.write_connect = MagicMock()
+    repo.write_connect.return_value.__enter__.return_value = conn
+    unit = dict(ready=False,received=False,trailer_loaded=False,revision=0,home='A',
+                expected=[dict(id=7),dict(id=8)],can_verify=True)
+    repo._receiving_unit = MagicMock(return_value=unit)
+    def load(ids):
+        return repo.receive_workshop(2026,3,'loader@example.org',uuid4(),'HID_SCAN','tablet',
+                                     0,'A','',loading=True,verified_ids=ids)
+    for ids in ([],[7],[7,7],[7,9],[7,8,9]):
+        with pytest.raises(SetupMovementConflictError):
+            load(ids)
+    unit['can_verify']=False
+    with pytest.raises(SetupMovementConflictError):
+        load([7,8])
+    conn.commit.assert_not_called()
+    unit['can_verify']=True
+    repo._receiving_unit.side_effect=[unit,dict(unit,ready=True,verified_load=True,trailer_loaded=True)]
+    repo._one=MagicMock(return_value=dict(duplicate_event=False))
+    assert load([8,7])['trailer_loaded']
+    assert conn.cursor.return_value.__enter__.return_value.execute.call_args.args[1][-1]=='TAKEDOWN | TRAILER_LOAD | 0 | VERIFIED | 7,8'
+    conn.commit.assert_called_once()

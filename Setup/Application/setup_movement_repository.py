@@ -625,6 +625,18 @@ class SetupMovementRepository:
             SELECT c.container_id,c.description,c.container_type_id=2 AS kit,
                    nullif(btrim(c.location_code),'') AS home,
                    coalesce(k.revision,0) AS revision,
+                   manifest.expected,
+                   (c.container_type_id IS DISTINCT FROM 2 AND cardinality(manifest.ids)>0
+                    AND k.issue IS NULL AND coalesce(k.state,'NEW') IN ('NEW','OPEN','CHECKED')
+                    AND coalesce(k.seen,'{}'::integer[]) <@ manifest.ids
+                    AND NOT EXISTS (SELECT 1 FROM ops.takedown_pack_status other
+                      WHERE other.setup_session_id=s.setup_session_id AND other.container_id<>c.container_id
+                      AND other.seen && manifest.ids)) AS can_verify,
+                   EXISTS (SELECT 1 FROM ops.setup_movement_event e
+                     WHERE e.setup_session_id=s.setup_session_id AND e.container_id=c.container_id
+                     AND e.event_type='CONTAINER_MOVE'
+                     AND e.notes='TAKEDOWN | TRAILER_LOAD | ' || coalesce(k.revision,0)::text ||
+                       ' | VERIFIED | ' || array_to_string(manifest.ids,',')) AS verified_load,
                    coalesce(k.state='READY' AND k.accurate AND k.pickup_spot IS NOT NULL,false) AS ready,
                    EXISTS (SELECT 1 FROM ops.setup_movement_event e
                      WHERE e.setup_session_id=s.setup_session_id AND e.container_id=c.container_id
@@ -640,40 +652,57 @@ class SetupMovementRepository:
                      AND split_part(e.notes,' | ',3)=coalesce(k.revision,0)::text) AS received
             FROM ops.setup_session s CROSS JOIN ref.container c
             LEFT JOIN ops.takedown_pack_status k USING(setup_session_id,container_id)
+            -- Unscheduled units may have no packing row. Use the same active manifest as Pack.
+            CROSS JOIN LATERAL (
+                SELECT coalesce(array_agg(d.display_id::integer ORDER BY d.display_id),'{}'::integer[]) AS ids,
+                       coalesce(jsonb_agg(jsonb_build_object('id',d.display_id,'name',d.display_name)
+                                         ORDER BY d.display_id),'[]'::jsonb) AS expected
+                FROM ref.display d JOIN ref.display_status st USING(display_status_id)
+                WHERE d.container_id=c.container_id AND upper(st.display_status_name)='ACTIVE'
+            ) manifest
             WHERE s.season_year=%s AND c.container_id=%s
               AND s.session_status NOT IN ('COMPLETE','HISTORICAL_VERIFICATION')
         """, (year,cid))
         row = cur.fetchone()
         if not row:
             raise SetupMovementConflictError("Unknown Container or closed season.")
-        return dict(row)
+        unit = dict(row)
+        # The actual loaded manifest is separate evidence from a Captain's park release.
+        unit['ready'] = unit['ready'] or unit['verified_load']
+        return unit
 
     def receiving_unit(self, year, cid):
         with self.connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
             return self._receiving_unit(cur, year, cid)
 
-    def receive_workshop(self, year, cid, email, event_id, method, device, revision, home, exception, *, loading=False):
+    def receive_workshop(self, year, cid, email, event_id, method, device, revision, home, exception, *, loading=False, verified_ids=None):
         """Serialize double scans across tablets. #88 records location only, never an unload."""
         with self.write_connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute("SELECT pg_advisory_xact_lock(%s::integer,%s::integer)", (-year,cid))
             unit = self._receiving_unit(cur, year, cid)
             if revision != unit['revision'] or home != unit['home']:
                 raise SetupMovementConflictError("Packing or Home changed. Scan again.")
+            if verified_ids is not None:
+                expected = [d['id'] for d in unit['expected']]
+                if (not loading or not unit['can_verify'] or not expected
+                        or sorted(verified_ids) != expected):
+                    raise SetupMovementConflictError("Display list changed or incomplete. Verify again.")
             if loading:
                 if unit['received']:
                     raise SetupMovementConflictError("Already received at Workshop. Check the unit.")
-                if not unit['ready'] or exception:
+                if (not unit['ready'] and verified_ids is None) or exception:
                     raise SetupMovementConflictError("A current packing release is required for loading.")
                 if unit['trailer_loaded']:
                     return unit
             elif unit['received']:
                 return unit
-            if not unit['ready'] and not exception:
+            if not loading and not unit['ready'] and not exception:
                 raise SetupMovementConflictError("Manager review required for missing packing release.")
             # A load is a physical observation, not a trailer departure or inferred receipt.
             if loading:
                 destination = "Return trailer"
-                note = f"TAKEDOWN | TRAILER_LOAD | {revision} | Loaded"
+                evidence = "Loaded" if verified_ids is None else "VERIFIED | " + ",".join(map(str,expected))
+                note = f"TAKEDOWN | TRAILER_LOAD | {revision} | {evidence}"
             else:
                 destination = "Workshop receiving"
                 marker = f"TAKEDOWN | WORKSHOP_RECEIPT | {revision} | "
@@ -688,6 +717,8 @@ class SetupMovementRepository:
             if result.get('duplicate_event'):
                 raise SetupMovementConflictError("Event already used. Rescan to check receipt.")
             saved = self._receiving_unit(cur, year, cid)
+            if verified_ids is not None and not (saved['verified_load'] and saved['can_verify']):
+                raise SetupMovementConflictError("Packing changed during verification. Scan again.")
             if loading and not saved['ready']:
                 raise SetupMovementConflictError("Release changed. Check packing again.")
             if not saved['trailer_loaded' if loading else 'received'] or saved['revision'] != revision or saved['home'] != home:

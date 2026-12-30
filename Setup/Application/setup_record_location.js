@@ -1449,6 +1449,7 @@
     const fields = get('[data-fields]'), error = get('[role=alert]'), close = get('[data-close]');
     const title = get('h2');
     const session = {busy:false};
+    setFeedback("ready", "Checking " + code(id) + "…");
     reviewing = true;
     renderScannerLayoutState();
     fields.onclick = fields.onkeydown = null;
@@ -1462,6 +1463,7 @@
     const generation = ++selectionGeneration;
     const current = () => tool.open && generation === selectionGeneration;
     tool.onclose = () => {
+      session.stopVideo?.();
       reviewing = false;
       manualInput.value = '';
       renderScannerLayoutState();
@@ -1498,12 +1500,11 @@
         };
         if (loading) {
           if (unit.received) throw new Error('Already received at Workshop. Check the unit.');
-          if (!unit.ready) throw new Error('Hold for packing release. Do not load.');
           if (unit.trailer_loaded) return showHome(unit, true);
         } else if (unit.received) return showHome(unit, true);
         fields.textContent = loading ? 'Recording trailer load…' : 'Recording Workshop arrival…';
         const eventId = uuid();
-        const receive = async (exception) => {
+        const receive = async (exception, verified_display_ids) => {
           if (session.busy || !current()) return;
           session.busy = close.disabled = true;
           try {
@@ -1511,7 +1512,7 @@
             const result = await apiJson(endpoint, {
               method:'POST', headers:{'Content-Type':'application/json','X-MSB-Setup-Command':'1'},
               body:JSON.stringify({season_year:year, client_event_id:eventId, capture_method:captureMethod,
-                device_id:deviceId(), revision:unit.revision, home:unit.home, exception})
+                device_id:deviceId(), revision:unit.revision, home:unit.home, exception, verified_display_ids})
             });
             if (!result.unit?.[loading ? 'trailer_loaded' : 'received'] || result.unit.container_id !== id) throw new Error('Transfer unconfirmed. Rescan.');
             showHome(result.unit, false);
@@ -1523,6 +1524,104 @@
           }
         };
         if (unit.ready) return await receive('');
+        if (loading) {
+          fields.textContent = 'Hold for packing release. ';
+          if (!unit.can_verify || !unit.expected?.length) {
+            fields.append('Set aside for packing review. Check the manifest, kit status or open issues.');
+            return;
+          }
+          fields.innerHTML += '<p>Missed packing check? Scan every display now or cancel and set aside for Pack.</p>' +
+            '<button type="button" class="primary" data-verify>Verify now</button>';
+          get('[data-verify]').onclick = () => {
+            // Reuse the physical container scan. Only a fully verified load is saved.
+            const expected = new Map(unit.expected.map(d => [d.id,d.name]));
+            const seen = new Set(), wrong = new Set();
+            fields.innerHTML = '<label>Scan each display on this container' +
+              '<input data-display-scan autocomplete="off" inputmode="none" autocapitalize="off"></label>' +
+              '<strong data-count></strong><div data-wrong></div>' +
+              '<div class="td-manifest"></div><button type="button" data-load-verified class="primary" disabled>Verify and load</button>';
+            const input = get('[data-display-scan]'), finish = get('[data-load-verified]');
+            function paint() {
+              get('[data-count]').textContent = seen.size + ' of ' + expected.size + ' displays scanned';
+              get('.td-manifest').innerHTML = [...expected].map(([n,name]) =>
+                '<div>' + (seen.has(n) ? '✓' : 'Missing') + ' · DISP:' + n + ' · ' + esc(name) + '</div>').join('');
+              get('[data-wrong]').innerHTML = [...wrong].map(n =>
+                '<p>Wrong display · DISP:' + n + ' <button type="button" data-removed="'+n+'">Physically removed</button></p>').join('');
+              finish.disabled = wrong.size > 0 || seen.size !== expected.size;
+              input.focus();
+            }
+            function accept(raw) {
+              if (session.busy || !current()) return;
+              const item = parseIdentity(raw);
+              if (item?.asset_type !== 'DISPLAY') {
+                error.textContent = 'Scan a display label for ' + code(id) + '.';
+                return;
+              }
+              const n = item.asset_id;
+              if (!expected.has(n)) {
+                wrong.add(n);
+                error.textContent = 'Remove the wrong display or cancel and set aside.';
+              } else {
+                error.textContent = seen.has(n) ? 'Duplicate scan · counted once' : '';
+                seen.add(n);
+              }
+              paint();
+            }
+            input.onkeydown = e => {
+              if (!['Enter','Tab'].includes(e.key) || !input.value.trim()) return;
+              e.preventDefault();
+              const raw = input.value.trim();
+              input.value = '';
+              accept(raw);
+            };
+            fields.onclick = e => {
+              if (session.busy || !e.target.dataset.removed) return;
+              wrong.delete(Number(e.target.dataset.removed));
+              error.textContent = '';
+              paint();
+            };
+            if (captureMethod === 'CAMERA_SCAN') {
+              const video = document.createElement('video');
+              video.muted = video.playsInline = true;
+              video.style.width = '100%';
+              input.parentElement.after(video);
+              let stream;
+              session.stopVideo = () => stream?.getTracks().forEach(t=>t.stop());
+              const capture = async () => {
+                try {
+                  stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}});
+                  if (!current() || session.busy || !video.isConnected) return session.stopVideo();
+                  video.srcObject = stream;
+                  await video.play();
+                  let previous = '';
+                  while (current() && video.isConnected && !session.busy) {
+                    const [result] = await barcodeDetector.detect(video);
+                    const raw = result?.rawValue || '';
+                    if (raw && raw !== previous) accept(raw);
+                    previous = raw;
+                    await new Promise(resolve=>setTimeout(resolve,150));
+                  }
+                } catch (err) {
+                  if (current()) error.textContent = 'Camera unavailable. Use the scanner or cancel.';
+                } finally { session.stopVideo(); }
+              };
+              void capture();
+            }
+            finish.onclick = () => {
+              if (wrong.size || seen.size !== expected.size || session.busy) return;
+              if (input.value.trim()) {
+                error.textContent = 'Finish the pending scan first.';
+                input.focus();
+                return;
+              }
+              finish.disabled = input.disabled = true;
+              session.stopVideo?.();
+              void receive('', [...seen]);
+            };
+            paint();
+          };
+          return;
+        }
         // Only exceptions require a decision. Never fabricate a packing release.
         fields.textContent = 'Missing or unresolved packing release. Manager review required.';
         if (!manager) return;
@@ -2093,7 +2192,7 @@
     renderScannerLayoutState();
     locationPanel.hidden = isTool();
     el('mode-help').hidden = !isTool();
-    el('mode-help').textContent = value === 'load' ? 'Online · scan each released unit as it goes onto the return trailer.' : value === 'receive' ? 'Scan once at unloading. Each released Container or Kit records arrival automatically and shows Home.' : value === 'pack' ? 'Online packing · scan the Container or Kit first.' : 'Read only · scan a Container or Kit to see its expected contents.';
+    el('mode-help').textContent = value === 'load' ? 'Scan each unit as it goes onto the trailer. Verify missed packing checks here or cancel to set aside.' : value === 'receive' ? 'Scan once at unloading. Each released Container or Kit records arrival automatically and shows Home.' : value === 'pack' ? 'Online packing · scan the Container or Kit first.' : 'Read only · scan a Container or Kit to see its expected contents.';
     el('park-help').hidden = !parkStaging();
     pendingPanel.querySelector('.eyebrow').textContent = parkStaging() ? '3 · Review park location' : '3 · Contents, review and record';
     if (parkStaging()) startGps();

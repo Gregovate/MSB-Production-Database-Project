@@ -1653,7 +1653,13 @@ class SetupSchedulingBoardRepository:
                          AND split_part(e.notes,' | ',1)='TAKEDOWN'
                          AND split_part(e.notes,' | ',2)='WORKSHOP_RECEIPT'
                          AND split_part(e.notes,' | ',3)=k.revision::text) AS workshop_received,
-                       (k.state='READY' AND k.accurate AND k.pickup_spot IS NOT NULL) AS ready,
+                       ((k.state='READY' AND k.accurate AND k.pickup_spot IS NOT NULL)
+                         OR (k.issue IS NULL AND cardinality(k.expected_ids)>0 AND EXISTS (
+                           SELECT 1 FROM ops.setup_movement_event e
+                           WHERE e.setup_session_id=r.setup_session_id AND e.container_id=r.container_id
+                             AND e.event_type='CONTAINER_MOVE'
+                             AND e.notes='TAKEDOWN | TRAILER_LOAD | ' || k.revision::text ||
+                               ' | VERIFIED | ' || array_to_string(k.expected_ids,',')))) AS ready,
                        ARRAY(SELECT jsonb_build_object('id',d.display_id,'name',d.display_name,'home',d.container_id)
                          FROM ref.display d WHERE d.display_id=ANY(k.seen) AND NOT d.display_id=ANY(k.expected_ids)) AS unexpected
                 FROM ops.takedown_required r LEFT JOIN ops.takedown_pack_status k USING(setup_session_id,container_id)
@@ -1676,6 +1682,18 @@ class SetupSchedulingBoardRepository:
         """Bind the authenticated operator and exact assignment at the database boundary."""
         from psycopg2.extras import Json
         with self.write_connect() as conn, conn.cursor() as cur:
+            # Serialize a pending park scan with the loader's final verification.
+            # A stale tablet must not overwrite the revision that identifies a loaded unit.
+            if data.get("action") not in ("REPORT","STAFF","REOPEN") and data.get("container_id"):
+                cid = data["container_id"]
+                cur.execute("SELECT pg_advisory_xact_lock(%s::integer,%s::integer)",(-year,cid))
+                cur.execute("""SELECT 1 FROM ops.setup_session s
+                    JOIN ops.setup_movement_event e USING(setup_session_id)
+                    WHERE s.season_year=%s AND e.container_id=%s AND e.event_type='CONTAINER_MOVE'
+                    AND starts_with(e.notes,'TAKEDOWN | TRAILER_LOAD | ' || %s::integer::text || ' | VERIFIED | ')
+                    LIMIT 1""",(year,cid,data.get("check_revision")))
+                if cur.fetchone():
+                    raise SetupSchedulingBoardRepositoryError("Verified on trailer. Refresh before continuing.")
             cur.execute("SELECT ops.takedown_field(%s,%s,%s::jsonb)",(email,year,Json(data)))
             conn.commit()
 
