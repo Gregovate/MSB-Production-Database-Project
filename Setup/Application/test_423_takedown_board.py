@@ -96,7 +96,7 @@ def test_board_browser():
             return r.fulfill(json={"board":dict(session=session,stages=[stage],captains=[dict(person_id=4,display_name="Captain One")],tasks=tasks)})
         if r.request.method != "GET":
             return r.abort()
-        return r.fulfill(json=dict(version="V0.3.141-takedown-work",access=dict(can_read_setup=True,
+        return r.fulfill(json=dict(version="V0.3.142-takedown-work",access=dict(can_read_setup=True,
             can_manage_setup=True),seasons=[session],tasks=[],stages=[stage],
             board=dict(session=session,crews=[],tasks=[],work_days=[],dependencies=[],assignments=[],captain_candidates=[])))
     with pw.sync_playwright() as engine:
@@ -152,6 +152,20 @@ def test_board_browser():
         assert '15-Church-Bells-CH · Task 2' in p.inner_text('dialog[open] h2')
         p.fill('dialog[open] [name=work_date]','2027-01-08')
         p.select_option('dialog[open] [name=captain_person_id]','4')
+        # Force the delayed year guard to run while this dialog is open.
+        p.evaluate('setupYearGuardApplyDateInputs()')
+        assert p.locator('dialog[open] [name=work_date]').evaluate('(el)=>el.checkValidity()')
+        assert p.get_attribute('dialog[open] [name=delivery_date]', 'max')=='2027-12-31'
+        assert p.evaluate('''() => {
+            const el=document.createElement('input');
+            el.type='date';
+            document.body.append(el);
+            setupYearGuardApplyDateInputs();
+            el.value='2027-01-08';
+            const blocked=!el.checkValidity();
+            el.remove();
+            return blocked;
+        }''')
         p.fill('dialog[open] [name=headcount]','6')
         p.click('dialog[open] [type=submit]')
         p.wait_for_selector("dialog[open]",state="detached")
@@ -215,6 +229,8 @@ def test_board_browser():
         p.click('#td-board-view [data-td="WORK"]')
         p.click('[data-job="2"] summary')
         p.click('[data-job="2"] [data-report]')
+        p.evaluate('setupYearGuardApplyDateInputs()')
+        assert p.locator('#td-execution [name=actual_date]').evaluate('(el)=>el.checkValidity()')
         for field,value in [('actual_crew','4'),('hours','1'),('minutes','60'),('percent_done','100')]:
             p.fill(f'#td-execution [name="{field}"]',value)
         assert not p.locator('#td-execution [name=minutes]').evaluate('(el)=>el.checkValidity()')
@@ -275,3 +291,25 @@ def test_shared_unit_reopening_and_unknown_assignments():
     shared["ready"] = False
     assert not complete([shared]) and not complete([shared, other])
     assert complete([], phase="NETWORK")
+
+
+def test_captain_picker_scope_and_stale_setup_choice():
+    from unittest.mock import Mock
+    from setup_scheduling_board_repository import (
+        SetupSchedulingBoardRepository as Repository, SetupSchedulingBoardRepositoryError,
+    )
+    root = Path(__file__).parent
+    sql = (root.parent / "Database/423_takedown_planning.sql").read_text()
+    eligibility = sql.split("AS $eligible$")[1].split("$eligible$")[0]
+    assert "p.active_flag AND r.active_flag" in eligibility
+    assert "r.setup_role='CAPTAIN_CANDIDATE'" in eligibility
+    assert "directus" not in eligibility and "email" not in eligibility
+    assert (root / "setup_scheduling_board_repository.py").read_text().count(
+        "JOIN ref.schedule_captain_ids() USING (person_id)") == 2
+    cur = Mock()
+    Repository._check_captain(cur, None)
+    cur.execute.assert_not_called()
+    cur.fetchone.return_value = None
+    with pytest.raises(SetupSchedulingBoardRepositoryError):
+        Repository._check_captain(cur, 42, 3)
+    assert cur.execute.call_args.args[1] == (42, 3, 42)

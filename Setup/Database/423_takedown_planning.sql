@@ -1,5 +1,18 @@
 -- #423: independent definitions and annual snapshots. No changes to Setup tasks or movements.
 BEGIN;
+-- #205/#423: People owns eligibility. Expose only eligible IDs to the scheduling
+-- service. Training, existing assignments and login keep their own lookups.
+CREATE OR REPLACE FUNCTION ref.schedule_captain_ids()
+RETURNS TABLE(person_id integer)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,ref
+AS $eligible$
+    SELECT p.person_id
+    FROM ref.person p JOIN ref.person_setup_role r ON r.person_id=p.person_id
+    WHERE p.active_flag AND r.active_flag AND r.setup_role='CAPTAIN_CANDIDATE'
+$eligible$;
+REVOKE ALL ON FUNCTION ref.schedule_captain_ids() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION ref.schedule_captain_ids() TO fieldwiring_app;
+
 CREATE TABLE IF NOT EXISTS ref.takedown_task (
     task_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     stage_id integer NOT NULL REFERENCES ref.stage(stage_id),
@@ -350,7 +363,9 @@ BEGIN
         workday := (p_data->>'work_date')::date;
         delivery := coalesce((p_data->>'delivery_date')::date,workday);
         captain := (p_data->>'captain_person_id')::integer;
-        IF captain IS NOT NULL AND NOT EXISTS(SELECT FROM ref.setup_captain_person_list() WHERE person_id=captain) THEN
+        IF captain IS NOT NULL
+           AND NOT (coalesce(plan.scheduled,false) AND plan.captain_person_id IS NOT DISTINCT FROM captain)
+           AND NOT EXISTS(SELECT FROM ref.schedule_captain_ids() WHERE person_id=captain) THEN
             RAISE EXCEPTION 'Select a current Captain' USING ERRCODE='22023';
         END IF;
         IF workday IS NULL OR extract(year FROM workday) NOT IN (p_year,p_year+1)

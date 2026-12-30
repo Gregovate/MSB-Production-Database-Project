@@ -245,7 +245,11 @@ function board205CaptainCandidate(personId) {
 
 function board205CaptainOptions(selectedPersonId = null) {
   const selected = selectedPersonId == null ? '' : String(selectedPersonId);
-  return '<option value="">TBD</option>' + (setupBoard205State.board.captain_candidates || []).map((person) => (
+  // A saved Captain may have retired. Never turn that selection into TBD on autosave.
+  const current=selected && !board205CaptainCandidate(selected)
+    ? (setupBoard205State.board.crews||[]).find(c=>String(c.captain_person_id)===selected) : null;
+  const retained=current ? `<option selected value="${selected}">${board205Esc(current.captain_display_name||'Person '+selected)} (existing)</option>` : '';
+  return '<option value="">TBD</option>' + retained + (setupBoard205State.board.captain_candidates || []).map((person) => (
     `<option value="${person.person_id}" ${String(person.person_id) === selected ? 'selected' : ''}>${board205Esc(person.display_name)}</option>`
   )).join('');
 }
@@ -2839,7 +2843,8 @@ async function board205SaveCrew(crewId, crewNode) {
         crew.am_planned_crew_count = saved.am_planned_crew_count;
         crew.pm_planned_crew_count = saved.pm_planned_crew_count;
         crew.captain_person_id = saved.captain_person_id;
-        crew.captain_display_name = board205CaptainCandidate(crew.captain_person_id)?.display_name || null;
+        crew.captain_display_name = board205CaptainCandidate(crew.captain_person_id)?.display_name ||
+          (priorCaptain === draft.captain_person_id ? crew.captain_display_name : null);
         // Refresh only this crew's computed status; do not discard another
         // crew's unsaved form fields by rerendering the whole workday.
         const row = crewNode.closest?.('.setup-board205-crew-row');
@@ -4665,7 +4670,16 @@ async function board205LoadTakedown(view, restore=false) {
     !['COMPLETE','HISTORICAL_VERIFICATION'].includes(data.session.session_status);
   const button = (action, title, id = '') =>
     `<button type="button" class="small ${['CLEAR','COLLAPSE','EXPAND','HERE'].includes(action)||id && action!=='EDIT'?'secondary':''}" data-td="${action}" data-key="${id}">${title}</button>`;
-  const captain = id => data.captains.find(c => c.person_id === id)?.display_name || 'Captain TBD';
+  const captain = id => data.captains.find(c => c.person_id === id)?.display_name ||
+    data.tasks.find(t=>t.scheduled && t.captain_person_id===id)?.captain_display_name ||
+    (Number(id)?'Person '+id:'Captain TBD');
+  // Retain a prior selection only on its own scheduled task.
+  const captainChoices=t=>{
+    const id=t.scheduled?t.captain_person_id:null;
+    const retained=id && !data.captains.some(c=>c.person_id===id)
+      ? `<option value="${id}" selected>${esc(captain(id))} (existing)</option>` : '';
+    return retained+options(data.captains,'person_id','display_name',id);
+  };
   const options = (rows,id,name,selected) => rows.map(r =>
     `<option value="${r[id]}" ${String(selected) === String(r[id]) ? 'selected' : ''}>${esc(r[name])}</option>`).join('');
   // Use the Setup catalog and #205 grid classes, keeping annual commands scoped to Takedown.
@@ -5045,7 +5059,7 @@ async function board205LoadTakedown(view, restore=false) {
       action === 'SCHEDULE' ? `<div class="setup-board205-form-grid">
         <label>Work day<input type="date" required name="work_date" value="${assigned ? t.work_date : ''}"></label>
         <label>Shift<select name="shift"><option>AM</option><option ${assigned && t.shift==='PM' ? 'selected' : ''}>PM</option></select></label>
-        <label>Captain<select name="captain_person_id"><option value="">Captain TBD</option>${options(data.captains,'person_id','display_name',assigned ? t.captain_person_id : '')}</select></label>
+        <label>Captain<select name="captain_person_id"><option value="">Captain TBD</option>${captainChoices(t)}</select></label>
         ${t.staffing_class==='TECHNICIAN'?'':'<label>Planned crew including Captain<input type="number" min="1" name="headcount" placeholder="Crew TBD"><small>Shared by this Captain and shift</small></label>'}
         <label>Deliver by (blank uses work day)<input type="date" name="delivery_date" value="${assigned ? t.delivery_date : ''}"></label></div>
         <p>Use the current catalog instructions and estimates. Sundays are excluded.</p>` :
@@ -5157,12 +5171,18 @@ async function tdRenderWork(host){
   try{await load();}catch(error){if(current())host.textContent=error.message;return;}
   if(!current())return;
   const canWrite=operator&&!['COMPLETE','HISTORICAL_VERIFICATION'].includes(board.session.session_status);
+  // Reporting filters must still find historical assignments.
+  const reportingCaptains=new Map(board.captains.map(c=>[c.person_id,c.display_name]));
+  for(const t of board.tasks){
+    if(t.scheduled && t.captain_person_id && !reportingCaptains.has(t.captain_person_id))
+      reportingCaptains.set(t.captain_person_id,t.captain_display_name||'Person '+t.captain_person_id);
+  }
   const owner=t=>t.staffing_class==='TECHNICIAN'?t.task_snapshot.specialist||'Technician':
-    board.captains.find(c=>c.person_id===t.captain_person_id)?.display_name||'Captain TBD';
+    reportingCaptains.get(t.captain_person_id)||'Captain TBD';
   host.innerHTML=`<div class="section-title"><h2>Perform Takedown Work · ${year} show</h2>
     <button type="button" data-reload>Refresh</button></div>
     <div class="next-perform-toolbar"><label>Captain<select data-filter><option value="">All scheduled work</option>
-      ${board.captains.map(c=>`<option value="${c.person_id}">${esc(c.display_name)}</option>`).join('')}
+      ${[...reportingCaptains].map(([id,name])=>`<option value="${id}">${esc(name)}</option>`).join('')}
       <option value="TECH">Technicians</option><option value="TBD">Captain TBD</option></select></label>
       <label><input type="checkbox" data-completed> Show completed</label>
       <label>Find task or Stage<input type="search" data-search></label></div>

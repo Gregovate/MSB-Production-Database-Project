@@ -144,6 +144,7 @@ class SetupSchedulingBoardRepository:
                 """
                 SELECT person_id, display_name, email
                 FROM ref.setup_captain_person_list()
+                JOIN ref.schedule_captain_ids() USING (person_id)
                 ORDER BY display_name, person_id
                 """
             )
@@ -915,6 +916,7 @@ class SetupSchedulingBoardRepository:
                 crew = self._one(cur, "New Setup workday crew was not created")
                 new_crew_id = int(crew["setup_work_day_crew_id"])
                 if any(value is not None for value in (captain_person_id, am_planned_crew_count, pm_planned_crew_count)):
+                    self._check_captain(cur, captain_person_id)
                     # Preserve Captain identity in the same transaction as crew creation
                     # and assignment moves. Failure rolls back the entire operation.
                     cur.execute(
@@ -985,6 +987,20 @@ class SetupSchedulingBoardRepository:
             conn.commit()
             return {"crew": crew, "assignments": placed}
 
+    @staticmethod
+    def _check_captain(cur, captain_id, crew_id=None):
+        """Reject stale picker submissions without blocking a staffing-only edit."""
+        if captain_id is None:
+            return
+        cur.execute("""
+            SELECT 1 FROM ref.schedule_captain_ids() WHERE person_id=%s
+            UNION ALL
+            SELECT 1 FROM ops.setup_work_day_crew
+            WHERE setup_work_day_crew_id=%s AND captain_person_id=%s
+        """, (captain_id, crew_id, captain_id))
+        if not cur.fetchone():
+            raise SetupSchedulingBoardRepositoryError("Select a current Captain candidate or TBD")
+
     def update_crew(
         self,
         *,
@@ -995,6 +1011,7 @@ class SetupSchedulingBoardRepository:
         captain_person_id: int | None,
     ) -> dict[str, Any]:
         with self.write_connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+            self._check_captain(cur, captain_person_id, crew_id)
             cur.execute(
                 "SELECT * FROM ops.update_setup_work_day_crew(%s,%s,%s,%s,%s)",
                 (
@@ -1591,16 +1608,22 @@ class SetupSchedulingBoardRepository:
                 GROUP BY s.stage_id,s.stage_name ORDER BY s.stage_name
             """)
             stages = [dict(row) for row in cur.fetchall()]
-            cur.execute("SELECT person_id,display_name FROM ref.setup_captain_person_list() ORDER BY display_name")
+            cur.execute("""
+                SELECT person_id,display_name FROM ref.setup_captain_person_list()
+                JOIN ref.schedule_captain_ids() USING (person_id)
+                ORDER BY display_name,person_id
+            """)
             captains = [dict(row) for row in cur.fetchall()]
             cur.execute("""
                 SELECT t.task_id,t.task_name,t.stage_id,s.stage_name,t.phase,t.staffing_class,t.instructions,
                        t.crew,t.minutes,t.equipment,t.active,t.revision,
                        coalesce(p.revision,0) AS plan_revision,p.scheduled,p.task_snapshot,
                        to_char(p.work_date,'YYYY-MM-DD') AS work_date,p.shift,
-                       to_char(p.delivery_date,'YYYY-MM-DD') AS delivery_date,p.captain_person_id
+                       to_char(p.delivery_date,'YYYY-MM-DD') AS delivery_date,p.captain_person_id,
+                       nullif(btrim(concat_ws(' ',cp.first_name,cp.last_name)), '') AS captain_display_name
                 FROM ref.takedown_task t JOIN ref.stage s USING(stage_id)
                 LEFT JOIN ops.takedown_plan p ON p.task_id=t.task_id AND p.setup_session_id=%s
+                LEFT JOIN ref.person cp ON cp.person_id=p.captain_person_id
                 ORDER BY s.stage_name,t.phase='PANELS',t.phase<>'CORDS',t.task_name,t.task_id
             """, (session["setup_session_id"] if session else None,))
             tasks = [dict(row) for row in cur.fetchall()]
