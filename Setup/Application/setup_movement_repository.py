@@ -132,6 +132,45 @@ class SetupMovementRepository:
             row = cur.fetchone()
             return dict(row) if row else None
 
+    @staticmethod
+    def _packing_progress(cur, year, cid):
+        """Read active checks only. An outbound empty has no packing warning."""
+        cur.execute("""
+            SELECT k.container_id,k.kit,k.state,k.expected,k.seen,k.holds,k.accurate,
+                   k.issue IS NOT NULL AS blocked,
+                   ARRAY(SELECT DISTINCT t.stage_id
+                     FROM ops.takedown_required r JOIN ref.takedown_task t USING(task_id)
+                     JOIN ops.takedown_plan p USING(setup_session_id,task_id)
+                     WHERE r.setup_session_id=k.setup_session_id AND r.container_id=k.container_id
+                       AND p.scheduled) AS scheduled_stages,
+                   ARRAY(SELECT jsonb_build_object('id',d.display_id,'stage_id',d.stage_id,
+                                                   'stage_name',d.stage_name)
+                     FROM ops.takedown_display_stages d
+                     WHERE d.setup_session_id=k.setup_session_id
+                       AND d.display_id=ANY(k.expected_ids)) AS assignments
+            FROM ops.takedown_pack_status k JOIN ops.setup_session s USING(setup_session_id)
+            WHERE s.season_year=%s AND k.container_id=%s AND k.revision>0
+              AND s.session_status NOT IN ('COMPLETE','HISTORICAL_VERIFICATION')
+              AND NOT (k.state='READY' AND k.accurate AND k.pickup_spot IS NOT NULL)
+              AND NOT EXISTS (
+                SELECT FROM ops.setup_movement_event e
+                WHERE e.setup_session_id=k.setup_session_id AND e.container_id=k.container_id
+                  AND e.event_type='CONTAINER_MOVE'
+                  AND split_part(e.notes,' | ',1)='TAKEDOWN'
+                  AND split_part(e.notes,' | ',2) IN ('TRAILER_LOAD','WORKSHOP_RECEIPT')
+                  AND split_part(e.notes,' | ',3)=k.revision::text)
+        """, (year, cid))
+        row = cur.fetchone()
+        if not row:
+            return None
+        progress = dict(row)
+        assignments = {}
+        for item in progress.pop("assignments"):
+            assignments.setdefault(item["id"], []).append(item)
+        for display in progress["expected"]:
+            display["stages"] = assignments.get(display["id"], [])
+        return progress
+
     def container_contents(
         self,
         *,
@@ -223,6 +262,8 @@ class SetupMovementRepository:
             )
             rows = [dict(row) for row in cur.fetchall()]
 
+            packing = self._packing_progress(cur, season_year, container_id)
+
         groups: dict[str, dict[str, Any]] = {}
         detached_count = 0
         remaining_count = 0
@@ -293,6 +334,8 @@ class SetupMovementRepository:
             ]
 
         result = dict(container)
+        if packing:
+            result["packing"] = packing
         result["groups"] = ordered_groups
         result["displays"] = [dict(row) for row in rows if row["position_mode"] == "WITH_CONTAINER"]
         result["reconciliation_allowed"] = not (
@@ -576,6 +619,10 @@ class SetupMovementRepository:
                 )
             row = cur.fetchone()
             result = dict(row) if row is not None else None
+            if result is not None and asset_type == "CONTAINER":
+                packing = self._packing_progress(cur, season_year, asset_id)
+                if packing:
+                    result["packing"] = packing
             if result is not None and asset_type == "DISPLAY":
                 # LOR assignments are suggestions, never physical placement evidence.
                 cur.execute(
@@ -706,7 +753,10 @@ class SetupMovementRepository:
 
     def receiving_unit(self, year, cid):
         with self.connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
-            return self._receiving_unit(cur, year, cid)
+            unit = self._receiving_unit(cur, year, cid)
+            if not (unit["ready"] or unit["received"] or unit["trailer_loaded"]):
+                unit["packing"] = self._packing_progress(cur, year, cid)
+            return unit
 
     def save_loader_scan(self, year, cid, email, revision, display_id, action):
         """Save one observation, never a location change or release."""

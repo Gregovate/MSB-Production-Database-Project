@@ -41,7 +41,7 @@ function captureDialogLabel(dialog,selector,accept){
 // A missing display is counted once. Neither a name prefix nor a second
 // scheduled task proves where an unmapped display should be collected.
 function packingStops(unit,task,tasks,confirmed,esc,code){
-  const scheduled=new Set(tasks.filter(t=>t.scheduled &&
+  const scheduled=new Set(unit.scheduled_stages || tasks.filter(t=>t.scheduled &&
     t.units?.some(u=>u.container_id===unit.container_id)).map(t=>t.stage_id));
   const groups=new Map(),unknown=[];
   for(const d of unit.expected){
@@ -65,7 +65,7 @@ function packingStops(unit,task,tasks,confirmed,esc,code){
   const remaining=unit.expected.filter(d=>!confirmed(d.id)).length;
   const wrong=unit.seen.some(id=>!unit.expected.some(d=>d.id===id));
   let title,detail;
-  if(wrong||unit.issue){
+  if(wrong||unit.issue||unit.blocked){
     title='Hold · resolve the packing problem';
     detail='Resume Pack and clear the warning or contact the Captain.';
   }else if(!remaining){
@@ -84,10 +84,12 @@ function packingStops(unit,task,tasks,confirmed,esc,code){
     title='Next stop unknown';
     detail='Ask the Captain to confirm the pickup Stage before moving.';
   }
-  if(!task&&unit.accurate)detail='Choose an assignment to finish the check or review the release.';
+  if(unit.state==='CHECKED'&&unit.accurate)detail='Captain · open Pack to select the pickup Stage and release.';
+  else if(!task&&unit.accurate)detail='Choose an assignment to finish the check or review the release.';
   const summary=rows.map(g=>`<div style="padding:.35rem 0">${esc(g.name)} · ${g.done}/${g.total} · ${g.done===g.total?'Complete':(g.total-g.done)+' left · '+(g.here?'Here':g.scheduled?'Scheduled':'Unscheduled')}</div>`).join('');
   const warning=unknown.length?`<p>Stage unclear · ${unknown.join(', ')}. Check with the Captain.</p>`:'';
   return {title,groups,remaining,html:`<section data-stops style="padding:12px;border:2px solid #6494b0;margin:.6rem 0">
+    <div style="font-weight:bold;padding:8px;background:#ffe1a6;color:#402300;margin-bottom:8px">${esc(code(unit.container_id))} · Not ready for pickup · ${unit.expected.length-remaining} of ${unit.expected.length} packed</div>
     <strong style="font-size:1.15rem">${esc(title)}</strong><p>${esc(detail)}</p>${summary}${warning}</section>`};
 }
 

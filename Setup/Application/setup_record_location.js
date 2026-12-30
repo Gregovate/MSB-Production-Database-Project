@@ -784,7 +784,25 @@
     }
   }
 
+  // Keep the current scan's packing evidence separate from movement controls.
+  // A cached context must never send a crew to a stale stop.
+  const packingPanel = el('packing-progress');
+  function packingNotice(pack) {
+    if (!pack) return '';
+    const id = n => 'C' + String(n).padStart(3,'0');
+    if (pack.kit) return '<p><strong>' + id(pack.container_id) +
+      ' · Not ready for pickup</strong> · Check the kit in Pack with the Captain.</p>';
+    return packingStops(pack,null,[],d => pack.seen.includes(d) &&
+      !(pack.holds||[]).some(h=>h.id===d),escapeHtml,id).html;
+  }
+
+  function clearPackingPanel() {
+    packingPanel.hidden = true;
+    packingPanel.replaceChildren();
+  }
+
   function clearPending() {
+    clearPackingPanel();
     selectionGeneration += 1;
     contentsDecision = null;
     identifyRemaining = false;
@@ -1525,7 +1543,7 @@
         };
         if (unit.ready) return await receive('');
         if (loading) {
-          fields.textContent = 'Hold for packing release. ';
+          fields.innerHTML = packingNotice(unit.packing) + 'Hold for packing release. ';
           if (!unit.can_verify || !unit.expected?.length) {
             fields.append('Set aside for packing review. Check the manifest, kit status or open issues.');
             return;
@@ -1650,7 +1668,7 @@
           return;
         }
         // Only exceptions require a decision. Never fabricate a packing release.
-        fields.textContent = 'Missing or unresolved packing release. Manager review required.';
+        fields.innerHTML = packingNotice(unit.packing) + 'Missing or unresolved packing release. Manager review required.';
         if (!manager) return;
         fields.innerHTML += '<label>Exception reason <input data-exception maxlength="250"></label>' +
           '<button type="button" class="primary" data-receive>Receive with exception</button>';
@@ -1672,7 +1690,7 @@
         const state = await fetchState(identity).catch(() => null);
         if (!current()) return;
         const last = state?.current_location_note || state?.stage_name || 'No location recorded';
-        fields.innerHTML = '<h3>Assigned Home · ' + esc(state?.home_location_code || 'Unknown') + '</h3>' +
+        fields.innerHTML = packingNotice(state?.packing) + '<h3>Assigned Home · ' + esc(state?.home_location_code || 'Unknown') + '</h3>' +
           '<p>Last recorded · ' + esc(state ? last : 'Location unavailable') +
           (state?.last_movement_at ? ' · ' + esc(new Date(state.last_movement_at).toLocaleString()) : '') +
           '</p><p>Expected contents · read only</p><ul>' +
@@ -1769,6 +1787,7 @@
     remainingSearch = '';
     displayPlacement = null;
     placementStageId = null;
+    clearPackingPanel();
     pendingIdentity = identity;
     pendingCaptureMethod = captureMethod;
     renderScannerLayoutState();
@@ -1807,7 +1826,36 @@
       : identity.asset_type === 'CONTAINER' && !parkStaging() && !protectedContainer()
         ? ' — answer Empty / Not Empty / Not Sure, confirm location, then review'
         : ' — now confirm location evidence, then review and record'));
-    if (window.matchMedia && window.matchMedia('(max-width: 900px)').matches && locationPanel) {
+    if (identity.asset_type === 'CONTAINER' && pendingStateRow?.packing) {
+      const live = navigator.onLine;
+      packingPanel.innerHTML = live ? packingNotice(pendingStateRow.packing)
+        : '<strong>Offline · reconnect to check remaining packing stops.</strong>';
+      packingPanel.hidden = false;
+      setFeedback('warning',identity.identity + (live ? ' · Not ready for pickup' : ' · Packing status unavailable'));
+      // Reuse the real scan only on an explicit mode change. No location or
+      // packing release is written by these controls.
+      const action = (label,mode) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.style.minHeight = '56px';
+        button.textContent = label;
+        button.onclick = () => {
+          if (recording || reviewing || generation !== selectionGeneration) return;
+          resetAssetEntryForNextScan();
+          if (mode) {
+            setMode(mode);
+            void selectIdentity(identity,captureMethod);
+          }
+        };
+        packingPanel.append(button);
+      };
+      if (live && canPack() && !trainingMode && ['HID_SCAN','CAMERA_SCAN'].includes(captureMethod))
+        action('Resume Packing','pack');
+      if (!parkStaging()) action('Record current location in Takedown','park');
+      else packingPanel.insertAdjacentHTML('beforeend','<p>Confirm the actual location below. Saved scans stay with the container.</p>');
+      action('Cancel / Scan next',null);
+      packingPanel.scrollIntoView({block:'center'});
+    } else if (window.matchMedia && window.matchMedia('(max-width: 900px)').matches && locationPanel) {
       locationPanel.scrollIntoView({behavior: 'smooth', block: 'start'});
     }
   }

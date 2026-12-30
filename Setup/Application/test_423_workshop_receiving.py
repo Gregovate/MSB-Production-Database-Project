@@ -66,6 +66,10 @@ def test_workshop_scanner():
 
     holds = [dict(id=670,container=12)]
     progress = []
+    partial = dict(container_id=80, seen=[7], scheduled_stages=[2], expected=[
+        dict(id=7, stages=[dict(stage_id=1, stage_name='Packed Stage')]),
+        dict(id=8, stages=[dict(stage_id=2, stage_name='Next Stage')]),
+        dict(id=9, stages=[dict(stage_id=3, stage_name='Unscheduled Stage')])])
     revision = 4
     def respond(route):
         nonlocal revision
@@ -79,7 +83,7 @@ def test_workshop_scanner():
         if '/expected/' in url:
             return route.fulfill(json=dict(unit=dict(description='Packed unit',kit=False,expected=[])))
         if url.endswith('/state'):
-            return route.fulfill(json=dict(state=dict(home_location_code='A-12',current_location_note='Workshop receiving')))
+            return route.fulfill(json=dict(state=dict(home_location_code='A-12',current_location_note='Workshop receiving',packing=partial)))
         if '/trailer/' in url:
             cid = int(url.split('/trailer/')[1].split('/')[0])
             if url.endswith('/scan'):
@@ -98,14 +102,14 @@ def test_workshop_scanner():
                     assert route.request.post_data_json['verified_display_ids']==[670,729]
                 loads.append(cid)
             return route.fulfill(json=dict(manager=True,unit=dict(container_id=cid,description='Kit',
-                ready=cid not in [3,81],received=cid==79,can_verify=cid==3,
+                packing=dict(partial,container_id=cid) if cid==3 else None,ready=cid not in [3,81],received=cid==79,can_verify=cid==3,
                 expected=[dict(id=670,name='East'),dict(id=729,name='West')],trailer_loaded=cid in loads,revision=revision,seen=progress,holds=holds,accurate=sorted(progress)==[670,729],home='A-12')))
         if '/workshop/' in url:
             cid = int(url.split('/')[-1])
             if route.request.method == 'POST':
                 posted.append((cid,route.request.post_data_json))
             return route.fulfill(json=dict(manager=False,unit=dict(container_id=cid,description='Kit',
-                ready=cid!=81,received=any(i==cid for i,_ in posted),revision=4,
+                packing=dict(partial,container_id=cid) if cid==81 else None,ready=cid!=81,received=any(i==cid for i,_ in posted),revision=4,
                 home={80:'A-12',82:'B-04'}.get(cid))))
         assert route.request.method != 'POST'
         route.fulfill(json={})
@@ -147,6 +151,7 @@ def test_workshop_scanner():
             p.click('[data-close]')
             p.wait_for_selector('#movement-feedback:has-text("scan a Container")')
         scan('CONT:3')
+        p.wait_for_selector('#container-tool [data-stops]:has-text("1 of 3 packed")')
         p.click('[data-verify]')
         assert 'Previously scanned on C012' in p.inner_text('[data-wrong]')
         scan('DISP:670')
@@ -206,6 +211,7 @@ def test_workshop_scanner():
         scan('CONT:81')
         p.wait_for_selector('#container-tool:has-text("Manager review required")')
         assert p.is_hidden('#workshop-home')
+        assert 'Next stop · Next Stage' in p.inner_text('#container-tool [data-stops]')
         assert not p.locator('[data-receive]').count()
         p.click('[data-close]')
         p.wait_for_selector('#movement-feedback:has-text("scan a Container")')
@@ -215,6 +221,7 @@ def test_workshop_scanner():
         p.wait_for_selector('#movement-mode:disabled')
         scan('CONT:80')
         p.wait_for_selector('#container-tool:has-text("Last recorded · Workshop receiving")')
+        assert 'Not ready for pickup' in p.inner_text('#container-tool [data-stops]')
         assert 'Assigned Home · A-12' in p.inner_text('#container-tool')
         assert [i for i,_ in posted]==[80,82,83]
         assert all(row['capture_method']=='HID_SCAN' and 'placement' not in row

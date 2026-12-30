@@ -307,3 +307,13 @@ On Pause, keep the saved count by Stage and the next action visible until the op
 Use active included Setup tasks for the season, explicit display links first and scene links only when no explicit links exist. Count a display once. Mark unscheduled stops and ask the Captain about missing or ambiguous assignments. Never route by label prefix. Multiple scheduled destinations are choices, with no assumed route order. The selected Stage identifies the current packing assignment, not a recorded physical move.
 
 Reapply the loader progress migration. Test one completed Stage, a remaining scheduled Stage, an unscheduled Stage, missing assignments, resuming at the current Stage, and the final stop. Pause and rescan must preserve checks and never write a movement.
+
+### First scan of a partially packed container
+
+During Takedown, scan the container to see Not ready for pickup, the checked count, remaining assigned locations, and any unscheduled or unclear stops. Pack, Takedown, Setup, Inquiry, Trailer Loading and Workshop Receiving use the same Stage rules. A location scan alone does not mean a container was packed or released.
+
+- In Takedown, confirm the actual park location even if it differs from the planned stop. Saved display checks stay with the unit. From Setup, choose Record current location in Takedown for a park move.
+- After a physical scan, authorized packing staff can use Resume Packing from the location screen. Cancel / Scan next clears the pending selection. Manual search does not authorize Pack.
+- Inquiry only shows the evidence. Trailer Loading still requires verification or release. Workshop exceptions still require manager authorization. Never use a cached route for offline directions.
+
+Test with partial, released and outbound units. Confirm a park move leaves the packing revision intact and warnings clear on the next scan. Check the shared unit selector after Resume Packing.

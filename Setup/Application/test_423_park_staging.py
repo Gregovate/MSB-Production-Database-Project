@@ -21,6 +21,10 @@ def test_park_browser():
     root = Path(__file__).parent
     posted, errors, contents = [], [], []
 
+    partial = dict(container_id=80, seen=[7], scheduled_stages=[2], expected=[
+        dict(id=7, stages=[dict(stage_id=1, stage_name='Packed Stage')]),
+        dict(id=8, stages=[dict(stage_id=2, stage_name='Next Stage')]),
+        dict(id=9, stages=[dict(stage_id=3, stage_name='Unscheduled Stage')])])
     def respond(route):
         url = route.request.url.split('?')[0]
         if url.endswith('/record-location/'):
@@ -30,10 +34,10 @@ def test_park_browser():
         if url.endswith('/access'):
             return route.fulfill(json={'access': dict(can_move_setup_assets=True, authenticated_email='test@example.org')})
         if url.endswith('/state'):
-            return route.fulfill(json={'state': dict(label='Sponsor signs')})
+            return route.fulfill(json={'state': dict(label='Sponsor signs',packing=partial)})
         if url.endswith('/container-contents'):
             contents.append(url)
-            return route.fulfill(json={'contents': dict(label='Sponsor signs', displays=[], reconciliation_allowed=True)})
+            return route.fulfill(json={'container': dict(label='Sponsor signs', packing=partial, displays=[], reconciliation_allowed=True)})
         if route.request.method == 'POST':
             posted.append(route.request.post_data_json)
             return route.fulfill(json={'movement': {}})
@@ -57,6 +61,10 @@ def test_park_browser():
         scan('DISP:42')
         assert p.is_hidden('#movement-pending')
         scan('CONT:80')
+        p.wait_for_selector('#packing-progress:has-text("1 of 3 packed")')
+        assert 'Next stop · Next Stage' in p.inner_text('#packing-progress')
+        assert '1 left · Unscheduled' in p.inner_text('#packing-progress')
+        assert not posted
         p.click('#movement-record-here')
         assert p.is_hidden('#movement-return-home')
         assert 'GPS' in p.inner_text('#movement-review-body')
@@ -65,6 +73,7 @@ def test_park_browser():
         p.click('#movement-record-here')
         p.click('#movement-review-confirm')
         p.wait_for_selector('#movement-pending', state='hidden')
+        assert p.is_hidden('#packing-progress')
         assert posted[0]['gps_latitude'] == 43.75
         assert p.is_enabled('#movement-mode')
         p.click('#movement-gps-toggle')
@@ -88,7 +97,10 @@ def test_park_browser():
         scan('CONT:80')
         p.wait_for_selector('#movement-pending')
         assert contents and 'Empty' in p.inner_text('#movement-unload-groups')
-        p.click('#movement-clear-pending')
+        p.click('#packing-progress button:has-text("Record current location")')
+        p.wait_for_selector('#packing-progress:has-text("Confirm the actual location")')
+        assert p.input_value('#movement-mode')=='park' and len(posted)==2
+        p.click('#packing-progress button:has-text("Cancel")')
         p.select_option('#movement-mode', '')
         p.click('#movement-scanner-toggle')
         p.click('#choose-mode button[value=cancel]')
@@ -133,7 +145,10 @@ def test_inquiry_and_shared_pack_browser():
         if '/assets/' in path:
             return r.fulfill(path=root/path.split('/')[-1])
         if path.endswith('/access'):
-            return r.fulfill(json={'access': dict(can_read_setup=True, can_manage_setup=True)})
+            return r.fulfill(json={'access': dict(can_read_setup=True, can_manage_setup=True, can_move_setup_assets=True)})
+        if path.endswith('/state'):
+            return r.fulfill(json=dict(state=dict(label='Sponsor signs',packing=(
+                dict(unit,scheduled_stages=[1,2]) if unit['seen'] else None))))
         if '/expected/' in path:
             return r.fulfill(json=dict(unit=unit))
         if path.endswith('/extra-materials'):
@@ -204,6 +219,15 @@ def test_inquiry_and_shared_pack_browser():
         p.click('[data-resume]')
         assert p.locator('[data-scan]').evaluate('e=>e===document.activeElement')
         p.click('[data-pause]')
+        close()
+        # A physical park scan can resume Pack without a second container scan.
+        scan('park')
+        p.click('#packing-progress button:has-text("Resume Packing")')
+        p.wait_for_selector('#container-tool button:text("Stage 1")')
+        assert p.input_value('#movement-mode')=='pack'
+        assert p.is_hidden('#packing-progress')
+        assert '1 of 2 packed' in p.inner_text('#container-tool [data-stops]')
+        assert len(writes)==2
         close()
         # The sole remaining Stage can be unscheduled. Do not infer a stop
         # from the display name when its assignment is missing or ambiguous.
