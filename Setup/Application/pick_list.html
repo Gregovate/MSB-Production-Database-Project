@@ -13,7 +13,6 @@
     <div class="eyebrow">Material handling · Setup &amp; Takedown</div>
     <h1>Rolling Pick List</h1>
     <p id="status-line">Loading live scheduled material demand…</p>
-    <div id="td-sources" hidden></div>
   </div>
   <div class="controls no-print">
     <span id="pick-user-identity" class="pick-user-identity" role="status">Checking signed-in user…</span>
@@ -90,7 +89,7 @@
 
   <section class="panel">
     <div class="section-heading">
-      <div><div class="eyebrow">Live 2026 Setup picks · Generated from the live Scheduling Board</div><h2>Physical items to pull / stage</h2></div>
+      <div><div class="eyebrow">Live 2026 Setup picks · Generated from the live Scheduling Board</div><div id="td-sources" hidden></div><h2>Physical items to pull / stage</h2></div>
       <div id="generated-at" class="muted"></div>
     </div>
     <div id="pick-list"></div>
@@ -100,7 +99,7 @@
   <p>Schedule demand and Manager overrides are planning intent. A workshop scan records an actual PICKED event. A west lot scan records temporary staging only. Record Location is a separate field workflow; appearing here does not record a park location.</p>
 </footer>
 <script src="assets/qrcode.min.js?v=1"></script>
-<script src="assets/setup_pick_list.js?v=2026-12-30.426"></script>
+<script src="assets/setup_pick_list.js?v=2026-12-30.427"></script>
 <script src="assets/setup_pick_mode.js?v=2026-12-30.426"></script>
 </body>
 </html>

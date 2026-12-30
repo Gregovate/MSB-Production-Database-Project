@@ -858,6 +858,8 @@
     renderQrCodes();
 
     generatedAt.textContent=navigator.onLine?'':'Offline · cached planning data';
+    // Refresh the active scanner from the same rows, including newly added units.
+    document.dispatchEvent(new CustomEvent('msb-pick-list-rendered'));
   }
   async function loadTD(year) {
     const response=await fetch('../api/setup/scheduling-board/takedown/materials?season_year='+year,{cache:'no-store'});

@@ -64,14 +64,18 @@ def test_workshop_hid(workshop):
                 res = (client.post(URL, headers=HEADERS, json=r.request.post_data_json)
                        if r.request.method == 'POST' else client.get(URL + '?season_year=2026'))
                 return r.fulfill(status=res.status_code, json=res.json)
-            if name == 'setup_pick_list.js':
-                return r.fulfill(content_type='application/javascript', body="""
-                    document.querySelector('#season-select').add(new Option('2026','2026'));
-                    window.MSBSetupPickList = {takedown:true,access:()=>({can_move_setup_assets:true,
-                        authenticated_email:'handler@example.invalid'}),reload:async()=>{},
-                        readiness:()=>({items:[],physical_items:[]})};
-                """)
-            if name in ('setup_pick_mode.js', 'setup_pick_mode.css', 'setup_pick_list.css'):
+            if name == 'access':
+                return r.fulfill(json=dict(access=dict(can_move_setup_assets=True, authenticated_email=EMAIL)))
+            if name == 'materials':
+                # Only the server-confirmed pick belongs in the live count.
+                items = []
+                if any(call[4] for call in calls):
+                    items.append(dict(container_id=68, description='Shared', route='IN_TRANSIT',
+                                      manual=True, scan_picker_name='Test Handler',
+                                      stops=[dict(stage_id=2, delivery_date='2026-12-30', reason='Scan')]))
+                return r.fulfill(json=dict(materials=dict(session=dict(season_year=2026), items=items,
+                                                         stages=[dict(stage_id=2, stage_name='Entrance')])))
+            if name in ('setup_pick_list.js', 'setup_pick_mode.js', 'setup_pick_mode.css', 'setup_pick_list.css'):
                 return r.fulfill(path=BASE / name)
             if name == '':
                 return r.fulfill(path=BASE / 'pick_list.html')
@@ -82,7 +86,7 @@ def test_workshop_hid(workshop):
             page.keyboard.press('Enter')
 
         page.route('**/*', route)
-        page.goto('https://test.invalid/pick-list/')
+        page.goto('https://test.invalid/pick-list/?operation=TAKEDOWN')
         page.select_option('#scan-point', 'WORKSHOP')
         page.click('#start-pick-mode')
         scan()
@@ -90,10 +94,14 @@ def test_workshop_hid(workshop):
         scan()
         page.click('dialog button:text("Cancel")')
         page.get_by_text('Cancelled · scan next', exact=False).first.wait_for()
+        counter = page.locator('#pick-mode-containers-picked')
+        assert counter.inner_text() == '0'
         assert len(calls) == 1 and calls[0][3] is None
         scan()
         page.click('dialog button:text("Add & Pick · Entrance")')
         page.get_by_text('Added and picked', exact=False).first.wait_for()
         assert len(calls) == 3 and calls[-1][:4] == (EMAIL, 2026, 68, 2)
         assert calls[-1][4] and calls[-1][5]
+        page.locator('#td-sources').filter(has_text='Material Handler Override · 1').wait_for()
+        assert counter.inner_text() == '1'
         browser.close()

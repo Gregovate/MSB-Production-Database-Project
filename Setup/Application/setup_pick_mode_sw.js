@@ -1,12 +1,12 @@
 'use strict';
 
-const CACHE_NAME = 'msb-setup-pick-mode-v27-scan-pick';
+const CACHE_NAME = 'msb-setup-pick-mode-v28-pick-count';
 const SHELL = [
   './',
   'assets/setup_pick_list.css?v=2026-10-05.1',
   'assets/setup_pick_mode.css?v=2026-10-01.5',
   'assets/qrcode.min.js?v=1',
-  'assets/setup_pick_list.js?v=2026-12-30.426',
+  'assets/setup_pick_list.js?v=2026-12-30.427',
   'assets/setup_pick_mode.js?v=2026-12-30.426'
 ];
 
