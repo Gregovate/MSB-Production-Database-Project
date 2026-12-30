@@ -1668,7 +1668,7 @@
           return;
         }
         // Only exceptions require a decision. Never fabricate a packing release.
-        fields.innerHTML = packingNotice(unit.packing) + 'Missing or unresolved packing release. Manager review required.';
+        fields.innerHTML = packingNotice(unit.packing) + '<p>Missing or unresolved packing release. Manager review required.</p>';
         if (!manager) return;
         fields.innerHTML += '<label>Exception reason <input data-exception maxlength="250"></label>' +
           '<button type="button" class="primary" data-receive>Receive with exception</button>';
@@ -1689,9 +1689,15 @@
         // Keep expected contents available even if location history is unavailable.
         const state = await fetchState(identity).catch(() => null);
         if (!current()) return;
-        const last = state?.current_location_note || state?.stage_name || 'No location recorded';
+        // A prior observation may have a timestamp without a usable location.
+        // Keep the assigned storage Home separate from physical evidence.
+        const gps = state?.gps_latitude != null && state?.gps_longitude != null
+          ? 'GPS ' + state.gps_latitude + ', ' + state.gps_longitude : '';
+        const last = state?.current_location_note?.trim() || state?.stage_name?.trim() || gps;
+        const history = !state ? 'Location unavailable' : last ? 'Last recorded · ' + last
+          : state.last_movement_at ? 'Previous scan recorded — location unknown' : 'No location recorded';
         fields.innerHTML = packingNotice(state?.packing) + '<h3>Assigned Home · ' + esc(state?.home_location_code || 'Unknown') + '</h3>' +
-          '<p>Last recorded · ' + esc(state ? last : 'Location unavailable') +
+          '<p>' + esc(history) +
           (state?.last_movement_at ? ' · ' + esc(new Date(state.last_movement_at).toLocaleString()) : '') +
           '</p><p>Expected contents · read only</p><ul>' +
           unit.expected.map(d => '<li>Display ' + d.id + ' · ' + esc(d.name) + '</li>').join('') + '</ul>';

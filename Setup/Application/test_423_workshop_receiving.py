@@ -209,7 +209,7 @@ def test_workshop_scanner():
         scan('CONT:83')
         expect_home('Home missing')
         scan('CONT:81')
-        p.wait_for_selector('#container-tool:has-text("Manager review required")')
+        p.wait_for_selector('#container-tool p:has-text("Manager review required")')
         assert p.is_hidden('#workshop-home')
         assert 'Next stop · Next Stage' in p.inner_text('#container-tool [data-stops]')
         assert not p.locator('[data-receive]').count()

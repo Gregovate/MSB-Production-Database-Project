@@ -317,3 +317,9 @@ During Takedown, scan the container to see Not ready for pickup, the checked cou
 - Inquiry only shows the evidence. Trailer Loading still requires verification or release. Workshop exceptions still require manager authorization. Never use a cached route for offline directions.
 
 Test with partial, released and outbound units. Confirm a park move leaves the packing revision intact and warnings clear on the next scan. Check the shared unit selector after Resume Packing.
+
+### Inquiry location evidence
+
+When only the scan timestamp is available, show “Previous scan recorded — location unknown” and the date and time. Prefer the available location note, Stage or GPS coordinates. Keep Home separate. A lookup failure is distinct from having no recorded location. This display change does not rewrite historical movements.
+
+Count the remaining assigned locations when several scheduled choices exist. Reserve assignment selection prompts for the actual Pack selector. Show the Workshop manager instruction separately from the exception reason.

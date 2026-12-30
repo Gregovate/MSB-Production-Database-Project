@@ -147,7 +147,7 @@ def test_inquiry_and_shared_pack_browser():
         if path.endswith('/access'):
             return r.fulfill(json={'access': dict(can_read_setup=True, can_manage_setup=True, can_move_setup_assets=True)})
         if path.endswith('/state'):
-            return r.fulfill(json=dict(state=dict(label='Sponsor signs',packing=(
+            return r.fulfill(json=dict(state=dict(label='Sponsor signs',**history,packing=(
                 dict(unit,scheduled_stages=[1,2]) if unit['seen'] else None))))
         if '/expected/' in path:
             return r.fulfill(json=dict(unit=unit))
@@ -189,18 +189,24 @@ def test_inquiry_and_shared_pack_browser():
             p.click('#container-tool [data-close]')
             p.wait_for_selector('#container-tool',state='hidden')
             p.click('#movement-scanner-toggle')
+        history=dict(last_movement_at='2026-10-17T12:27:26Z',current_location_note='  ')
         scan('inquiry')
         p.wait_for_selector('li:text("Display 7 · Sponsor A")')
         assert p.is_hidden('.location-panel')
+        assert 'Previous scan recorded — location unknown · ' in p.inner_text('#container-tool')
+        assert 'No location recorded' not in p.inner_text('#container-tool')
         close()
+        history.update(current_location_note='Food Collection')
         unit.update(kit=True)
         scan('inquiry')
         p.wait_for_selector('li:text("Cord · 8")')
+        assert 'Last recorded · Food Collection' in p.inner_text('#container-tool')
         close()
         unit.update(kit=False)
         scan('pack')
         p.wait_for_selector('#container-tool button:text("Stage 2")')
         assert not writes
+        assert 'Packing incomplete · 2 locations remaining' in p.inner_text('[data-stops]')
         p.click('#container-tool button:text("Stage 2")')
         p.wait_for_selector('#container-tool label:text("Scan each Display")')
         p.focus('#container-tool [data-note]')

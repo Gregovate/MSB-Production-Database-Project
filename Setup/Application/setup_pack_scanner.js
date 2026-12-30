@@ -75,7 +75,7 @@ function packingStops(unit,task,tasks,confirmed,esc,code){
     title=other.length?'More stops after this Stage':unknown.length?'Finish this Stage first':'No other stops · finish here';
     detail=(here.total-here.done)+' still needed at '+here.name+'. Resume Pack here.';
   }else if(available.length){
-    title=available.length===1?'Next stop · '+available[0].name:'More stops · choose a scheduled Stage below';
+    title=available.length===1?'Next stop · '+available[0].name:'Packing incomplete · '+pending.length+' locations remaining';
     detail='At the next Stage, record '+code(unit.container_id)+' in Takedown. Switch back to Pack and rescan the container.';
   }else if(other.length){
     title='More stops · none scheduled';
