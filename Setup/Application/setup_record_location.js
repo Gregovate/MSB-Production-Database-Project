@@ -607,6 +607,15 @@
 
   // Selecting a Stage is evidence for the next scan, never a move on its own.
   // Both review buttons use the same confirmation and the same movement writer.
+  // Keep the Stage and its review action above the fixed record bar. A long
+  // packing history must not take over the viewport during a park move.
+  function showParkControls() {
+    if (!parkStaging() || !pendingIdentity || reviewing || recording) return;
+    const top = document.querySelector('.compact-status-shell')?.offsetHeight || 0;
+    const target = knownReference.closest('label') || knownReference;
+    window.scrollBy(0, target.getBoundingClientRect().top - top - 16);
+  }
+
   function renderParkStep() {
     const stage = knownReference.value;
     const panel = el('park-next');
@@ -618,7 +627,7 @@
     button.textContent = recordHere.textContent;
     el('park-next-text').textContent = pendingIdentity
       ? pendingIdentity.identity + ' → ' + stage + ' · Location only. No scheduled task required.'
-      : stage + ' selected. Scan the Container or Kit now, or enter its label above and tap Use. Nothing recorded yet.';
+      : stage + ' selected. Scan the Container or Kit now, or type its label above and press Enter or tap Use. Nothing recorded yet.';
   }
 
   function renderRecordReadiness() {
@@ -1962,10 +1971,11 @@
       if (!parkStaging()) action('Record current location in Takedown','park');
       else packingPanel.insertAdjacentHTML('beforeend','<p>Confirm the actual location below. Saved scans stay with the container.</p>');
       action('Cancel / Scan next',null);
-      packingPanel.scrollIntoView({block:'center'});
-    } else if (window.matchMedia && window.matchMedia('(max-width: 900px)').matches && locationPanel) {
+      if (!parkStaging()) packingPanel.scrollIntoView({block:'center'});
+    } else if (!parkStaging() && window.matchMedia && window.matchMedia('(max-width: 900px)').matches && locationPanel) {
       locationPanel.scrollIntoView({behavior: 'smooth', block: 'start'});
     }
+    showParkControls();
   }
 
   async function recordPending(returningHome) {
@@ -2512,6 +2522,7 @@
   knownReference.addEventListener('change', function () {
     renderRecordReadiness();
     restoreScannerCapture();
+    if (knownReference.value) showParkControls();
   });
   knownReference.addEventListener('blur', restoreScannerCapture);
   locationNote.addEventListener('focus', function () {

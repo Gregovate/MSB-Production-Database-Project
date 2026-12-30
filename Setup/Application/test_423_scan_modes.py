@@ -95,6 +95,12 @@ def test_shared_round_trip():
             p.wait_for_selector('#movement-pending')
             assert p.is_disabled('#change-mode')
             p.select_option('#movement-known-reference', stage['stage_name'])
+            # Check before click, since Playwright scrolls targets into view.
+            assert p.locator('#park-review').evaluate("""button => {
+                const rect = button.getBoundingClientRect();
+                return rect.top >= document.querySelector('.compact-status-shell').getBoundingClientRect().bottom
+                    && rect.bottom <= document.querySelector('.record-dock').getBoundingClientRect().top;
+            }""")
             assert len(moves) == i
             p.click('#park-review')
             p.click('#movement-review-confirm')
