@@ -1644,7 +1644,7 @@ class SetupSchedulingBoardRepository:
                 reports.setdefault(row["task_id"], []).append(dict(row))
             cur.execute("""
                 SELECT r.task_id,r.container_id,k.description,k.kit,k.expected,k.seen,k.holds,k.issue,k.pickup_spot,
-                       k.kit_confirmed,k.state,k.revision,k.accurate,
+                       k.kit_confirmed,k.state,k.revision,k.accurate,location.recorded_stage_id,
                        EXISTS (SELECT 1 FROM ops.setup_movement_event e
                          WHERE e.setup_session_id=r.setup_session_id AND e.container_id=r.container_id
                          AND e.event_type='CONTAINER_MOVE'
@@ -1667,6 +1667,7 @@ class SetupSchedulingBoardRepository:
                        ARRAY(SELECT jsonb_build_object('id',d.display_id,'name',d.display_name,'home',d.container_id)
                          FROM ref.display d WHERE d.display_id=ANY(k.seen) AND NOT d.display_id=ANY(k.expected_ids)) AS unexpected
                 FROM ops.takedown_required r LEFT JOIN ops.takedown_pack_status k USING(setup_session_id,container_id)
+                LEFT JOIN ops.takedown_recorded_stage location USING(setup_session_id,container_id)
                 WHERE r.setup_session_id=%s ORDER BY r.task_id,r.container_id
             """,(sid,))
             units = {}

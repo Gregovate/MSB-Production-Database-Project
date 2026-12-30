@@ -101,7 +101,7 @@ def test_park_browser():
         p.wait_for_selector('#movement-pending', state='hidden')
         assert 'gps_latitude' not in posted[1]
         assert posted[1]['destination_location_note']=='Park staging · 04-Food Collection-FC · Food Collection west lot'
-        assert 'location_reference_set=' not in posted[1]['notes']
+        assert posted[1]['notes']=='TAKEDOWN | PARK_STAGING | park_stage=04-Food Collection-FC'
         assert not contents and len(posted) == 2
         for event in posted:
             assert event['movement_action'] == 'CONTAINER_MOVE'
@@ -242,6 +242,13 @@ def test_inquiry_and_shared_pack_browser():
         assert p.locator('[data-scan]').evaluate('e=>e===document.activeElement')
         p.click('[data-pause]')
         close()
+        # Assignment selection never implies a move. Only the recorded stop is marked.
+        unit['recorded_stage_id']=1
+        scan('inquiry')
+        p.wait_for_selector('[data-recorded-stage]')
+        assert 'Stage 1 · 0/1 · 1 left' in p.inner_text('[data-recorded-stage]')
+        close()
+        unit['recorded_stage_id']=2
         # A physical park scan can resume Pack without a second container scan.
         scan('park')
         p.click('#packing-progress button:has-text("Resume Packing")')
@@ -249,13 +256,20 @@ def test_inquiry_and_shared_pack_browser():
         assert p.input_value('#movement-mode')=='pack'
         assert p.is_hidden('#packing-progress')
         assert '1 of 2 packed' in p.inner_text('#container-tool [data-stops]')
+        assert p.locator('[data-recorded-stage]').count()==1
+        assert 'Stage 2 · 1/1 · Complete' in p.inner_text('[data-recorded-stage]')
+        p.click('#container-tool button:text("Stage 1")')
+        assert 'Selected assignment' in p.inner_text('[data-stops]')
+        assert 'Stage 2' in p.inner_text('[data-recorded-stage]')
         assert len(writes)==2
+        unit['recorded_stage_id']=None
         close()
         # The sole remaining Stage can be unscheduled. Do not infer a stop
         # from the display name when its assignment is missing or ambiguous.
         tasks[0]['scheduled']=False
         scan('pack')
         p.wait_for_selector('[data-stops]:has-text("More stops · none scheduled")')
+        assert not p.locator('[data-recorded-stage]').count()
         assert 'Stage 1 · 0/1 · 1 left · Unscheduled' in p.inner_text('[data-stops]')
         close()
         tasks[0]['scheduled']=True

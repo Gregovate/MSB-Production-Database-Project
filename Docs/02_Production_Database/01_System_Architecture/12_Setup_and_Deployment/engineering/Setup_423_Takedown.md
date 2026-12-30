@@ -329,3 +329,9 @@ Count the remaining assigned locations when several scheduled choices exist. Res
 Start Scanner, select Takedown · Park Staging and scan the container. Under Current Stage, choose the actual Stage from the shared Stage catalog. An optional note can describe the exact spot. GPS coordinates and a manual location remain available independently. Review and confirm the move. Choosing a Stage here records location evidence only and does not deliver or unpack the container.
 
 Do not populate Park Staging with GIS electrical waypoints or offer nearby receptacles as drop locations. If the catalog is unavailable use GPS or a note. The Setup reference picker keeps its existing GIS behavior. Check the disposable banner clears the record buttons.
+
+### Last recorded Stage in the packing stops
+
+Highlight the matching row and label it Last recorded Stage in the shared packing summary. Selected assignment identifies the task the operator opened. Selecting a task, pausing and resuming must never change the physical location. Read the last movement event selected by the container state, including offline ordering. Require an unambiguous Stage from the Park Staging selector. GPS alone, a free-text note or a later transfer must not carry an old highlight forward. Preserve the packed counts and completed status.
+
+Reapply the loader progress migration in the disposable preview. Record two different Stages and then a GPS-only move. Confirm that only the matching stop is highlighted and the final scan shows no stale marker.

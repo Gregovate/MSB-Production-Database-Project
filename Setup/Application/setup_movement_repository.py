@@ -137,7 +137,7 @@ class SetupMovementRepository:
         """Read active checks only. An outbound empty has no packing warning."""
         cur.execute("""
             SELECT k.container_id,k.kit,k.state,k.expected,k.seen,k.holds,k.accurate,
-                   k.issue IS NOT NULL AS blocked,
+                   k.issue IS NOT NULL AS blocked,location.recorded_stage_id,
                    ARRAY(SELECT DISTINCT t.stage_id
                      FROM ops.takedown_required r JOIN ref.takedown_task t USING(task_id)
                      JOIN ops.takedown_plan p USING(setup_session_id,task_id)
@@ -149,6 +149,8 @@ class SetupMovementRepository:
                      WHERE d.setup_session_id=k.setup_session_id
                        AND d.display_id=ANY(k.expected_ids)) AS assignments
             FROM ops.takedown_pack_status k JOIN ops.setup_session s USING(setup_session_id)
+            LEFT JOIN ops.takedown_recorded_stage location
+              ON location.setup_session_id=k.setup_session_id AND location.container_id=k.container_id
             WHERE s.season_year=%s AND k.container_id=%s AND k.revision>0
               AND s.session_status NOT IN ('COMPLETE','HISTORICAL_VERIFICATION')
               AND NOT (k.state='READY' AND k.accurate AND k.pickup_spot IS NOT NULL)

@@ -51,16 +51,19 @@ function packingStops(unit,task,tasks,confirmed,esc,code){
     }
     const s=d.stages[0];
     if(!groups.has(s.stage_id))groups.set(s.stage_id,{
-      name:s.stage_name,here:s.stage_id===task?.stage_id,scheduled:scheduled.has(s.stage_id),done:0,total:0
+      name:s.stage_name,here:s.stage_id===task?.stage_id,
+      recorded:unit.recorded_stage_id!=null && s.stage_id===unit.recorded_stage_id,
+      scheduled:scheduled.has(s.stage_id),done:0,total:0
     });
     const group=groups.get(s.stage_id);
     group.total++;
     if(confirmed(d.id))group.done++;
   }
-  const rows=[...groups.values()].sort((a,b)=>Number(a.done===a.total)-Number(b.done===b.total)||Number(b.here)-Number(a.here)||a.name.localeCompare(b.name));
+  const rows=[...groups.values()].sort((a,b)=>Number(a.done===a.total)-Number(b.done===b.total)||Number(b.recorded)-Number(a.recorded)||Number(b.here)-Number(a.here)||a.name.localeCompare(b.name));
   const pending=rows.filter(g=>g.done<g.total);
   const other=pending.filter(g=>!g.here);
   const here=pending.find(g=>g.here);
+  const recorded=pending.find(g=>g.recorded);
   const available=other.filter(g=>g.scheduled);
   const remaining=unit.expected.filter(d=>!confirmed(d.id)).length;
   const wrong=unit.seen.some(id=>!unit.expected.some(d=>d.id===id));
@@ -73,7 +76,12 @@ function packingStops(unit,task,tasks,confirmed,esc,code){
     detail=unit.accurate?'Tap End check, then have the Captain release for pickup.':'Ask the Captain before moving this container.';
   }else if(here){
     title=other.length?'More stops after this Stage':unknown.length?'Finish this Stage first':'No other stops · finish here';
-    detail=(here.total-here.done)+' still needed at '+here.name+'. Resume Pack here.';
+    detail=(here.total-here.done)+' still needed at '+here.name+'.'+
+      (unit.recorded_stage_id!=null&&!here.recorded?' Confirm the actual location in Takedown.':' Resume Pack here.');
+  }else if(!task&&recorded){
+    title='Packing incomplete · '+pending.length+(pending.length===1?' location remaining':' locations remaining');
+    detail=recorded.scheduled?'If the container is still at '+recorded.name+', resume Pack there.':
+      'The last recorded Stage is unscheduled. Check with the Captain before packing.';
   }else if(available.length){
     title=available.length===1?'Next stop · '+available[0].name:'Packing incomplete · '+pending.length+' locations remaining';
     detail='At the next Stage, record '+code(unit.container_id)+' in Takedown. Switch back to Pack and rescan the container.';
@@ -86,7 +94,15 @@ function packingStops(unit,task,tasks,confirmed,esc,code){
   }
   if(unit.state==='CHECKED'&&unit.accurate)detail='Captain · open Pack to select the pickup Stage and release.';
   else if(!task&&unit.accurate)detail='Choose an assignment to finish the check or review the release.';
-  const summary=rows.map(g=>`<div style="padding:.35rem 0">${esc(g.name)} · ${g.done}/${g.total} · ${g.done===g.total?'Complete':(g.total-g.done)+' left · '+(g.here?'Here':g.scheduled?'Scheduled':'Unscheduled')}</div>`).join('');
+  // A text label keeps the location recognizable without relying on color.
+  const summary=rows.map(g=>{
+    const status=g.done===g.total?'Complete':(g.total-g.done)+' left · '+
+      (g.here?'Selected assignment':g.scheduled?'Scheduled':'Unscheduled');
+    const line=esc(g.name)+' · '+g.done+'/'+g.total+' · '+status;
+    return g.recorded
+      ? `<div data-recorded-stage style="margin:.35rem 0;padding:.55rem;background:#d9f3ff;color:#102e45;border-left:5px solid #1688b4"><strong>Last recorded Stage</strong><br>${line}</div>`
+      : `<div style="padding:.35rem 0">${line}</div>`;
+  }).join('');
   const warning=unknown.length?`<p>Stage unclear · ${unknown.join(', ')}. Check with the Captain.</p>`:'';
   return {title,groups,remaining,html:`<section data-stops style="padding:12px;border:2px solid #6494b0;margin:.6rem 0">
     <div style="font-weight:bold;padding:8px;background:#ffe1a6;color:#402300;margin-bottom:8px">${esc(code(unit.container_id))} · Not ready for pickup · ${unit.expected.length-remaining} of ${unit.expected.length} packed</div>

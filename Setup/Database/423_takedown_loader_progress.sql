@@ -244,4 +244,16 @@ WITH source AS (
 SELECT DISTINCT d.setup_session_id,d.display_id,s.stage_id,s.stage_name
 FROM displays d JOIN ref.stage s USING(stage_id);
 GRANT SELECT ON ops.takedown_display_stages TO fieldwiring_app;
+-- Follow the movement writer's current event, including offline ordering.
+-- A GPS-only move, free text or trailer scan supersedes a prior named Stage.
+-- Never use the operator's selected packing task as physical evidence.
+CREATE OR REPLACE VIEW ops.takedown_recorded_stage AS
+SELECT c.setup_session_id,c.container_id,min(s.stage_id) AS recorded_stage_id
+FROM ops.setup_container_state c
+JOIN ops.setup_movement_event e ON e.setup_movement_event_id=c.last_movement_event_id
+ AND e.setup_session_id=c.setup_session_id AND e.container_id=c.container_id
+JOIN ref.stage s ON e.notes='TAKEDOWN | PARK_STAGING | park_stage=' || btrim(s.stage_name)
+WHERE e.event_type='CONTAINER_MOVE' AND nullif(btrim(s.stage_name),'') IS NOT NULL
+GROUP BY c.setup_session_id,c.container_id HAVING count(*)=1;
+GRANT SELECT ON ops.takedown_recorded_stage TO fieldwiring_app;
 COMMIT;
