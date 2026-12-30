@@ -74,10 +74,13 @@ function packingStops(unit,task,tasks,confirmed,esc,code){
   }else if(!remaining){
     title=unit.accurate?'No more packing stops':'Hold · check the manifest';
     detail=unit.accurate?'Tap End check, then have the Captain release for pickup.':'Ask the Captain before moving this container.';
+  }else if(task&&recorded&&!recorded.here){
+    title=(recorded.total-recorded.done)+' left at '+recorded.name;
+    detail='Keep scanning displays packed here. Saved scans stay with the container.';
   }else if(here){
     title=other.length?'More stops after this Stage':unknown.length?'Finish this Stage first':'No other stops · finish here';
     detail=(here.total-here.done)+' still needed at '+here.name+'.'+
-      (unit.recorded_stage_id!=null&&!here.recorded?' Confirm the actual location in Takedown.':' Resume Pack here.');
+      (unit.recorded_stage_id!=null&&!here.recorded?' Record the next location in Takedown before resuming there.':' Resume Pack here.');
   }else if(!task&&recorded){
     title='Packing incomplete · '+pending.length+(pending.length===1?' location remaining':' locations remaining');
     detail=recorded.scheduled?'If the container is still at '+recorded.name+', resume Pack there.':
@@ -117,16 +120,26 @@ function openPackingScanner(taskId,id,session){
     let scanned=false,queue=[],inFlight,unconfirmed=false;
     dialog.classList.add('td-scanning');
     get('[data-close]').textContent='Cancel';
-    get('dialog h2').textContent='Check Packing · '+get('dialog h2').textContent;
+    const heading=get('dialog h2');
+    const assignment=heading.textContent;
+    heading.textContent='Check Packing · '+assignment;
+    // Physical location comes from the latest park observation. A scheduled
+    // task is only the work assignment, even if there is just one choice.
+    function recordedName(u){
+      if(u.recorded_stage_id==null)return '';
+      return (getBoard().stages||[]).find(s=>s.stage_id===u.recorded_stage_id)?.stage_name
+        || getBoard().tasks.find(a=>a.stage_id===u.recorded_stage_id)?.stage_name || '';
+    }
     const scanInput=label=>`<label class="td-scan-prompt">${label}<input data-scan autocomplete="off" autocapitalize="off" inputmode="none" enterkeyhint="done"></label>`;
     // Start at the task when no row was selected. Never infer the unit from a Display.
     const hint='<small>Online scanner · Cancel keeps saved scans and exits without changing release status.</small>';
     const action=(a,name)=>`<button type="button" data-command="${a}">${name}</button>`;
     // Let the operator release at the assigned Stage with one tap. A shared unit
     // may have moved between stops, so explicitly choose its actual pickup Stage.
-    function pickupControls(t,stops){
+    function pickupControls(t,stops,u){
       const stages=[...new Set([t.stage_name,...stops,...(getBoard().stages||[]).map(s=>s.stage_name)].filter(Boolean))];
-      const choose=stops.length>1||!t.stage_name;
+      const choose=stops.length>1||!t.stage_name||
+        (u.recorded_stage_id!=null && u.recorded_stage_id!==t.stage_id);
       return `<label style="display:block;margin-top:1rem"><strong>Pickup Stage</strong>
         <select data-pickup-stage style="display:block;width:100%;max-width:100%;min-height:56px;font-size:1.1rem;margin:.4rem 0">
           ${choose?'<option value="">Choose the pickup Stage</option>':''}
@@ -149,6 +162,8 @@ function openPackingScanner(taskId,id,session){
       }
       const u=t?.units?.find(u=>u.container_id===id);
       if(!u){fields.textContent='Assignment changed. Refresh.';return;}
+      const recorded=recordedName(u);
+      heading.textContent='Check Packing · '+code(id)+' · Last recorded Stage · '+(recorded||'Unknown');
       if(u.trailer_loaded && u.state!=='READY'){
         fields.textContent=code(id)+' · '+u.description+' · Verified on trailer'+
           (u.workshop_received?' · Received at Workshop':' · Awaiting Workshop receipt');
@@ -162,6 +177,7 @@ function openPackingScanner(taskId,id,session){
       const wrong=u.seen.filter(d=>!u.expected.some(x=>x.id===d));
       handoff=editing&&!u.kit?packingStops(u,t,getBoard().tasks,confirmed,esc,code):null;
       fields.innerHTML=`<h3>${code(id)} · ${esc(u.description)} · ${unitText(u)}</h3>
+        <div data-pack-assignment>Scheduled task · ${esc(assignment)}</div>
         ${canWrite && (!scanned||editing&&!u.kit)?scanInput(scanned?'Scan each Display':'Scan '+code(id)+' first'):''}
         ${wrong.length?`<div role="alert" style="border:2px solid #ed9b31;padding:10px;margin:8px 0">
           ${wrong.map(d=>{
@@ -188,7 +204,7 @@ function openPackingScanner(taskId,id,session){
         ${editing?`<label style="display:block">Exception note<input data-note maxlength="500"></label>
           ${!u.issue?action('ISSUE','Mark exception'):authorized?action('RESOLVE','Resolve exception'):''}
           ${u.accurate?action('END_CHECK','End check'):''}`:''}
-        ${canWrite&&scanned&&authorized&&u.state==='CHECKED'&&u.accurate?pickupControls(t,stops):''}
+        ${canWrite&&scanned&&authorized&&u.state==='CHECKED'&&u.accurate?pickupControls(t,stops,u):''}
         ${canWrite&&scanned&&authorized&&['READY','CHECKED'].includes(u.state)?
           `<details><summary style="padding:.9rem 0">Reopen check</summary>
           <label>Reason to reopen<input data-reopen-reason maxlength="500"></label>

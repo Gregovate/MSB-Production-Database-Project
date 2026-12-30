@@ -38,7 +38,7 @@ def test_park_browser():
                 sources=dict(gpx=dict(sha256='test')),waypoints=[dict(id=1,label='A5-14/16',
                 geometry=dict(type='Point',coordinates=[-87.7,43.75]))]))
         if url.endswith('/stages'):
-            return route.fulfill(json=dict(stages=[dict(stage_name='04-Food Collection-FC')]))
+            return route.fulfill(json=dict(stages=[dict(stage_name='04-Food Collection-FC'),dict(stage_name='02-Triangle-TR')]))
         if url.endswith('/state'):
             return route.fulfill(json={'state': dict(label='Sponsor signs',packing=partial)})
         if url.endswith('/container-contents'):
@@ -125,6 +125,31 @@ def test_park_browser():
         p.click('#choose-mode button[value=park]')
         p.wait_for_selector('#movement-mode:disabled')
         assert 'TAKEDOWN' in p.inner_text('#active-mode')
+        # Stage-first, GPS off. No scheduled task at Triangle. Use the same
+        # physical label twice and keep the partial packing history untouched.
+        if p.inner_text('#movement-gps-toggle') == 'Stop GPS':
+            p.click('#movement-gps-toggle')
+        for count, stage in enumerate(('04-Food Collection-FC', '02-Triangle-TR'), start=2):
+            p.select_option('#movement-known-reference',stage)
+            assert 'Scan the Container or Kit now' in p.inner_text('#park-next-text')
+            assert p.is_hidden('#park-review') and len(posted)==count
+            p.keyboard.type('cont:002')
+            p.keyboard.press('Enter')
+            p.wait_for_selector('#park-review:enabled')
+            assert 'CONT:2 → ' + stage in p.inner_text('#park-next-text')
+            p.click('#park-review')
+            assert stage in p.inner_text('#movement-review-body')
+            p.click('#movement-review-cancel')
+            assert len(posted)==count
+            p.click('#park-review')
+            p.click('#movement-review-confirm')
+            p.wait_for_selector('#movement-pending',state='hidden')
+            assert stage in p.inner_text('#movement-feedback')
+            assert p.is_hidden('#park-next')
+            assert posted[-1]['asset_id']==2 and posted[-1]['movement_action']=='CONTAINER_MOVE'
+            assert posted[-1]['notes']=='TAKEDOWN | PARK_STAGING | park_stage='+stage
+            assert not posted[-1]['unloaded_display_ids'] and 'reconciliation' not in posted[-1]
+        assert posted[-1]['client_event_id'] != posted[-2]['client_event_id']
         for code in ('CONT:80', 'CONT:81'):
             p.keyboard.type(code)
             p.keyboard.press('Enter')
@@ -137,7 +162,7 @@ def test_park_browser():
         p.click('#choose-mode button[value=normal]')
         p.wait_for_selector('#movement-mode:disabled')
         assert 'SETUP' in p.inner_text('#active-mode')
-        assert len(posted) == 2
+        assert len(posted) == 4
         assert not errors
         browser.close()
 
@@ -170,7 +195,7 @@ def test_inquiry_and_shared_pack_browser():
         if path.endswith('/extra-materials'):
             return r.fulfill(json=dict(contents=[dict(material_name="Cord", expected_quantity=8)]))
         if path.endswith('/takedown'):
-            return r.fulfill(json=dict(board=dict(session=dict(season_year=2026, session_status='PLANNING'), tasks=tasks, stages=[dict(stage_name='Food Collection')])))
+            return r.fulfill(json=dict(board=dict(session=dict(season_year=2026, session_status='PLANNING'), tasks=tasks, stages=[dict(stage_name='Food Collection'),dict(stage_id=3,stage_name='02-Triangle-TR')])))
         if r.request.method == 'POST':
             data = r.request.post_data_json
             writes.append((path.split('/')[-1], data.get('task_id'), data.get('action')))
@@ -262,8 +287,23 @@ def test_inquiry_and_shared_pack_browser():
         assert 'Selected assignment' in p.inner_text('[data-stops]')
         assert 'Stage 2' in p.inner_text('[data-recorded-stage]')
         assert len(writes)==2
-        unit['recorded_stage_id']=None
         close()
+        # Only one task is scheduled. A different unscheduled location still
+        # owns the heading and never silently becomes the scheduled task.
+        tasks[1]['scheduled']=False
+        unit['recorded_stage_id']=3
+        scan('pack')
+        p.wait_for_selector('#container-tool [data-pack-assignment]')
+        assert 'Last recorded Stage · 02-Triangle-TR' in p.inner_text('#container-tool h2')
+        assert 'Stage 1' not in p.inner_text('#container-tool h2')
+        assert 'Scheduled task · Stage 1' in p.inner_text('[data-pack-assignment]')
+        assert '1 of 2 Displays scanned' in p.inner_text('#container-tool')
+        p.click('[data-pause]')
+        assert '02-Triangle-TR' in p.inner_text('#container-tool h2')
+        assert len(writes)==2
+        close()
+        tasks[1]['scheduled']=True
+        unit['recorded_stage_id']=None
         # The sole remaining Stage can be unscheduled. Do not infer a stop
         # from the display name when its assignment is missing or ambiguous.
         tasks[0]['scheduled']=False

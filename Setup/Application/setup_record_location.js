@@ -601,6 +601,22 @@
     };
   }
 
+  // Selecting a Stage is evidence for the next scan, never a move on its own.
+  // Both review buttons use the same confirmation and the same movement writer.
+  function renderParkStep() {
+    const stage = knownReference.value;
+    const panel = el('park-next');
+    panel.hidden = !parkStaging() || !stage;
+    if (panel.hidden) return;
+    const button = el('park-review');
+    button.hidden = !pendingIdentity;
+    button.disabled = recordHere.disabled;
+    button.textContent = recordHere.textContent;
+    el('park-next-text').textContent = pendingIdentity
+      ? pendingIdentity.identity + ' → ' + stage + ' · Location only. No scheduled task required.'
+      : stage + ' selected. Scan the Container or Kit now, or enter its label above and tap Use. Nothing recorded yet.';
+  }
+
   function renderRecordReadiness() {
     if (!recordHere || !reviewLocation) return;
     if (!pendingIdentity) {
@@ -608,6 +624,7 @@
       recordHere.textContent = trainingMode ? 'Choose a location first' : 'Choose a location first';
       reviewLocation.className = 'review-location blocked';
       reviewLocation.textContent = 'Location needed — scan or choose an asset first.';
+      renderParkStep();
       return;
     }
 
@@ -636,6 +653,7 @@
       reviewLocation.textContent = evidence.detail;
       recordHere.textContent = 'Choose a location first';
     }
+    renderParkStep();
   }
 
   function gpsPayload() {
@@ -2012,6 +2030,7 @@
         const unloadCount = Number(movement.unloaded_display_count || 0);
         const gps = currentGpsSnapshot();
         let message = identity.identity + ' — LOCATION RECORDED';
+        if (parkStaging()) message += ' · ' + payload.destination_location_note;
         if (payload.display_placement) message += ' · ONLY THIS DISPLAY DETACHED';
         if (payload.reconciliation && payload.reconciliation.review_context) message += ' · CONTENTS FLAGGED FOR REVIEW';
         if (unloadCount) message += ' · ' + unloadCount + ' Display' + (unloadCount === 1 ? '' : 's')
@@ -2077,6 +2096,7 @@
     clearPending();
     manualInput.value = '';
     knownReference.value = '';
+    renderParkStep();
     locationNote.value = '';
     restoreScannerCapture();
   }
@@ -2318,6 +2338,7 @@
     el('mode-help').hidden = !isTool();
     el('mode-help').textContent = value === 'load' ? 'Scan each unit as it goes onto the trailer. Verify missed packing checks here or pause to set aside.' : value === 'receive' ? 'Scan once at unloading. Each released Container or Kit records arrival automatically and shows Home.' : value === 'pack' ? 'Online packing · scan the Container or Kit first.' : 'Read only · scan a Container or Kit to see its expected contents.';
     el('park-help').hidden = !parkStaging();
+    el('park-next').hidden = true;
     pendingPanel.querySelector('.eyebrow').textContent = parkStaging() ? '3 · Review park location' : '3 · Contents, review and record';
     el('movement-reference-label').textContent = parkStaging() ? 'Current Stage' : 'Known park reference';
     if (parkStaging()) {
@@ -2367,6 +2388,9 @@
   gpsToggle.addEventListener('click', function () {
     if (watchId === null) startGps();
     else stopGps();
+  });
+  el('park-review').addEventListener('click', function () {
+    if (parkStaging() && pendingIdentity && knownReference.value && !recordHere.disabled) recordHere.click();
   });
   recordHere.addEventListener('click', function () { void recordPending(false); });
   returnHome.addEventListener('click', function () { void recordPending(true); });

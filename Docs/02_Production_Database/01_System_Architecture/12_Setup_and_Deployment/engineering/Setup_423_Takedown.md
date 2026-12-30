@@ -366,3 +366,9 @@ Use the status counts to filter Takedown on the Pick List. During scanning, View
 For the 2026 show only, a manager or enabled Workshop scan picker with movement access can confirm a scheduled Verify location unit when physically loading it. Require an online Workshop scan, a pre-December 24 Setup observation, exactly one scheduled Stage, no later movement evidence, no Takedown activity, no protected hold and no override. Review the destination before tapping Confirm Workshop & Pick. Cancel leaves the unit unchanged. Physical confirmation is the new evidence. No return to the assigned rack is inferred.
 
 The seven-argument scan command rechecks the Stage and locked state. The ordinary #88 pick disallows these old movement states, so this narrow path writes one audited PICKED event with WORKSHOP as its source and updates the same current-state row atomically. It creates no override or synthetic return. The six-argument path retains Add & Pick. Verify the scheduled source remains unchanged and a repeat scan reports Already in transit. For an ineligible record, ask the manager to verify the physical location.
+
+## Park staging without a scheduled task
+
+Record Location → Takedown accepts a physical Stage independently of scheduling. Selecting a Stage alone saves nothing. Scan the container or kit, review the label and chosen Stage together, then confirm. If the Stage is selected first, the panel prompts for a scan. The same location-only writer handles both entry orders.
+
+Check Packing shows the last recorded Stage in the heading, with the scheduled task separately identified. Test Food Collection followed by an unscheduled Triangle observation with GPS off. Verify saved scans survive, the physical heading follows the move, and the work assignment is unchanged. Confirm the pickup Stage explicitly when the assigned and recorded Stages differ. Packing authorization and release controls remain in force.

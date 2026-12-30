@@ -1,11 +1,11 @@
 'use strict';
 
-const CACHE_NAME = 'msb-setup-record-location-v37-recorded-stage';
+const CACHE_NAME = 'msb-setup-record-location-v38-stage-first';
 const SHELL = [
   './',
   'assets/setup_record_location.css?v=2026-12-30.146.1',
-  'assets/setup_pack_scanner.js?v=2026-12-30.146.13',
-  'assets/setup_record_location.js?v=2026-12-30.146.9',
+  'assets/setup_pack_scanner.js?v=2026-12-30.146.14',
+  'assets/setup_record_location.js?v=2026-12-30.146.10',
   'location-references.json'
 ];
 
