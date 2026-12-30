@@ -82,6 +82,7 @@ jobs:
           node FieldWiring/Engineering/test_cable_history.mjs
           node FieldWiring/Engineering/test_controller_location.mjs
           node FieldWiring/Engineering/test_container_pickups.mjs
+          node FieldWiring/Engineering/test_takedown_material_groups.mjs
       - name: Install browser for isolated circuit workflow
         working-directory: FieldWiring/Engineering
         run: npx playwright install --with-deps chromium

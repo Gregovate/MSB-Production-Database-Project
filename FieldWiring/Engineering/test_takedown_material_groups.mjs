@@ -1,0 +1,140 @@
+// #504: execute the existing Phase 2 SQL and both Phase 3 migrations on an
+// isolated synthetic database. The fixture supplies identities/actors only.
+import {PGlite} from '@electric-sql/pglite';
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const db=new PGlite();
+const sql=path=>db.exec(fs.readFileSync(path,'utf8'));
+const q=async(text,params=[]) => (await db.query(text,params)).rows;
+const year=2026;
+const command=(name,data,email='manager@example.invalid')=>q(
+  'SELECT ops.'+name+'($1,$2,$3::jsonb)',[email,year,JSON.stringify(data)]);
+try{
+  await sql('Setup/Acceptance/setup_88_reconciliation_fixture.sql');
+  // Minimal additions for the actual planning commands and authorization.
+  await db.exec(`
+   CREATE TABLE ref.person(person_id integer PRIMARY KEY,active_flag boolean,first_name text,last_name text);
+   INSERT INTO ref.person VALUES(1,true,'Fixture','Manager'),(2,true,'Fixture','Captain'),(3,true,'Fixture','Volunteer');
+   CREATE TABLE ref.person_setup_role(person_id integer,active_flag boolean,setup_role text);
+   INSERT INTO ref.person_setup_role VALUES(2,true,'CAPTAIN_CANDIDATE');
+   CREATE FUNCTION ref.set_actor_on_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;
+   CREATE FUNCTION ref.set_actor_on_update() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;
+   CREATE FUNCTION ref.setup_management_actor(email text,flag boolean) RETURNS TABLE(directus_user_id uuid)
+    LANGUAGE sql AS $$ SELECT '88000000-0000-4000-8000-000000000001'::uuid WHERE email='manager@example.invalid' $$;
+   CREATE FUNCTION ref.setup_execution_actor(email text,assignment bigint) RETURNS TABLE(directus_user_id uuid,person_id integer,display_name text,can_manage_setup boolean)
+    LANGUAGE sql AS $$ SELECT '88000000-0000-4000-8000-000000000001'::uuid,
+     CASE email WHEN 'manager@example.invalid' THEN 1 WHEN 'captain@example.invalid' THEN 2 ELSE 3 END,
+     email,email='manager@example.invalid' $$;
+   CREATE FUNCTION ref.setup_captain_person_list() RETURNS TABLE(person_id integer) LANGUAGE sql AS $$ SELECT 2 $$;
+   CREATE TABLE ref.setup_task(setup_task_id bigint PRIMARY KEY,task_name text,stage_id integer,lor_scene_id bigint,active_flag boolean,requires_display_material boolean);
+   CREATE TABLE ops.setup_session_task(setup_session_id bigint,setup_task_id bigint,included_flag boolean);
+   CREATE TABLE ref.setup_task_display(setup_task_id bigint,display_id bigint);
+   CREATE TABLE ref.setup_task_container_support(setup_task_id bigint,container_id integer);
+   CREATE TABLE ref.setup_resource(setup_resource_id bigint PRIMARY KEY,resource_name text,display_order integer,active_flag boolean);
+   INSERT INTO ref.stage VALUES(25,'25','Racing Arches'),(4,'04','Food Collection'),(26,'26','Magic Igloo');
+   INSERT INTO ref.container VALUES(34,1,'HOME34','Arch Trailer'),(202,1,'HOME202','Magic Igloo Trailer'),(71,2,'HOME71','Kit');
+   INSERT INTO ref.display VALUES(101,34,1,'Race A'),(102,34,1,'Race B'),(103,34,1,'Food A'),
+     (108,34,1,'Race C'),(104,34,1,'Unassigned'),(105,34,1,'Ambiguous'),(106,34,2,'Retired'),(107,202,1,'Igloo skin fixture');
+   INSERT INTO ref.lor_scene VALUES(25,25),(4,4),(26,26);
+   INSERT INTO ref.lor_scene_display VALUES(25,101),(25,102),(25,108),(4,103),(25,105),(4,105),(25,106),(26,107);
+   INSERT INTO ref.setup_task VALUES(36,'Race work',25,25,true,true),(37,'Food work',4,4,true,true),(38,'Igloo work',26,26,true,true);
+   INSERT INTO ops.setup_session_task VALUES(2,36,true),(2,37,true),(2,38,true);
+   INSERT INTO ref.setup_task_container_support VALUES(38,71);
+   INSERT INTO ref.setup_task_display VALUES(36,101),(36,102),(36,108),(37,103),(38,107);
+  `);
+  await sql('Setup/Database/423_takedown_planning.sql');
+  await sql('Setup/Database/423_takedown_loader_progress.sql');
+  await sql('Setup/Database/423_takedown_catalog.sql');
+  const plan=d=>command('plan_takedown',d);
+  for(const stage_id of [25,4,26])await plan({action:'PAIR',stage_id});
+  await plan({action:'CREATE',stage_id:26,task_name:'Store frame'});
+  const task=async(stage,phase)=>(await q('SELECT * FROM ref.takedown_task WHERE stage_id=$1 AND phase=$2',[stage,phase]))[0];
+  const race=await task(25,'PANELS'),food=await task(4,'PANELS'),igloo=await task(26,'OTHER');
+  const schedule=async(t,writer='plan_takedown_materials')=>{
+    const prior=(await q('SELECT revision FROM ops.takedown_plan WHERE setup_session_id=2 AND task_id=$1',[t.task_id]))[0];
+    return command(writer,{action:'SCHEDULE',task_id:t.task_id,stage_id:t.stage_id,revision:t.revision,
+      plan_revision:prior?.revision||0,work_date:'2027-01-02',shift:'AM',captain_person_id:2});
+  };
+  await schedule(race,'plan_takedown_resources');
+  const required=async(t,view='takedown_required')=>(await q('SELECT container_id FROM ops.'+view+' WHERE setup_session_id=2 AND task_id=$1 ORDER BY container_id',[t.task_id])).map(x=>x.container_id);
+  assert.deepEqual(await required(race),[34]);
+  // The migration preserves issued demand and existing plan revisions.
+  await sql('Setup/Database/423_takedown_materials.sql');
+  await sql('Setup/Database/423_takedown_group_pack.sql');
+  assert.deepEqual(await required(race),[34]);
+  const edit=async(t,material_ids,email='manager@example.invalid')=>command('plan_takedown_materials',{
+    action:'EDIT',task_id:t.task_id,stage_id:t.stage_id,revision:t.revision,task_name:t.task_name,
+    instructions:'',equipment:'',active:true,material_ids},email);
+  await assert.rejects(()=>edit(igloo,[202],'volunteer@example.invalid'),/Manager required/);
+  await assert.rejects(()=>edit(igloo,[202,202]),/each existing/);
+  await assert.rejects(()=>edit(igloo,[55555]),/each existing/);
+  await edit(igloo,[202,71]);
+  assert.deepEqual(await required(igloo),[71,202]);
+  const edited=await task(26,'OTHER');
+  await schedule(edited);
+  await edit(edited,[]);
+  assert.deepEqual(await required(igloo),[71,202]); // issued set not changed by catalog edit
+  assert.deepEqual(await required(igloo,'takedown_catalog_required'),[]);
+  await schedule(await task(26,'OTHER'));
+  assert.deepEqual(await required(igloo),[]); // no physical evidence: replan applies
+  await edit(await task(26,'OTHER'),null);
+  assert.equal((await task(26,'OTHER')).material_explicit,false);
+  await command('plan_takedown_materials',{action:'CREATE',stage_id:26,task_name:'Custom kit step',material_ids:[71]});
+  assert.equal((await q("SELECT count(*)::int n FROM ref.takedown_task WHERE task_name='Custom kit step' AND material_explicit"))[0].n,1);
+  await schedule(food);
+  const iglooPanels=await task(26,'PANELS');await schedule(iglooPanels);
+  // Groups mirror Setup's unique-LOR-Stage classification; no retired or ambiguous members.
+  const groups=await q('SELECT stage_id,display_ids FROM ops.takedown_pack_groups WHERE container_id=34 ORDER BY stage_id');
+  assert.deepEqual(groups,[{stage_id:4,display_ids:[103]},{stage_id:25,display_ids:[101,102,108]}]);
+  assert.equal((await q('SELECT count(*)::int n FROM ops.takedown_pack_groups WHERE container_id=202'))[0].n,0);
+  const field=async(t,action,cid=34,extra={},email='captain@example.invalid')=>{
+    const p=(await q('SELECT revision FROM ops.takedown_plan WHERE setup_session_id=2 AND task_id=$1',[t.task_id]))[0];
+    const k=(await q('SELECT revision FROM ops.takedown_check WHERE setup_session_id=2 AND container_id=$1',[cid]))[0];
+    return command(action==='GROUP_CONFIRM'?'takedown_confirm_groups':action==='SCAN'?'takedown_scan_display_fixture':'takedown_field',
+      {action,task_id:t.task_id,plan_revision:p.revision,container_id:cid,check_revision:k?.revision||0,...extra},email);
+  };
+  await db.exec(`CREATE FUNCTION ops.takedown_scan_display_fixture(email text,yr integer,data jsonb)
+   RETURNS void LANGUAGE sql AS $$ SELECT ops.takedown_scan_display(email,yr,data,true) $$`);
+  await field(iglooPanels,'BEGIN_CHECK',202);
+  await assert.rejects(()=>field(iglooPanels,'GROUP_CONFIRM',202,{groups:[{stage_id:26,display_ids:[107]}]}),/not enabled/);
+  await field(race,'BEGIN_CHECK');
+  await field(race,'SCAN',34,{display_id:101});
+  const confirm=(t,groups,extra={},email='captain@example.invalid')=>field(t,'GROUP_CONFIRM',34,{groups,...extra},email);
+  await assert.rejects(()=>confirm(race,[groups[1]],{},'volunteer@example.invalid'),/Captain or Manager/);
+  await assert.rejects(()=>confirm(race,[{stage_id:25,display_ids:[101]}]),/membership changed/);
+  await assert.rejects(()=>confirm(race,[groups[1]],{check_revision:0}),/changed or is closed/);
+  // A wrong placement is never superseded by a bulk confirmation.
+  await db.exec(`INSERT INTO ops.takedown_check(setup_session_id,container_id,seen) VALUES(2,216,ARRAY[102]);`);
+  await assert.rejects(()=>confirm(race,[groups[1]]),/Rescan flagged/);
+  await field(race,'SCAN',34,{display_id:102}); // normal individual correction
+  // Multiple selected groups are atomic if one group fails validation.
+  await assert.rejects(()=>confirm(race,[groups[1],{stage_id:4,display_ids:[999]}]),/membership changed/);
+  assert.equal((await q('SELECT count(*)::int n FROM ops.takedown_group_pack_event'))[0].n,0);
+  await confirm(race,[groups[1]]); // one new group member + two direct scans
+  await confirm(food,[groups[0]]); // resume another scheduled group on same unit
+  await assert.rejects(()=>confirm(food,[groups[0]]),/already confirmed/);
+  let pack=(await q('SELECT * FROM ops.takedown_pack_status WHERE setup_session_id=2 AND container_id=34'))[0];
+  assert.deepEqual(pack.seen,[101,102,103,108]);
+  assert.equal(pack.accurate,false); // unassigned + ambiguous still need individual physical scans
+  await assert.rejects(()=>field(food,'END_CHECK'),/Reconcile/);
+  // Editing the issued Race task cannot discard a checked shared trailer.
+  await edit(await task(25,'PANELS'),[]);
+  await schedule(await task(25,'PANELS'));
+  assert.deepEqual(await required(race),[34]);
+  await field(food,'SCAN',34,{display_id:104});
+  await field(food,'SCAN',34,{display_id:105});
+  await field(food,'END_CHECK');
+  await field(food,'READY',34,{notes:'Food Collection'});
+  pack=(await q('SELECT * FROM ops.takedown_pack_status WHERE setup_session_id=2 AND container_id=34'))[0];
+  assert.equal(pack.state,'READY');assert.equal(pack.accurate,true);
+  const events=await q("SELECT e.event_type,e.actor,g.stage_id,g.display_ids FROM ops.takedown_check_event e JOIN ops.takedown_group_pack_event g USING(setup_session_id,container_id,revision) ORDER BY e.revision");
+  assert.deepEqual(events,[{event_type:'GROUP_CONFIRM',actor:2,stage_id:25,display_ids:[101,102,108]},
+    {event_type:'GROUP_CONFIRM',actor:2,stage_id:4,display_ids:[103]}]);
+  assert.equal((await q("SELECT count(*)::int n FROM ops.takedown_check_event WHERE event_type='SCAN' AND display_id IN (103,108)"))[0].n,0);
+  assert.equal((await q('SELECT count(*)::int n FROM ops.setup_movement_event'))[0].n,0);
+  // Reapplication does not reset approved policy, catalog edits or issued checks.
+  await sql('Setup/Database/423_takedown_materials.sql');await sql('Setup/Database/423_takedown_group_pack.sql');
+  assert.deepEqual(await required(race),[34]);
+  assert.equal((await q('SELECT count(*)::int n FROM ops.takedown_group_pack_event'))[0].n,2);
+  console.log('Phase 3 actual SQL: explicit/default/empty materials, issued snapshots, protected work, grouped pack authorization, membership, holds, release and audit PASS');
+}finally{await db.close();}

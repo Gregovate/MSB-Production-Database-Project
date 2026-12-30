@@ -4660,7 +4660,7 @@ async function board205LoadTakedown(view, restore=false) {
   if(!prior) root.textContent = 'Loading Takedown planning…';
   let data;
   try {
-    data = (await api(endpoint + '?season_year=' + year)).board;
+    data = (await api(endpoint + '?season_year=' + year + (catalog && appState.access?.can_manage_setup?'&catalog=1':''))).board;
   } catch (error) {
     if (current()) root.textContent = 'Takedown planning unavailable. ' + error.message;
     return;
@@ -4779,6 +4779,7 @@ async function board205LoadTakedown(view, restore=false) {
     const owner = task.specialist || (t.phase === 'NETWORK' && year === 2026 ? 'Rich' : 'Unassigned');
     const details = [task.crew ? task.crew + (specialist ? ' technician(s)' : ' people estimated') : (specialist?'':'Crew estimate TBD'),task.minutes ? tdDuration(task.minutes) : '',tdEquipment(task)].filter(Boolean);
     if(tdRequires(task))details.push(tdRequires(task));
+    if(t.units?.length || t.catalog_units?.length)details.push(tdMaterialText(assigned?t.units:t.catalog_units));
     const warnings=tdDependencyWarnings(t,data.tasks);
     return `<article class="td-task ${assigned?'setup-board205-assignment':'setup-board205-task-card'}" draggable="${Boolean(writable && t.active && t.progress!==100)}" data-drag="${t.task_id}">
       <strong>Task ${t.task_id} · ${esc(task.task_name)}</strong>${!t.active ? ' · Retired' : ''}
@@ -4788,7 +4789,8 @@ async function board205LoadTakedown(view, restore=false) {
       ${warnings?`<strong class="td-specialist">${esc(warnings)}</strong>`: ''}
       ${task.instructions?`<div class="setup-board205-meta"><strong>Reusable notes:</strong> ${esc(task.instructions)}</div>`:''}
       ${assigned ? `<strong>${esc(tdStatus(t))}</strong>${specialist?'':'<div>Planned crew incl. Captain · '+(t.planned_count||'TBD')+'</div>'}<div>${specialist ? 'No volunteer crew' : esc(captain(t.captain_person_id)) + ' · Deliver by ' + esc(t.delivery_date)}</div>
-        ${task.revision !== t.revision ? '<strong>Catalog changed since scheduling</strong>' : ''}` : ''}
+        ${task.revision !== t.revision ? '<strong>Catalog changed since scheduling</strong>' : ''}
+        ${tdMaterialChanged(t)?'<strong>Issued materials differ from catalog</strong>':''}` : ''}
       <div class="td-actions">${arrows(t)}${!writable ? '' :
         (t.active && t.progress!==100 ? button('SCHEDULE',assigned ? 'Reschedule' : 'Schedule',t.task_id) : '') +
         (assigned && !t.progress ? button('UNSCHEDULE','Unschedule',t.task_id) : '')}</div></article>`;
@@ -4832,14 +4834,16 @@ async function board205LoadTakedown(view, restore=false) {
         return `<details class="library-stage next-stage-group" data-group="${id}" ${expanded(String(id))}>
           <summary class="library-stage-heading">Stage ${esc(s.stage_name.split('-')[0])} — ${esc(s.stage_name)}
           ${button('PRINT','Print Stage',id)}<span class="next-count">${rows.length} tasks</span></summary>
-          <div class="next-stage-body"><details class="next-scope-group" data-group="scope${id}" ${expanded('scope'+id)}>
+          <div class="next-stage-body">${tdStageMaterialReview(s,data,esc)}<details class="next-scope-group" data-group="scope${id}" ${expanded('scope'+id)}>
           <summary>Stage-level / General <span class="next-count">${rows.length} tasks</span></summary>
           <div class="next-scope-dropzone" data-td-zone="${id}"><div class="library-actions">${writable?button('HERE','Add Task Here',id):''}</div>
           ${rows.map((t,i)=>`<div class="library-task next-task-row" draggable="${writable}" data-td-row="${t.task_id}">
             <div class="library-order">${10*(data.tasks.filter(a=>a.stage_id===id).indexOf(t)+1)}</div>
             <div class="next-task-main"><strong>${esc(t.task_name)}</strong><div class="task-meta">Task ${t.task_id} · ${esc(t.phase)}${t.active?'':' · retired'}</div><div class="task-meta">${esc(tdEquipment(t))}</div></div>
             <div class="task-meta">${t.staffing_class==='TECHNICIAN'?'Technician · '+esc(t.specialist || (t.phase==='NETWORK'&&year===2026?'Rich':'Unassigned')):''}<div data-td-requires>${esc(tdRequires(t)||'No prerequisite')}</div></div>
-            <div class="library-actions">${t.phase==='CORDS'?'Kits':t.phase==='PANELS'?'Containers':''}
+            <div class="library-actions"><div class="task-meta">${esc(tdMaterialText(t.catalog_units||t.units||[]))}<br>
+              ${t.material_explicit?'Selected materials':'Automatic defaults'}${tdMaterialChanged(t)?' · issued assignment differs':''}</div>
+            ${writable?button('MATERIAL','Material',t.task_id):''}
             ${writable?[-1,1].map(n=>`<button type="button" class="small secondary" data-td-nudge="${n}" aria-label="Move ${esc(t.task_name)} ${n<0?'up':'down'}" ${rows[i+n]?'':'disabled'}>${n<0?'↑':'↓'}</button>`).join(''):''}
             ${writable && t.staffing_class!=='TECHNICIAN'?button('CREATE','Copy',t.task_id):''}${writable?button('EDIT','Open',t.task_id):''}</div>
           </div>`).join('')}${writable?'<div class="hint" data-last>Drop here to move to end</div>':''}</div></details></div></details>`;
@@ -5180,6 +5184,8 @@ async function board205LoadTakedown(view, restore=false) {
     if(!current() || !writable) return;
     const t = selected || (action==='HERE'?{stage_id:Number(b.dataset.key)}:data.tasks.find(row=>row.task_id===Number(b.dataset.key)) || {});
     if(action==='HERE') action='CREATE';
+    const materialOnly=action==='MATERIAL';
+    if(materialOnly)action='EDIT';
     const save = form.querySelector('[type=submit]');
     const message = form.querySelector('[role=alert]');
     const assigned = t.scheduled;
@@ -5204,11 +5210,14 @@ async function board205LoadTakedown(view, restore=false) {
         <label>Deliver by (blank uses work day)<input type="date" name="delivery_date" value="${assigned ? t.delivery_date : ''}"></label></div>
         ${tdRequires(t)?'<p>'+esc(tdRequires(t))+'</p>':''}
         ${tdEquipment(t)?'<p><strong>Equipment</strong> '+esc(tdEquipment(t))+'</p>':''}
+        <p><strong>Catalog materials:</strong> ${esc(tdMaterialText(t.catalog_units||[]))}</p>
+        ${tdMaterialChanged(t)?'<p>Issued materials differ. If physical checks, Takedown movements or labor already exist, the issued material set stays in effect.</p>':''}
         <p>Use the current catalog instructions and estimates. Sundays are excluded.</p>` :
       `${action==='CREATE' ? stageField : esc(t.stage_name)}
        <label>Task name<input name="task_name" maxlength="180" required value="${esc(t.task_name || '')}${action==='CREATE' && t.task_name ? ' copy' : ''}"></label>
        <label>Instructions<textarea name="instructions" rows="4">${esc(t.instructions || '')}</textarea></label>
        <fieldset data-prerequisites><legend>Prerequisites</legend></fieldset>
+       <fieldset data-materials><legend>Material · Kits and Containers</legend></fieldset>
        <fieldset data-equipment><legend>Equipment / Resources Needed</legend>
 
        </fieldset>
@@ -5219,6 +5228,7 @@ async function board205LoadTakedown(view, restore=false) {
     form.querySelector('[data-fields]').innerHTML = fields;
     const dependencies=form.querySelector('[data-prerequisites]')?tdPrerequisiteEditor(form,t,data.tasks,esc,action):null;
     const equipment=form.querySelector('[data-equipment]')?tdResourceEditor(form,t,esc):null;
+    const materials=form.querySelector('[data-materials]')?tdMaterialEditor(form,t,data,esc,action):null;
     if (t.staffing_class === 'TECHNICIAN') {
       // A Captain is not a proxy for a specialist. Preserve the separate work lane.
       form.elements.captain_person_id?.closest('label').remove();
@@ -5253,6 +5263,7 @@ async function board205LoadTakedown(view, restore=false) {
       }
       if(dependencies)payload.prerequisites=dependencies();
       if(equipment)payload.resources=equipment();
+      if(materials){const selected=materials();if(selected!==undefined)payload.material_ids=selected;}
       if(form.elements.hours)tdTotalMinutes(payload);
       if (action==='EDIT') payload.active = form.elements.active.checked;
       save.disabled = true;
@@ -5269,6 +5280,7 @@ async function board205LoadTakedown(view, restore=false) {
     };
     if(!dialog.open) dialog.showModal();
     else form.elements.work_date?.focus();
+    if(materialOnly)form.querySelector('[data-materials]')?.scrollIntoView({block:'start'});
   }
 }
 
@@ -5337,6 +5349,82 @@ function tdPrerequisiteEditor(form,task,tasks,esc,action){
   };
   paint();
   return ()=>links.map(({id,note})=>({id,note}));
+}
+
+// Phase 3: material planning is separate from equipment and from physical scans.
+function tdMaterialLabel(u){
+  return u.container_id==null?'Missing Display Container':'C'+String(u.container_id).padStart(3,'0')+' · '+(u.description||'No description')+(u.kit?' (Kit)':'');
+}
+function tdMaterialText(units){
+  return units?.length?units.map(tdMaterialLabel).join('; '):'No material assigned';
+}
+function tdMaterialChanged(t){
+  if(!t.scheduled || !t.catalog_units)return false;
+  const ids=rows=>JSON.stringify((rows||[]).map(u=>u.container_id).sort((a,b)=>a-b));
+  return ids(t.catalog_units)!==ids(t.units)||Boolean(t.material_explicit)!==Boolean(t.issued_material_explicit);
+}
+function tdStageMaterialReview(stage,data,esc){
+  if(!data.material_catalog_loaded)return '';
+  const links=data.stage_materials[stage.stage_id]||[];
+  const tasks=data.tasks.filter(t=>t.stage_id===stage.stage_id&&t.active);
+  const options=data.material_options||[];
+  const assigned=id=>tasks.filter(t=>t.catalog_units?.some(u=>u.container_id===id));
+  const setup=data.setup_tasks[stage.stage_id]||[];
+  const gaps=data.stage_gaps?.[stage.stage_id]||[];
+  return `<details class="next-scope-group"><summary>Material review · ${links.filter(id=>id!=null).length} linked units · ${links.filter(id=>id!=null&&!assigned(id).length).length} unassigned</summary>
+    <div class="task-meta"><strong>Included Setup tasks (reference only)</strong>
+    ${setup.map(t=>'<div>Setup '+t.setup_task_id+' · '+esc(t.task_name)+' · Material '+(t.requires_display_material?'checked':'not checked')+'</div>').join('')||'<div>No included Setup tasks</div>'}</div>
+    ${links.map(id=>{
+      if(id==null)return '<div class="td-specialist">Missing Container assignment for an active Display</div>';
+      const u=options.find(o=>o.container_id===id)||{container_id:id};
+      const owners=assigned(id);
+      const shared=Object.values(data.stage_materials).filter(ids=>ids.includes(id)).length>1||
+        data.tasks.filter(t=>t.active&&t.catalog_units?.some(x=>x.container_id===id)).length>1;
+      return '<div>'+esc(tdMaterialLabel(u))+' · '+esc(owners.length?owners.map(t=>'Task '+t.task_id).join(', '):'Unassigned')+
+       (shared?' · Shared / review stops':'')+(!u.kit&&u.has_manifest===false?' · No active Display manifest':'')+'</div>';
+    }).join('')||'<p>No Stage-linked material records. This does not prove that no materials are needed.</p>'}
+    ${gaps.map(d=>'<div class="td-specialist">Display '+d.display_id+' · '+esc(d.display_name)+' · '+
+      (d.container_id==null?'Missing Container':'Multiple Stage assignments')+'</div>').join('')}</details>`;
+}
+function tdMaterialEditor(form,task,data,esc,action){
+  const host=form.querySelector('[data-materials]');
+  const options=data.material_options||[];
+  // New / copied OTHER work starts with no inferred assignment.
+  const existing=action==='CREATE'?[]:(task.catalog_units||task.units||[]);
+  const automatic=action==='CREATE'?[]:(task.automatic_units||existing);
+  let selected=existing.filter(u=>u.container_id!=null).map(u=>u.container_id);
+  let explicit=action!=='CREATE'&&Boolean(task.material_explicit);
+  let changed=false;
+  host.innerHTML=`<p class="hint">Choose physical units for this reusable task. This does not change Setup or record packing.</p>
+    <label><input type="checkbox" data-custom ${explicit?'checked':''}> Select materials explicitly (uncheck for automatic defaults)</label>
+    <div data-issued></div><div data-selected></div>
+    <div data-material-picker><label>Find Kit or Container<input type="search" data-material-search placeholder="Container ID or description"></label>
+    <label>Material<select data-material-options></select></label><button type="button" data-material-add class="secondary">Add material</button></div>`;
+  const checkbox=host.querySelector('[data-custom]'),search=host.querySelector('[data-material-search]'),
+    select=host.querySelector('[data-material-options]'),picker=host.querySelector('[data-material-picker]');
+  function paint(){
+    picker.hidden=!explicit;
+    const list=explicit?selected.map(id=>options.find(o=>o.container_id===id)||existing.find(u=>u.container_id===id)||{container_id:id}):automatic;
+    host.querySelector('[data-selected]').innerHTML=list.length?list.map(u=>
+      '<div class="task-meta">'+esc(tdMaterialLabel(u))+(!u.kit&&u.has_manifest===false?' · No active Display manifest':'')+
+      (explicit&&u.container_id!=null?' <button type="button" class="small secondary" data-material-remove="'+u.container_id+'">Remove</button>':'')+'</div>').join(''):
+      '<p>'+ (explicit?'Explicitly no materials':'No automatic material assignment. Review Stage links.') +'</p>';
+    if(automatic.some(u=>u.container_id==null)&&explicit)host.querySelector('[data-selected]').insertAdjacentHTML('beforeend','<p class="td-specialist">Missing Display Container remains a packing hold.</p>');
+    host.querySelector('[data-issued]').textContent=task.scheduled?'Issued materials: '+tdMaterialText(task.units||[])+'. Catalog changes take effect on scheduling only when no protected work exists.':'';
+    const q=search.value.trim().toLowerCase();
+    const matches=options.filter(u=>!selected.includes(u.container_id)&&tdMaterialLabel(u).toLowerCase().includes(q));
+    select.innerHTML=matches.map(u=>'<option value="'+u.container_id+'">'+esc(tdMaterialLabel(u))+'</option>').join('');
+    host.querySelector('[data-material-add]').disabled=!matches.length;
+  }
+  checkbox.onchange=()=>{explicit=checkbox.checked;changed=true;paint();};
+  search.oninput=paint;
+  host.querySelector('[data-material-add]').onclick=()=>{if(explicit&&select.value){selected.push(Number(select.value));changed=true;paint();}};
+  host.querySelector('[data-selected]').onclick=e=>{
+    const b=e.target.closest('[data-material-remove]');if(!b||!explicit)return;
+    selected=selected.filter(id=>id!==Number(b.dataset.materialRemove));changed=true;paint();
+  };
+  paint();
+  return ()=>changed?(explicit?selected:null):undefined;
 }
 
 // Reusable tasks use the shared equipment catalog. Scheduled cards use their saved snapshot.

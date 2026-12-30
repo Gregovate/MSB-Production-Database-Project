@@ -1,0 +1,143 @@
+-- #504: independent reusable material selection. Install after PR503 migrations.
+BEGIN;
+
+ALTER TABLE ref.takedown_task ADD COLUMN IF NOT EXISTS material_explicit boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS ref.takedown_task_material (
+ task_id bigint NOT NULL REFERENCES ref.takedown_task,
+ container_id integer NOT NULL REFERENCES ref.container,
+ PRIMARY KEY(task_id,container_id)
+);
+-- Annual selections are separate from operational evidence. NULL in the array
+-- represents an active Display without a Container, not a physical unit.
+CREATE TABLE IF NOT EXISTS ops.takedown_plan_material (
+ setup_session_id bigint NOT NULL,
+ task_id bigint NOT NULL,
+ container_ids integer[] NOT NULL,
+ material_explicit boolean NOT NULL,
+ PRIMARY KEY(setup_session_id,task_id),
+ FOREIGN KEY(setup_session_id,task_id) REFERENCES ops.takedown_plan
+);
+REVOKE ALL ON ref.takedown_task_material,ops.takedown_plan_material FROM PUBLIC;
+GRANT SELECT ON ops.takedown_plan_material TO fieldwiring_app;
+
+-- Stage evidence remains available even if no Takedown task owns a linked unit.
+CREATE OR REPLACE VIEW ops.takedown_stage_material AS
+WITH source AS (
+ SELECT a.setup_session_id,t.stage_id,t.setup_task_id,t.lor_scene_id
+ FROM ref.setup_task t JOIN ops.setup_session_task a USING(setup_task_id)
+ WHERE a.included_flag AND t.active_flag
+), displays AS (
+ SELECT s.setup_session_id,s.stage_id,d.display_id FROM source s JOIN ref.setup_task_display d USING(setup_task_id)
+ UNION
+ SELECT s.setup_session_id,s.stage_id,d.display_id FROM source s JOIN ref.lor_scene_display d USING(lor_scene_id)
+ WHERE NOT EXISTS(SELECT FROM ref.setup_task_display x WHERE x.setup_task_id=s.setup_task_id)
+)
+SELECT s.setup_session_id,s.stage_id,k.container_id FROM source s JOIN ref.setup_task_container_support k USING(setup_task_id)
+UNION
+SELECT a.setup_session_id,a.stage_id,d.container_id FROM displays a JOIN ref.display d USING(display_id)
+JOIN ref.display_status st USING(display_status_id) WHERE upper(st.display_status_name)='ACTIVE';
+
+CREATE OR REPLACE VIEW ops.takedown_catalog_required AS
+SELECT l.setup_session_id,t.task_id,l.container_id
+FROM ops.takedown_stage_material l LEFT JOIN ref.container c USING(container_id)
+JOIN ref.takedown_task t ON t.stage_id=l.stage_id
+ AND t.phase=CASE WHEN c.container_type_id=2 THEN 'CORDS' ELSE 'PANELS' END
+WHERE NOT t.material_explicit OR l.container_id IS NULL
+UNION
+SELECT s.setup_session_id,t.task_id,m.container_id
+FROM ref.takedown_task t JOIN ref.takedown_task_material m USING(task_id)
+CROSS JOIN ops.setup_session s WHERE t.material_explicit;
+
+-- Backfill precisely the pre-existing effective requirements, once. Do not
+-- recreate or update any annual plan, saved pack check, or movement.
+INSERT INTO ops.takedown_plan_material
+SELECT p.setup_session_id,p.task_id,
+ ARRAY(SELECT r.container_id FROM ops.takedown_required r
+       WHERE r.setup_session_id=p.setup_session_id AND r.task_id=p.task_id ORDER BY r.container_id),
+ t.material_explicit
+FROM ops.takedown_plan p JOIN ref.takedown_task t USING(task_id)
+WHERE p.scheduled ON CONFLICT DO NOTHING;
+
+CREATE OR REPLACE VIEW ops.takedown_required AS
+SELECT r.setup_session_id,r.task_id,r.container_id
+FROM ops.takedown_catalog_required r
+WHERE NOT EXISTS (SELECT FROM ops.takedown_plan p JOIN ops.takedown_plan_material m USING(setup_session_id,task_id)
+ WHERE p.scheduled AND p.setup_session_id=r.setup_session_id AND p.task_id=r.task_id)
+UNION ALL
+SELECT p.setup_session_id,p.task_id,u.container_id
+FROM ops.takedown_plan p JOIN ops.takedown_plan_material m USING(setup_session_id,task_id)
+CROSS JOIN LATERAL unnest(m.container_ids) u(container_id) WHERE p.scheduled;
+GRANT SELECT ON ops.takedown_stage_material,ops.takedown_catalog_required TO fieldwiring_app;
+
+-- A single authorized transaction saves the task and its material selection.
+-- Preserve all resource, prerequisite, audit and optimistic revision rules.
+CREATE OR REPLACE FUNCTION ops.plan_takedown_materials(p_email text,p_year integer,p_data jsonb)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,ops,ref AS $materials$
+DECLARE
+ action text:=p_data->>'action';
+ tid bigint:=(p_data->>'task_id')::bigint;
+ sid bigint;
+ ids integer[]:='{}';
+ prior integer[];
+ item jsonb;
+ cid integer;
+ actor uuid;
+ explicit boolean;
+BEGIN
+ SELECT a.directus_user_id INTO actor FROM ref.setup_management_actor(p_email,false) a;
+ IF actor IS NULL THEN RAISE EXCEPTION 'Manager required' USING ERRCODE='42501'; END IF;
+ IF action IS NULL OR action NOT IN ('CREATE','EDIT','SCHEDULE') THEN
+  RAISE EXCEPTION 'Choose a task or schedule action' USING ERRCODE='22023';
+ END IF;
+ SELECT setup_session_id INTO STRICT sid FROM ops.setup_session WHERE season_year=p_year
+ AND session_status NOT IN ('COMPLETE','HISTORICAL_VERIFICATION') FOR SHARE;
+ -- Serialize with packing, trailer verification and Workshop scan-pick.
+ PERFORM pg_advisory_xact_lock(-p_year,0);
+ PERFORM ops.plan_takedown_resources(p_email,p_year,p_data);
+ IF action='CREATE' THEN
+  tid:=currval(pg_get_serial_sequence('ref.takedown_task','task_id'));
+ END IF;
+ IF action='SCHEDULE' THEN
+  SELECT container_ids INTO prior FROM ops.takedown_plan_material WHERE setup_session_id=sid AND task_id=tid;
+  SELECT t.material_explicit INTO explicit FROM ref.takedown_task t WHERE t.task_id=tid;
+  ids:=ARRAY(SELECT r.container_id FROM ops.takedown_catalog_required r
+             WHERE r.setup_session_id=sid AND r.task_id=tid ORDER BY r.container_id);
+  -- Do not replace an issued material set if either set has physical evidence
+  -- (including shared units), or labor has already been reported.
+  IF prior IS NOT NULL AND (
+    EXISTS(SELECT FROM ops.takedown_report r WHERE r.setup_session_id=sid AND r.task_id=tid)
+    OR EXISTS(SELECT FROM ops.takedown_check k WHERE k.setup_session_id=sid AND k.container_id=ANY(prior||ids))
+    OR EXISTS(SELECT FROM ops.setup_movement_event e WHERE e.setup_session_id=sid AND e.container_id=ANY(prior||ids)
+       AND starts_with(e.notes,'TAKEDOWN'))
+  ) THEN RETURN; END IF;
+  INSERT INTO ops.takedown_plan_material VALUES(sid,tid,ids,explicit)
+  ON CONFLICT(setup_session_id,task_id) DO UPDATE
+   SET container_ids=excluded.container_ids,material_explicit=excluded.material_explicit;
+  RETURN;
+ END IF;
+ IF NOT p_data ? 'material_ids' THEN RETURN; END IF;
+ -- Omitted leaves the prior choice alone; null restores automatic defaults.
+ explicit:=jsonb_typeof(p_data->'material_ids') IS DISTINCT FROM 'null';
+ IF explicit THEN
+  IF jsonb_typeof(p_data->'material_ids') IS DISTINCT FROM 'array' THEN
+   RAISE EXCEPTION 'Choose Automatic or a list of material units' USING ERRCODE='22023';
+  END IF;
+  FOR item IN SELECT value FROM jsonb_array_elements(p_data->'material_ids') LOOP
+   IF jsonb_typeof(item) IS DISTINCT FROM 'number' OR item::text !~ '^[1-9][0-9]{0,9}$' THEN
+    RAISE EXCEPTION 'Invalid material identity' USING ERRCODE='22023';
+   END IF;
+   cid:=item::text::integer;
+   PERFORM 1 FROM ref.container WHERE container_id=cid FOR SHARE;
+   IF NOT FOUND OR cid=ANY(ids) THEN
+    RAISE EXCEPTION 'Choose each existing material unit once' USING ERRCODE='22023';
+   END IF;
+   ids:=array_append(ids,cid);
+  END LOOP;
+ END IF;
+ UPDATE ref.takedown_task SET material_explicit=explicit WHERE task_id=tid;
+ DELETE FROM ref.takedown_task_material WHERE task_id=tid;
+ INSERT INTO ref.takedown_task_material SELECT tid,unnest(ids);
+END $materials$;
+REVOKE ALL ON FUNCTION ops.plan_takedown_materials(text,integer,jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION ops.plan_takedown_materials(text,integer,jsonb) TO fieldwiring_app;
+COMMIT;

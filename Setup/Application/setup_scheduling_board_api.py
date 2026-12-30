@@ -593,7 +593,10 @@ def scheduling_board_database_error(exc: psycopg2.Error) -> tuple[Response, int]
 @setup_scheduling_board_api.get("/api/setup/scheduling-board/takedown")
 def takedown_planning_read():
     require_reader()
-    response = jsonify(board=repo().takedown_board(required_year()))
+    catalog = request.args.get("catalog") == "1"
+    if catalog:
+        require_manager()
+    response = jsonify(board=repo().takedown_board(required_year(), catalog=catalog))
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -631,7 +634,7 @@ def takedown_field_save():
     data = json_body()
     action = data.get("action")
     if data.get("operation") != "TAKEDOWN" or action not in (
-        "STAFF","REPORT","BEGIN_CHECK","SCAN","KIT","ISSUE","RESOLVE","REMOVE","END_CHECK","READY","REOPEN"
+        "STAFF","REPORT","BEGIN_CHECK","SCAN","GROUP_CONFIRM","KIT","ISSUE","RESOLVE","REMOVE","END_CHECK","READY","REOPEN"
     ):
         raise SetupCommandError("Choose a Takedown field action")
     _, email, _ = require_manager() if action == "STAFF" else require_reader()

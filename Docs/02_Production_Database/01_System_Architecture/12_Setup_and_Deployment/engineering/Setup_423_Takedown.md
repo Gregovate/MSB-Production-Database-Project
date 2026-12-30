@@ -380,3 +380,82 @@ Use Change Mode while the scanner is running. Cancel keeps the current job. Fini
 After a confirmed physical park scan, tap Pack this unit, Move to another Stage, or scan the next unit. To move during Pack, pause and tap Move to another Stage. Confirm the new Stage before resuming. These actions reuse the same physical label only for park moves and Pack. They do not carry the label into Trailer Loading or Workshop Receiving. Manual entry, offline queues and training do not grant access to these shortcuts.
 
 Disposable test route for C002: Food Collection → Triangle → Welcome Area → Food Collection. Check the recorded Stage at each stop, retain display scans, finish packing and release. Close Pack, change to Trailer Loading and check that nothing loads before a new physical scan. Keep the existing hold and verification workflow for incomplete units.
+
+## Phase 3 · Reusable task materials (#504)
+
+The Material control is independent of Equipment and the Setup task namespace.
+In the selected show season, the existing included Setup links supply automatic
+defaults: kits to CORDS, other Containers to PANELS. Show the actual identities
+and descriptions, not just the category. An explicit list (including an empty
+list) replaces the defaults for a reusable Takedown task; selecting Automatic
+restores the rules. A missing active Display destination remains a visible
+PANELS hold even when its material list is customized. Do not infer physical
+contents from the list.
+
+Use one effective requirement view for Board, Perform Work, Workshop picks,
+manual scan destination choices and Pack. Keep one physical unit per pick and
+all task/Stage reasons. Preserve Setup links as evidence for Stage coverage,
+including links not assigned to any Takedown task and shared links. A non-kit
+with no active Display manifest is a review gap, not verified packing.
+
+**Annual protection:** preserve existing scheduled material sets on installation,
+without editing task, schedule, movement or packing records. Catalog edits do
+not silently alter issued work. Scheduling takes a snapshot; rescheduling
+refreshes it only if neither task reports nor checks/Takedown movements exist
+for the earlier or proposed units. Otherwise keep the issued set and show the
+difference in the catalog/schedule. Previously recorded physical checks and
+pickup releases stay visible independent of demand. Managers may review the
+catalog at any time; corrections affecting physical evidence require separate
+governed reconciliation. Explicit no-material tasks can complete on labor
+evidence unless a missing Display destination remains. Automatic CORDS/PANELS
+with no linked units remain held for review.
+
+Review Magic Igloo (26-Magic Igloo-MI) on the selected 2026 season: existing
+tasks 91, 27, 92 and 115, Setup tasks 36–38, order and 115 → 92 prerequisite.
+C202 is a dedicated trailer, not an assumed complete pack list. No automatic
+C202 assignment, new kit inventory, or verification of Igloo pieces is implied.
+The Manager must select actual required units using the current data; review
+unassigned and missing links before changing the catalog. Do not write test
+events into Production. Use the existing disposable browser runner and
+migration validation before authorizing any release.
+
+### Operator decision · December 30 — reverse the Setup Arch Trailer groups
+
+Greg authorizes C034 Arch Trailer to be packed using the same Stage groups
+used to unload it in Setup. This is a narrow exception to the October 19
+scan-each rule, not a blanket relaxation for ordinary Containers. Reuse Setup's
+active Display-to-Container and LOR Scene Stage grouping: one unambiguous
+Stage per Display. A group can be checked only after its complete listed
+membership is physically on the scanned trailer. Show group counts, expandable
+names, selected groups, and remaining groups; confirm one or several groups
+in one action. Individual scans remain available for partial groups, unreadable
+or ambiguous membership, wrong-item reconciliation and other exceptions.
+Ambiguous/unassigned Displays never contribute to a bulk confirmation.
+
+Use an explicit, reusable Container policy opt-in, initially C034 only; no
+assumed eligibility from a name, mixed Stage membership or a task category.
+C202 has no approved inventory and is not opted in. A future dedicated
+trailer with several groups within one Stage needs verified group
+membership before enabling its packing list. The current Setup UI lists
+groups by Stage key; do not infer that it enforces the documented physical
+access order. Reverse physical loading order for C034 is planning guidance,
+not a new automatic dispatch rule. Respect the existing Who House return
+and trailer reconfiguration prerequisite.
+
+Require an assigned Captain or Manager, the open scheduled assignment and
+current packing revision. Validate the exact displayed group membership
+against the canonical manifest at commit. Do not bulk clear an existing
+wrong-placement or removal hold; resolve those via existing individual scans.
+Record each confirmed group as an auditable GROUP_CONFIRM event with the
+whole set of actual Display IDs and explicit actor/time; do not synthesize
+individual SCAN events. The same shared check accumulates confirmed IDs
+from groups and individual scans, so previous partial work, exceptions,
+pickup release, transport and receipt remain distinct. Stale, duplicate
+or conflicting groups fail without changes. No group confirmation itself
+records a movement, ends a check, dispatches a trailer or proves storage.
+
+Test C034-style data with two groups, partial pack across assigned Stages,
+selective and remaining group confirmation, a previously individually scanned
+member, duplicate/stale membership and revision, holds, ambiguous membership,
+non-opted-in Container, unauthorized actor, final check and pickup release.
+Preserve existing Setup unload behavior and individual scan paths.

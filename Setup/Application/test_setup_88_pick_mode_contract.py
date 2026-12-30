@@ -432,8 +432,8 @@ def test_release_identity_and_offline_shells_are_synchronized():
     location_sw = read("setup_record_location_sw.js")
     location_html = read("record_location.html")
 
-    assert 'PRODUCTION_VERSION = "V0.3.146-workshop-receiving"' in backend
-    assert "const CLIENT_BUILD = 'V0.3.146-workshop-receiving';" in guard
+    assert 'PRODUCTION_VERSION = "V0.3.147-takedown-materials"' in backend
+    assert "const CLIENT_BUILD = 'V0.3.147-takedown-materials';" in guard
     assert "msb-setup-pick-mode-v30-confirm-workshop" in pick_sw
     assert "setup_pick_mode.css?v=2026-10-01.5" in pick_sw
     assert "setup_pick_mode.css?v=2026-10-01.5" in pick_html
@@ -441,7 +441,7 @@ def test_release_identity_and_offline_shells_are_synchronized():
     assert "setup_pick_list.js?v=2026-12-30.428" in pick_html
     assert "setup_pick_mode.js?v=2026-12-30.429" in pick_sw
     assert "setup_pick_mode.js?v=2026-12-30.429" in pick_html
-    assert "msb-setup-record-location-v41-park-review" in location_sw
+    assert "msb-setup-record-location-v42-group-pack" in location_sw
     assert "setup_record_location.css?v=2026-12-30.146.1" in location_sw
     assert "setup_record_location.css?v=2026-12-30.146.1" in location_html
     assert "setup_record_location.js?v=2026-12-30.146.13" in location_sw

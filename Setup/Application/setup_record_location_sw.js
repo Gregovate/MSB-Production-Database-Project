@@ -1,10 +1,10 @@
 'use strict';
 
-const CACHE_NAME = 'msb-setup-record-location-v41-park-review';
+const CACHE_NAME = 'msb-setup-record-location-v42-group-pack';
 const SHELL = [
   './',
   'assets/setup_record_location.css?v=2026-12-30.146.1',
-  'assets/setup_pack_scanner.js?v=2026-12-30.146.15',
+  'assets/setup_pack_scanner.js?v=2026-12-30.147',
   'assets/setup_record_location.js?v=2026-12-30.146.13',
   'location-references.json'
 ];

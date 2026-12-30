@@ -37,6 +37,8 @@ def test_board_browser():
     stage = dict(stage_id=15,source_count=4,stage_name="15-Church-Bells-CH",stage_key="CH")
     tasks = []
     writes = []
+    inventory=[dict(container_id=80,description='Panels',kit=False,has_manifest=True),
+               dict(container_id=202,description='Dedicated trailer',kit=False,has_manifest=False)]
     def route(r):
         path = r.request.url.split("?")[0].split("/")[-1]
         if not r.request.url.startswith("https://test.invalid/"):
@@ -91,10 +93,16 @@ def test_board_browser():
                 elif data["action"] == "PAIR":
                     for i,phase in enumerate(["CORDS","PANELS"],1):
                         tasks.append(dict(**stage,task_id=i,phase=phase,active=True,task_name=phase.title(),
-                                          revision=1,plan_revision=0))
+                                          revision=1,plan_revision=0,
+                                          material_explicit=False,catalog_units=[inventory[0]] if phase=="PANELS" else [],
+                                          automatic_units=[inventory[0]] if phase=="PANELS" else []))
                 elif data["action"] == "EDIT":
                     t=next(t for t in tasks if t["task_id"]==data["task_id"])
                     t.update(resources=[dict(r, resource_name="Boom lift") for r in data["resources"]],equipment=data["equipment"])
+                    if "material_ids" in data:
+                        t["material_explicit"]=data["material_ids"] is not None
+                        t["catalog_units"]=(t["automatic_units"] if data["material_ids"] is None else
+                                            [u for u in inventory if u["container_id"] in data["material_ids"]])
                 elif data["action"] == "PREREQUISITES":
                     t=next(t for t in tasks if t["task_id"]==data["task_id"])
                     assert data["revision"]==t["revision"]
@@ -116,10 +124,11 @@ def test_board_browser():
                     t.update(scheduled=True,captain_person_id=int(data.get('captain_person_id') or 0) or None,work_date=data["work_date"],shift=data["shift"],
                              delivery_date=data["work_date"],task_snapshot=t.copy())
                 return r.fulfill(json={"saved":True})
-            return r.fulfill(json={"board":dict(session=session,stages=[stage],captains=[dict(person_id=4,display_name="Captain One")],tasks=tasks)})
+            return r.fulfill(json={"board":dict(session=session,stages=[stage],captains=[dict(person_id=4,display_name="Captain One")],tasks=tasks,
+                material_catalog_loaded=True,material_options=inventory,stage_materials={15:[80]},setup_tasks={15:[]})})
         if r.request.method != "GET":
             return r.abort()
-        return r.fulfill(json=dict(version="V0.3.146-workshop-receiving",access=dict(can_read_setup=True,
+        return r.fulfill(json=dict(version="V0.3.147-takedown-materials",access=dict(can_read_setup=True,
             can_manage_setup=True,captain_person_id=4,authenticated_email="one@example.invalid"),seasons=[session],tasks=[],stages=[stage],
             board=dict(session=session,crews=[],tasks=[],work_days=[],dependencies=[],assignments=[],captain_candidates=[])))
     with pw.sync_playwright() as engine:
@@ -163,6 +172,26 @@ def test_board_browser():
         p.wait_for_selector('#td-resource-save:enabled')
         assert p.input_value('#td-resource-quantity')=='2'
         p.keyboard.press('Escape')
+        # Manager edits physical material independent of resource and phase.
+        assert 'material_ids' not in writes[-1]
+        p.click('#td-catalog-view [data-td="MATERIAL"][data-key="2"]')
+        p.check('dialog[open] [data-custom]')
+        p.click('dialog[open] [data-material-remove="80"]')
+        p.fill('dialog[open] [data-material-search]','C202')
+        p.select_option('dialog[open] [data-material-options]','202')
+        p.click('dialog[open] [data-material-add]')
+        assert 'No active Display manifest' in p.inner_text('dialog[open] [data-selected]')
+        p.click('dialog[open] [type=submit]')
+        p.wait_for_selector('dialog[open]',state='detached')
+        assert writes[-1]['material_ids']==[202]
+        p.wait_for_selector('[data-td-row="2"]:has-text("C202")')
+        p.click('#td-catalog-view [data-td="MATERIAL"][data-key="2"]')
+        p.uncheck('dialog[open] [data-custom]')
+        assert 'C080' in p.inner_text('dialog[open] [data-selected]')
+        p.click('dialog[open] [type=submit]')
+        p.wait_for_selector('dialog[open]',state='detached')
+        assert writes[-1]['material_ids'] is None
+        p.wait_for_selector('[data-td-row="2"]:has-text("C080")')
         hint=p.inner_text('#td-catalog-view [data-td-shortcuts]')
         assert 'Ctrl + drag' in hint and 'Shift + drag' in hint and 'must happen first' in hint
         # The same pointer gesture links the later task without moving either row.

@@ -152,6 +152,9 @@ class SetupMovementRepository:
         cur.execute("""
             SELECT k.container_id,k.kit,k.state,k.expected,k.seen,k.holds,k.accurate,
                    k.issue IS NOT NULL AS blocked,location.recorded_stage_id,
+                   coalesce((SELECT jsonb_agg(jsonb_build_object('stage_id',g.stage_id,'stage_name',g.stage_name,
+                         'display_ids',g.display_ids) ORDER BY g.stage_name,g.stage_id)
+                       FROM ops.takedown_pack_groups g WHERE g.container_id=k.container_id),'[]'::jsonb) AS pack_groups,
                    ARRAY(SELECT DISTINCT t.stage_id
                      FROM ops.takedown_required r JOIN ref.takedown_task t USING(task_id)
                      JOIN ops.takedown_plan p USING(setup_session_id,task_id)
