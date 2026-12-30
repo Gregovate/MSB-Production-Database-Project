@@ -798,7 +798,7 @@
 
   function clearPackingPanel() {
     packingPanel.hidden = true;
-    packingPanel.replaceChildren();
+    packingPanel.textContent = '';
   }
 
   function clearPending() {
