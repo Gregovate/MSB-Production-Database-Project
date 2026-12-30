@@ -488,7 +488,14 @@ def movement_database_error(exc: psycopg2.Error) -> tuple[Response, int]:
 @setup_movement_api.get("/api/setup/container-pickups")
 def api_setup_container_pickups():
     require_reader()
-    response = jsonify(repo().pickup_list(positive_int(request.args.get("season_year"), "season_year")))
+    year = positive_int(request.args.get("season_year"), "season_year")
+    operation = request.args.get("operation", "SETUP")
+    if operation == "TAKEDOWN":
+        response = jsonify(units=repo().takedown_pickups(year))
+    elif operation == "SETUP":
+        response = jsonify(repo().pickup_list(year))
+    else:
+        raise SetupCommandError("Choose Setup or Takedown.")
     response.headers["Cache-Control"] = "no-store"
     return response
 

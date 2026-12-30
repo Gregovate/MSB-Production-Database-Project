@@ -281,3 +281,14 @@ Catalog edits apply when scheduled or rescheduled. The annual snapshot lists the
 On a checked unit the Captain or Manager checks the large Pickup Stage selector and taps Ready for pickup. A single scheduled Stage is preselected. For a shared unit with multiple scheduled Stages, choose the actual pickup Stage before release. Other Stages are available from the same list. A landmark is optional. Store the Stage name and any detail together in the existing pickup spot and show it in the park-wide queue. Selection alone never releases a unit, changes its assigned Home, or records a movement. Only a separate reason can reopen a check.
 
 Test a one-tap kit release without typing, an alternate Stage, a shared unit with no preselection, an optional landmark, and an empty reopen reason. Verify both Record Location and Perform Work.
+
+
+### Pickup List and return instructions
+
+Use Pickup List → Takedown · Packed returns for the selected season. The list defaults to Takedown from December 26 of that season. Setup asset links still open the empty-container request. Keep the two sets of instructions separate on screen and in print.
+
+- Collect ready kits and containers at the listed pickup spot and take them to Food Collection.
+- Scan each unit in Trailer Loading as it goes onto the trailer. Check that it moves from Ready for pickup to On return trailer, including when the loader completes missed verification.
+- Scan once in Workshop Receiving during unloading. Store at the displayed Home. The unit leaves the list. Returned to Home Location belongs only to Setup empty returns.
+
+Verify C071 appears once even if shared, loading moves it to the trailer section, and only receipt for the current packing revision clears it. Opening, switching and printing the lists must never record movements.

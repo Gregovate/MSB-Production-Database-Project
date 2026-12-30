@@ -610,6 +610,41 @@ class SetupMovementRepository:
             cur.execute("SELECT stage_id,stage_key,stage_name FROM ref.stage ORDER BY stage_key,stage_id")
             return {"containers": rows, "stages": [dict(row) for row in cur.fetchall()]}
 
+    def takedown_pickups(self, season_year: int) -> list[dict[str, Any]]:
+        """Read one physical unit per current check, independent of crew and Stage filters."""
+        with self.connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+            # Use the actual release event to identify the Stage on a shared unit.
+            # A load without a prior Captain release can also be awaiting receipt.
+            cur.execute("""
+                WITH transfers AS (
+                    SELECT e.setup_session_id,e.container_id,split_part(e.notes,' | ',3) AS revision,
+                           bool_or(split_part(e.notes,' | ',2)='TRAILER_LOAD') AS loaded,
+                           bool_or(split_part(e.notes,' | ',2)='WORKSHOP_RECEIPT') AS received
+                    FROM ops.setup_movement_event e
+                    JOIN ops.setup_session s USING(setup_session_id)
+                    WHERE s.season_year=%s AND e.event_type='CONTAINER_MOVE'
+                      AND split_part(e.notes,' | ',1)='TAKEDOWN'
+                      AND split_part(e.notes,' | ',2) IN ('TRAILER_LOAD','WORKSHOP_RECEIPT')
+                    GROUP BY e.setup_session_id,e.container_id,split_part(e.notes,' | ',3)
+                )
+                SELECT k.container_id,k.description,k.kit,k.pickup_spot,st.stage_name,
+                       coalesce(x.loaded,false) AS loaded
+                FROM ops.takedown_pack_status k
+                JOIN ops.setup_session s USING(setup_session_id)
+                LEFT JOIN ops.takedown_check_event a
+                  ON a.setup_session_id=k.setup_session_id AND a.container_id=k.container_id
+                 AND a.revision=k.revision AND a.event_type='READY'
+                LEFT JOIN ref.takedown_task t ON t.task_id=a.task_id
+                LEFT JOIN ref.stage st ON st.stage_id=t.stage_id
+                LEFT JOIN transfers x ON x.setup_session_id=k.setup_session_id
+                 AND x.container_id=k.container_id AND x.revision=k.revision::text
+                WHERE s.season_year=%s AND s.session_status NOT IN ('COMPLETE','HISTORICAL_VERIFICATION')
+                  AND NOT coalesce(x.received,false)
+                  AND (x.loaded OR (k.state='READY' AND k.accurate AND k.pickup_spot IS NOT NULL))
+                ORDER BY k.pickup_spot,st.stage_name,k.container_id
+            """, (season_year,season_year))
+            return [dict(row) for row in cur.fetchall()]
+
     def record_pickup(self, *, email, season_year, client_event_id, container_id, action, stage_id, location_note, empty_confirmed):
         with self.write_connect() as conn, conn.cursor() as cur:
             cur.execute("SELECT ops.record_setup_container_pickup(%s,%s,%s::uuid,%s,%s,%s,%s,%s)",
