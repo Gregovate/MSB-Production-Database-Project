@@ -3,7 +3,7 @@
 
   const el = (id) => document.getElementById(id);
   const manualInput = el('movement-manual-input');
-  const manualGo = el('movement-manual-go');
+  const manualForm = el('movement-manual-form');
   const searchInput = el('movement-search-input');
   const searchGo = el('movement-search-go');
   const searchResults = el('movement-search-results');
@@ -2460,18 +2460,16 @@
   manualInput.addEventListener('input',clearStageActions);
   locationNote.addEventListener('input',clearStageActions);
   knownReference.addEventListener('change',clearStageActions);
-  manualGo.addEventListener('click', function () {
+  // Use, Enter and soft-keyboard Go all submit the typed ID. Keep manual
+  // entry separate from physical scans and from the location confirmation.
+  manualForm.addEventListener('submit', function (event) {
+    event.preventDefault();
     if (manualInput.value.trim()) void handleIdentity(manualInput.value, 'MANUAL_ENTRY');
   });
   manualInput.addEventListener('focus', function () {
     pauseScannerForTyping('manual identity entry');
   });
   manualInput.addEventListener('blur', restoreScannerCapture);
-  manualInput.addEventListener('keydown', function (event) {
-    if (event.key !== 'Enter') return;
-    event.preventDefault();
-    if (manualInput.value.trim()) void handleIdentity(manualInput.value, 'MANUAL_ENTRY');
-  });
   searchGo.addEventListener('click', function () {
     void searchAssets().finally(restoreScannerCapture);
   });

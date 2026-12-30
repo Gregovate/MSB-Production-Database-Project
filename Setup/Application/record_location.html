@@ -79,10 +79,10 @@
     <div class="entry-grid">
       <div>
         <label for="movement-manual-input">Asset identity / QR URL</label>
-        <div class="entry-row">
-          <input id="movement-manual-input" autocomplete="off" inputmode="text" placeholder="CONT:34, DISP:141, CTRL:1014, or scan URL">
-          <button id="movement-manual-go" type="button">Use</button>
-        </div>
+        <form class="entry-row" id="movement-manual-form">
+          <input id="movement-manual-input" enterkeyhint="go" autocomplete="off" inputmode="text" placeholder="CONT:34, DISP:141, CTRL:1014, or scan URL">
+          <button id="movement-manual-go" type="submit">Use</button>
+        </form>
         <div class="muted">With Scanner on, Zebra capture is focusless — do not click Use after a scan. Use/Enter is for manual entry.</div>
       </div>
       <div class="camera-actions">
@@ -211,6 +211,6 @@
 <footer class="muted">V0.3.146-workshop-receiving · Updated 2026-12-30</footer>
 
 <script src="assets/setup_pack_scanner.js?v=2026-12-30.146.15"></script>
-<script src="assets/setup_record_location.js?v=2026-12-30.146.11"></script>
+<script src="assets/setup_record_location.js?v=2026-12-30.146.12"></script>
 </body>
 </html>

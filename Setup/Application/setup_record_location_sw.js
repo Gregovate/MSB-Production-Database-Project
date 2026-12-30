@@ -1,11 +1,11 @@
 'use strict';
 
-const CACHE_NAME = 'msb-setup-record-location-v39-change-mode';
+const CACHE_NAME = 'msb-setup-record-location-v40-manual-submit';
 const SHELL = [
   './',
   'assets/setup_record_location.css?v=2026-12-30.146.1',
   'assets/setup_pack_scanner.js?v=2026-12-30.146.15',
-  'assets/setup_record_location.js?v=2026-12-30.146.11',
+  'assets/setup_record_location.js?v=2026-12-30.146.12',
   'location-references.json'
 ];
 

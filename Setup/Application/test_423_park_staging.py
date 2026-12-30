@@ -70,7 +70,8 @@ def test_park_browser():
             p.click('#movement-manual-go')
         scan('DISP:42')
         assert p.is_hidden('#movement-pending')
-        scan('CONT:80')
+        p.fill('#movement-manual-input', 'cont:80')
+        p.press('#movement-manual-input', 'Enter')
         p.wait_for_selector('#packing-progress:has-text("1 of 3 packed")')
         assert 'Next stop · Next Stage' in p.inner_text('#packing-progress')
         assert '1 left · Unscheduled' in p.inner_text('#packing-progress')
@@ -130,6 +131,21 @@ def test_park_browser():
         # physical label twice and keep the partial packing history untouched.
         if p.inner_text('#movement-gps-toggle') == 'Stop GPS':
             p.click('#movement-gps-toggle')
+        # A typed ID must behave like Use even with the handheld scanner running.
+        for key in ('Enter', 'NumpadEnter', 'Go', 'Use'):
+            p.select_option('#movement-known-reference', '02-Triangle-TR')
+            field = p.locator('#movement-manual-input')
+            field.fill('cont:1')
+            if key == 'Use':
+                p.click('#movement-manual-go')
+            elif key == 'Go':
+                field.evaluate('input => input.form.requestSubmit()')
+            else:
+                field.press(key)
+            p.wait_for_selector('#park-review:enabled')
+            assert 'CONT:1 → 02-Triangle-TR' in p.inner_text('#park-next-text')
+            assert len(posted) == 2
+            p.click('#movement-clear-pending')
         for count, stage in enumerate(('04-Food Collection-FC', '02-Triangle-TR'), start=2):
             p.select_option('#movement-known-reference',stage)
             assert 'Scan the Container or Kit now' in p.inner_text('#park-next-text')
