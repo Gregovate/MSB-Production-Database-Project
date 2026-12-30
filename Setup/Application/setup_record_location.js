@@ -1422,23 +1422,25 @@
   }
 
   const tool = el('container-tool');
-  const modeNames = {normal:'Setup', park:'Takedown', pack:'Pack', inquiry:'Inquiry'};
-  const isTool = () => ['pack','inquiry'].includes(movementMode.value);
+  const modeNames = {normal:'Setup', park:'Takedown', pack:'Pack', receive:'Workshop Receiving', inquiry:'Inquiry'};
+  const isTool = () => ['pack','inquiry','receive'].includes(movementMode.value);
   const canPack = () => access && (access.can_manage_setup || access.role_name === 'Production Crew'
     || access.policy_names?.includes('Production Crew'));
   function modeAllowed() {
     if (movementMode.value === 'inquiry') return Boolean(access?.can_read_setup || access?.can_move_setup_assets);
+    if (movementMode.value === 'receive') return access?.can_move_setup_assets && !trainingMode;
     if (movementMode.value === 'pack') return canPack() && !trainingMode;
     return Boolean(access?.can_move_setup_assets);
   }
 
   // Lookup and Pack share label capture only. Neither calls the movement writer or queue.
   async function containerTool(identity, captureMethod) {
+    const receiving = movementMode.value === 'receive';
     const inquiry = movementMode.value === 'inquiry';
     if (identity.asset_type !== 'CONTAINER') return setFeedback('blocked','Scan a Container or Kit first.');
     if (!navigator.onLine) return setFeedback('blocked','Reconnect to read current assignments.');
     if (!inquiry && !['HID_SCAN','CAMERA_SCAN'].includes(captureMethod)) {
-      return setFeedback('blocked','Pack requires a Container scan. Use Inquiry for manual lookup.');
+      return setFeedback('blocked',receiving ? 'Scan the physical Container or Kit at the Workshop.' : 'Pack requires a Container scan. Use Inquiry for manual lookup.');
     }
     const id = identity.asset_id, year = seasonYear(), esc = escapeHtml;
     const code = n => 'C' + String(n).padStart(3,'0');
@@ -1463,10 +1465,54 @@
       manualInput.value = '';
       renderScannerLayoutState();
       restoreScannerCapture();
-      setFeedback('ready', modeNames[movementMode.value] + ' · scan a Container or Kit');
+      setFeedback('ready', session.message || modeNames[movementMode.value] + ' · scan a Container or Kit');
     };
     tool.showModal();
     try {
+      if (receiving) {
+        const endpoint = '../api/setup/movements/workshop/' + id;
+        const {unit, manager} = await apiJson(endpoint + '?season_year=' + year);
+        if (!current()) return;
+        title.textContent += ' · ' + unit.description;
+        const home = unit.home || 'Missing — ask Manager for storage location';
+        fields.innerHTML = '<h2>Home · ' + esc(home) + '</h2><p>' +
+          (unit.received ? 'Already received at Workshop.' :
+           'Record arrival only. Contents stay packed. Put-away is separate.') + '</p>';
+        if (unit.received) return;
+        if (!unit.ready) {
+          fields.innerHTML += '<p>Missing or unresolved packing release. Manager review required.</p>';
+          if (!manager) return;
+          fields.innerHTML += '<label>Exception reason <input data-exception maxlength="250"></label>';
+        }
+        fields.innerHTML += '<button type="button" class="primary" data-receive>Confirm Workshop arrival</button>';
+        const confirm = get('[data-receive]');
+        const eventId = uuid();
+        confirm.onclick = async () => {
+          if (session.busy || !current()) return;
+          const exception = get('[data-exception]')?.value.trim() || '';
+          if (!unit.ready && exception.length < 5) {
+            error.textContent = 'Enter a reason for this exception (5–250 characters).';
+            return;
+          }
+          session.busy = close.disabled = confirm.disabled = true;
+          try {
+            if (!navigator.onLine || trainingMode || !modeAllowed()) throw new Error('Live receiving unavailable.');
+            const result = await apiJson(endpoint, {
+              method:'POST', headers:{'Content-Type':'application/json','X-MSB-Setup-Command':'1'},
+              body:JSON.stringify({season_year:year, client_event_id:eventId, capture_method:captureMethod,
+                device_id:deviceId(), revision:unit.revision, home:unit.home, exception})
+            });
+            if (!result.unit?.received || result.unit.container_id !== id) throw new Error('Receipt unconfirmed. Rescan.');
+            session.message = code(id) + ' received · Home ' + home + ' · scan next';
+            tool.close();
+          } catch (err) {
+            error.textContent = err.message + ' Check receipt before retrying.';
+          } finally {
+            session.busy = close.disabled = confirm.disabled = false;
+          }
+        };
+        return;
+      }
       if (inquiry) {
         const {unit} = await apiJson('../api/setup/movements/expected/' + id);
         if (!current()) return;
@@ -1533,7 +1579,7 @@
 
     if (recording || reviewing) return;
     if (!movementMode.value && !await chooseMode()) return;
-    if (!modeAllowed()) return setFeedback('blocked','This mode requires authorization. Live packing is disabled in training.');
+    if (!modeAllowed()) return setFeedback('blocked','This mode requires authorization. Live packing and receiving are disabled in training.');
     if (isTool()) return containerTool(identity, captureMethod);
     if (parkStaging() && (pendingIdentity || identity.asset_type !== 'CONTAINER')) {
       setFeedback('blocked', pendingIdentity ? 'Record or clear the current Container first.' : 'Park Staging accepts Containers and Kits only.');
@@ -1870,7 +1916,7 @@
     }
 
     if (!await chooseMode()) return;
-    if (!modeAllowed()) return setFeedback('blocked','This mode requires authorization. Live packing is disabled in training.');
+    if (!modeAllowed()) return setFeedback('blocked','This mode requires authorization. Live packing and receiving are disabled in training.');
     await stopCamera();
     scannerActive = true;
     clearScanTimer();
@@ -1927,7 +1973,7 @@
       return;
     }
     if (!await chooseMode()) return;
-    if (!modeAllowed()) return setFeedback('blocked','This mode requires authorization. Live packing is disabled in training.');
+    if (!modeAllowed()) return setFeedback('blocked','This mode requires authorization. Live packing and receiving are disabled in training.');
     if (!('BarcodeDetector' in window)) {
       setFeedback('warning', 'This browser does not support direct camera barcode detection. Use the normal MSB Scan app, Zebra, Find, or manual entry.');
       return;
@@ -2003,7 +2049,7 @@
     const closed = new Promise(resolve => dialog.addEventListener('close', resolve, {once:true}));
     dialog.showModal();
     await closed;
-    if (!['park', 'normal', 'pack', 'inquiry'].includes(dialog.returnValue)) return false;
+    if (!['park', 'normal', 'pack', 'inquiry', 'receive'].includes(dialog.returnValue)) return false;
     setMode(dialog.returnValue);
     return true;
   }
@@ -2013,7 +2059,7 @@
     renderScannerLayoutState();
     locationPanel.hidden = isTool();
     el('mode-help').hidden = !isTool();
-    el('mode-help').textContent = value === 'pack' ? 'Online packing · scan the Container or Kit first.' : 'Read only · scan a Container or Kit to see its expected contents.';
+    el('mode-help').textContent = value === 'receive' ? 'Online · scan a returning Container or Kit to see Home.' : value === 'pack' ? 'Online packing · scan the Container or Kit first.' : 'Read only · scan a Container or Kit to see its expected contents.';
     el('park-help').hidden = !parkStaging();
     pendingPanel.querySelector('.eyebrow').textContent = parkStaging() ? '3 · Review park location' : '3 · Contents, review and record';
     if (parkStaging()) startGps();

@@ -2581,7 +2581,7 @@ function nextQcEnsureDiscovery() {
     section.innerHTML = `
       <div class="next-qc-toolbar">
       <div class="next-qc-tabs" role="group" aria-label="Perform Work activity">
-        <button type="button" class="small secondary" id="next-qc-work-tab">Scheduled Work</button>
+        <button type="button" class="small secondary" id="next-qc-work-tab">Setup Work</button>
         <button type="button" class="small secondary" id="td-perform-tab">Takedown Work</button>
         <button type="button" class="small secondary" id="next-qc-check-tab">QC Check</button>
         <button type="button" class="small secondary" id="next-qc-fixes-tab">QC Repairs Needed</button>

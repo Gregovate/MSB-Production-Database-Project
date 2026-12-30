@@ -334,6 +334,9 @@ def api_setup_movement_record() -> tuple[Response, int] | Response:
     season_year = positive_int(payload.get("season_year"), "season_year")
     asset_type = normalize_asset_type(payload.get("asset_type"))
     asset_id = positive_int(payload.get("asset_id"), "asset_id")
+    # Only the dedicated command may issue a loaded receipt.
+    if "WORKSHOP_RECEIPT" in str(payload.get("notes") or "").upper():
+        raise SetupCommandError("Use Workshop Receiving.")
     td_pick = payload.get("movement_action") == "TAKEDOWN_PICK"
     if td_pick:
         payload = _authorize_takedown_pick(payload,email)
@@ -514,3 +517,31 @@ def api_setup_container_pickup_record():
             return jsonify(error="Pickup retry has different data; reload before submitting"), 409
         raise
     return jsonify(pickup_event_id=event_id), 201
+
+
+@setup_movement_api.route("/api/setup/movements/workshop/<int:cid>", methods=["GET", "POST"])
+def api_workshop_receiving(cid):
+    """Separate loaded receipt from Setup's Return Empty and from final put-away."""
+    if request.method == "POST":
+        require_setup_command()
+    _, email, access = require_movement_operator()
+    manager = bool(access.get("can_manage_setup"))
+    if request.method == "POST":
+        data = json_body()
+        keys = {"season_year","client_event_id","capture_method","device_id","revision","home","exception"}
+        if set(data) != keys or data["capture_method"] not in ("HID_SCAN","CAMERA_SCAN"):
+            raise SetupCommandError("Scan a physical Container or Kit for Workshop Receiving.")
+        if type(data["revision"]) is not int or not isinstance(data["exception"], str):
+            raise SetupCommandError("Invalid Workshop review.")
+        exception = data["exception"].strip()
+        if exception and (not manager or len(exception) > 250 or len(exception) < 5):
+            raise SetupCommandError("Manager exception requires a reason (5–250 characters).")
+        unit = repo().receive_workshop(
+            positive_int(data["season_year"],"season_year"), cid, email,
+            required_uuid(data["client_event_id"],"client_event_id"), data["capture_method"],
+            optional_text(data["device_id"]), data["revision"], data["home"], exception)
+    else:
+        unit = repo().receiving_unit(positive_int(request.args.get("season_year"),"season_year"), cid)
+    response = jsonify(unit=unit, manager=manager)
+    response.headers["Cache-Control"] = "no-store"
+    return response

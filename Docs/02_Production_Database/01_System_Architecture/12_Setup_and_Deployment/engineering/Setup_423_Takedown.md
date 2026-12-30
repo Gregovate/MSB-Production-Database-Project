@@ -220,3 +220,19 @@ Choose Setup, Takedown, Pack or Inquiry once per scanner session. Keep the mode 
 ## Perform Work default · Captain assignments
 
 Match Setup's signed-in Captain workflow. On initial Takedown Work display, use the login's resolved captain_person_id when scheduled. Allow deliberate All scheduled work, other Captain, technician and unassigned choices. Retain the choice on refresh for that operator and season. Keep pickup visibility park-wide. This is a presentation filter only. There is no new access grant or notification delivery.
+
+## December 30 · Workshop Receiving is required
+
+At Workshop arrival, use Record Location → Start Scanner → Workshop Receiving. Select the correct show season. Scan the physical Container or Kit, check the description and Home, then confirm arrival. The scanner stays in receiving mode. A missing Home requires storage review. Never select Setup Return Empty for loaded returns.
+
+The first implementation requires connectivity. On a failed acknowledgement, reconnect and rescan to check the receipt. Leave pending queues on their original devices. The application uses #88 CONTAINER_MOVE at Workshop receiving with a TAKEDOWN | WORKSHOP_RECEIPT marker and the packing revision. It preserves packed contents and Home, suppresses pickup for the received revision and leaves completion evidence intact. A manager must document an exception when there is no valid packing release. Do not infer Food Collection scans or trailer departures. Food Collection staging reconciliation and offline receiving remain open.
+
+Before deployment, rehearse a packed Container and a Kit on a disposable clone. Verify simultaneous duplicate scans, missing release, authorization, missing Home, failed acknowledgement, unchanged contents, updated pickup list, unchanged completion and a later packing release. Use the existing source-only release procedure after acceptance. No database migration.
+
+## Winter rack labels and storage verification · planned under #230 and #113
+
+Workshop receipt does not establish put-away. Provide a separate location-first workflow in Record Location. Scan the labeled rack location, then scan each Container or Kit placed there. Show the scanned location and assigned Home together. Default to verification. Report a match or mismatch without changing Home. Keep the active location conspicuous and allow changing or clearing it between racks.
+
+For deliberate relocation offer a separate authorized Move action. Show old and proposed Home before confirmation. Recheck current occupancy, side-by-side slots and stacking support at commit. The lower Container must support what is above it. Record operator, time, old and new placement. Never reassign Home on a mismatch alone.
+
+Before bulk printing, reconcile the label identifier with the canonical storage records and existing scanner and label services. Pilot a human-readable rack code and machine-readable identity on actual hardware. Verify shared slots, stacked holders, unknown labels and an occupied destination. No rack barcode syntax or database change is approved by this note.

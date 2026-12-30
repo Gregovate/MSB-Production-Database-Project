@@ -617,3 +617,59 @@ class SetupMovementRepository:
             event_id = cur.fetchone()[0]
             conn.commit()
             return event_id
+
+    @staticmethod
+    def _receiving_unit(cur, year, cid):
+        """Use the current packing revision so a later release can be received again."""
+        cur.execute("""
+            SELECT c.container_id,c.description,c.container_type_id=2 AS kit,
+                   nullif(btrim(c.location_code),'') AS home,
+                   coalesce(k.revision,0) AS revision,
+                   coalesce(k.state='READY' AND k.accurate AND k.pickup_spot IS NOT NULL,false) AS ready,
+                   EXISTS (SELECT 1 FROM ops.setup_movement_event e
+                     WHERE e.setup_session_id=s.setup_session_id AND e.container_id=c.container_id
+                     AND e.event_type='CONTAINER_MOVE'
+                     AND split_part(e.notes,' | ',1)='TAKEDOWN'
+                     AND split_part(e.notes,' | ',2)='WORKSHOP_RECEIPT'
+                     AND split_part(e.notes,' | ',3)=coalesce(k.revision,0)::text) AS received
+            FROM ops.setup_session s CROSS JOIN ref.container c
+            LEFT JOIN ops.takedown_pack_status k USING(setup_session_id,container_id)
+            WHERE s.season_year=%s AND c.container_id=%s
+              AND s.session_status NOT IN ('COMPLETE','HISTORICAL_VERIFICATION')
+        """, (year,cid))
+        row = cur.fetchone()
+        if not row:
+            raise SetupMovementConflictError("Unknown Container or closed season.")
+        return dict(row)
+
+    def receiving_unit(self, year, cid):
+        with self.connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+            return self._receiving_unit(cur, year, cid)
+
+    def receive_workshop(self, year, cid, email, event_id, method, device, revision, home, exception):
+        """Serialize double scans across tablets. #88 records location only, never an unload."""
+        with self.write_connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(%s::integer,%s::integer)", (-year,cid))
+            unit = self._receiving_unit(cur, year, cid)
+            if revision != unit['revision'] or home != unit['home']:
+                raise SetupMovementConflictError("Packing or Home changed. Scan again.")
+            if unit['received']:
+                return unit
+            if not unit['ready'] and not exception:
+                raise SetupMovementConflictError("Manager review required for missing packing release.")
+            marker = f"TAKEDOWN | WORKSHOP_RECEIPT | {revision} | "
+            note = marker + ("Exception: " + exception if exception else "Received")
+            cur.execute("""
+                SELECT * FROM ops.record_setup_movement_event(
+                    %s,%s,%s::uuid,'CONTAINER',%s,'CONTAINER_MOVE',clock_timestamp(),
+                    %s,%s,%s,false,NULL,NULL,NULL,NULL,'Workshop receiving',%s,
+                    ARRAY[]::bigint[],NULL,NULL,'UNASSESSED',NULL)
+            """, (email,year,str(event_id),cid,device,email,method,note))
+            result = self._one(cur, "No Workshop receipt returned")
+            if result.get('duplicate_event'):
+                raise SetupMovementConflictError("Event already used. Rescan to check receipt.")
+            saved = self._receiving_unit(cur, year, cid)
+            if not saved['received'] or saved['revision'] != revision or saved['home'] != home:
+                raise SetupMovementConflictError("Receipt changed during save. Scan again.")
+            conn.commit()
+            return saved

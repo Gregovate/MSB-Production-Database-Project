@@ -30,7 +30,7 @@ def test_final_qc_search_uses_all_annual_tasks_not_assignments():
 
 def test_qc_controls_do_not_create_schedule_or_simulate_saved_qc():
     qc = segment("// #122 QC discovery:", "function renderNextExecution()")
-    assert "Scheduled Work" in qc
+    assert "Setup Work" in qc
     assert "QC Check" in qc
     assert "next-qc-search" in qc
     assert "QC task details" not in qc
@@ -60,9 +60,9 @@ def test_theme_safe_qc_and_fresh_asset_pins():
     assert "background: var(--card" in CSS
     assert "color: var(--text" in CSS
     assert ".next-qc-row" in CSS
-    assert 'setup_next_pass.js?v=2026-11-15.127.1' in HTML
+    assert 'setup_next_pass.js?v=2026-12-30.146' in HTML
     assert 'setup_next_pass.css?v=2026-11-14.123.1' in HTML
-    assert "V0.3.145-captain-work" in (APP / "production_backend.py").read_text()
+    assert "V0.3.146-workshop-receiving" in (APP / "production_backend.py").read_text()
 
 
 def test_final_qc_regex_and_multiword_search_are_executable_javascript_patterns():

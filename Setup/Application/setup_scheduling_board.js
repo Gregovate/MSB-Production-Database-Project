@@ -5254,7 +5254,7 @@ async function tdRenderWork(host){
       .sort((a,b)=>(a.work_date+a.shift).localeCompare(b.work_date+b.shift)||tdOrder(a,b));
     get('[data-count]').textContent=tasks.length+' scheduled · '+done+' complete · '+(tasks.length-done)+' remaining · '+waiting+' awaiting packing · '+visible.length+' shown';
     const ready=new Map();
-    for(const t of tasks)for(const u of t.units||[])if(u.ready)ready.set(u.container_id,u);
+    for(const t of tasks)for(const u of t.units||[])if(u.ready && !u.workshop_received)ready.set(u.container_id,u);
     const pickup=get('[data-ready]');
     const expanded=ready.size && (pickup.dataset.total!==String(ready.size)||pickup.querySelector('details[open]'));
     pickup.dataset.total=String(ready.size);
