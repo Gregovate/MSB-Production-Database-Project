@@ -5191,6 +5191,8 @@ async function tdFieldSave(year,t,action,fields){
   if(!result.saved)throw new Error('Save not confirmed. Refresh before retrying.');
 }
 let tdFieldRequest=0;
+// Keep a deliberate choice (including All) only for this login and season.
+let tdWorkFilter={key:null,choice:null};
 async function tdRenderWork(host){
   const esc=board205Esc, year=Number(appState.seasonYear),token=++tdFieldRequest;
   const current=()=>token===tdFieldRequest&&year===Number(appState.seasonYear)&&!host.hidden;
@@ -5198,8 +5200,9 @@ async function tdRenderWork(host){
   const access=appState.access||{};
   const manager=access.can_manage_setup;
   const operator=manager||access.role_name==='Production Crew'||access.policy_names?.includes('Production Crew');
-  const prior=host.querySelector('[data-filter]')?.value;
-  const completed=host.querySelector('[data-completed]')?.checked;
+  const captainId=Number(access.captain_person_id||0);
+  const key=JSON.stringify([year,access.authenticated_email||'',captainId]);
+  const completed=tdWorkFilter.key===key && host.querySelector('[data-completed]')?.checked;
   host.innerHTML='<p>Loading Takedown work…</p>';
   let board;
   async function load(){
@@ -5233,7 +5236,13 @@ async function tdRenderWork(host){
   const filter=get('[data-filter]'),show=get('[data-completed]'),search=get('[data-search]');
   const dialog=get('dialog'),form=get('form'),fields=get('[data-fields]'),error=get('[role=alert]');
   const submit=get('[type=submit]');
-  filter.value=prior??'';
+  if(tdWorkFilter.key!==key || !Array.from(filter.options).some(o=>o.value===tdWorkFilter.choice)){
+    tdWorkFilter={key,choice:null};
+  }
+  // Access already resolves the authenticated email to the People record.
+  const mine=captainId && board.tasks.some(t=>t.scheduled && t.staffing_class!=='TECHNICIAN'
+    && Number(t.captain_person_id)===captainId);
+  filter.value=tdWorkFilter.choice??(mine?String(captainId):'');
   show.checked=Boolean(completed);
   const unitText=u=>u.ready?'Ready for pickup':u.issue?'Exception':u.state==='READY'?'Recheck required':u.state==='CHECKED'?'Awaiting release':u.state==='OPEN'?'Checking':'Check packing';
   function render(){
@@ -5284,9 +5293,10 @@ async function tdRenderWork(host){
         ${t.packing_required&&!t.units?.length?'<p>Hold · No material assignment for this Stage. Review with a Manager.</p>':''}
         ${(t.units||[]).map(u=>u.container_id?`<p><button type="button" class="secondary" data-pack="${u.container_id}">${code(u.container_id)} · ${unitText(u)}</button> ${esc(u.description)}</p>`:'<p>Hold · Display without a Container.</p>').join('')}
         </details>`;
-    }).join('')||'<p>No matching scheduled work.</p>';
+    }).join('')||'<p>No matching scheduled work. Try Show completed or All scheduled work.</p>';
   }
-  filter.onchange=show.onchange=search.oninput=render;
+  filter.onchange=()=>{tdWorkFilter={key,choice:filter.value};render();};
+  show.onchange=search.oninput=render;
   get('[data-reload]').onclick=()=>tdRenderWork(host);
   render();
   let busy=false;

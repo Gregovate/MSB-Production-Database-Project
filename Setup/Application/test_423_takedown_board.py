@@ -99,8 +99,8 @@ def test_board_browser():
             return r.fulfill(json={"board":dict(session=session,stages=[stage],captains=[dict(person_id=4,display_name="Captain One")],tasks=tasks)})
         if r.request.method != "GET":
             return r.abort()
-        return r.fulfill(json=dict(version="V0.3.144-park-staging",access=dict(can_read_setup=True,
-            can_manage_setup=True),seasons=[session],tasks=[],stages=[stage],
+        return r.fulfill(json=dict(version="V0.3.145-captain-work",access=dict(can_read_setup=True,
+            can_manage_setup=True,captain_person_id=4,authenticated_email="one@example.invalid"),seasons=[session],tasks=[],stages=[stage],
             board=dict(session=session,crews=[],tasks=[],work_days=[],dependencies=[],assignments=[],captain_candidates=[])))
     with pw.sync_playwright() as engine:
         if not os.getenv("MSB_TEST_CHROMIUM") and not Path(engine.chromium.executable_path).exists():
@@ -235,7 +235,20 @@ def test_board_browser():
         p.fill('[data-count-for="2"]','5')
         p.press('[data-count-for="2"]','Tab')
         p.wait_for_function("document.querySelector('[data-work-day] .td-staff')?.textContent.includes('5 volunteers')")
+        # A second Captain's assignment should appear only when the filter is broadened.
+        tasks.append(dict(**stage,task_id=80,phase='CUSTOM',active=True,scheduled=True,
+                          captain_person_id=8,captain_display_name='Other Captain',work_date='2027-01-01',
+                          shift='AM',task_snapshot=dict(task_name='Other work'),units=[],progress=0))
         p.click('#td-board-view [data-td="WORK"]')
+        captain='#td-execution [data-filter]'
+        p.wait_for_selector('[data-job="2"]')
+        assert p.input_value(captain)=='4'
+        assert not p.locator('[data-job="80"]').count()
+        p.select_option(captain,'')
+        p.click('#td-execution [data-reload]')
+        p.wait_for_selector('[data-job="80"]')
+        assert p.input_value(captain)==''
+        p.select_option(captain,'4')
         p.click('[data-job="2"] summary')
         p.click('[data-job="2"] [data-report]')
         p.evaluate('setupYearGuardApplyDateInputs()')
