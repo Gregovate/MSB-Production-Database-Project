@@ -193,6 +193,10 @@ Launch packing scanner mode from the scheduled task or its unit row. Accept the 
 
 Both annual scheduling boards must offer Captain TBD and active people with an active CAPTAIN_CANDIDATE role in ref.person_setup_role. An Advisor or volunteer role alone is insufficient. The candidate list does not require an email, Directus identity or policy. Use one shared scheduling rule and validate new selections at save. Retain existing assignments and names if eligibility changes. Preserve the broader active-person lookup for identity, training and reusable knowledge. No role changes, account provisioning or new access rights.
 
+## Takedown dates during delayed Setup refresh
+
+The Setup year guard must preserve the same Takedown year window as ops.plan_takedown and ops.takedown_field when a dialog is already open. Use the show season and following calendar year for Takedown dates only. Leave Setup year restrictions intact.
+
 ## Release boundary
 
 The report creates no catalog, assignments, movements or mail. Validate SQL on an isolated fixture and current disposable clone. Before operational release require role checks, annual isolation and rollover tests, shared trailer ordering, duplicate/offline replay, physical exception cases, glove and scanner rehearsal, operator SOP and acceptance. Follow existing Server Management runbooks for authorized deployment and recovery. Keep #423 open.
