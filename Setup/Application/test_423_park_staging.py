@@ -89,12 +89,103 @@ def test_park_browser():
         p.wait_for_selector('#movement-pending')
         assert contents and 'Empty' in p.inner_text('#movement-unload-groups')
         p.click('#movement-clear-pending')
-        p.select_option('#movement-mode', 'park')
+        p.select_option('#movement-mode', '')
         p.click('#movement-scanner-toggle')
-        p.keyboard.type('CONT:80')
-        p.keyboard.press('Enter')
-        p.wait_for_selector('#movement-pending')
-        assert 'Empty' not in p.inner_text('#movement-pending')
+        p.click('#choose-mode button[value=cancel]')
+        assert p.inner_text('#movement-scanner-toggle') == 'Start Scanner'
+        p.click('#movement-scanner-toggle')
+        p.click('#choose-mode button[value=park]')
+        p.wait_for_selector('#movement-mode:disabled')
+        assert 'TAKEDOWN' in p.inner_text('#active-mode')
+        for code in ('CONT:80', 'CONT:81'):
+            p.keyboard.type(code)
+            p.keyboard.press('Enter')
+            p.wait_for_selector('#movement-pending')
+            assert 'Empty' not in p.inner_text('#movement-pending')
+            assert p.is_hidden('#choose-mode')
+            p.click('#movement-clear-pending')
+        p.click('#movement-scanner-toggle')
+        p.click('#movement-scanner-toggle')
+        p.click('#choose-mode button[value=normal]')
+        p.wait_for_selector('#movement-mode:disabled')
+        assert 'SETUP' in p.inner_text('#active-mode')
         assert len(posted) == 2
+        assert not errors
+        browser.close()
+
+
+def test_inquiry_and_shared_pack_browser():
+    """Inquiry has no movement side effects. Shared packs require task selection."""
+    pw = pytest.importorskip("playwright.sync_api")
+    root = Path(__file__).parent
+    writes, errors = [], []
+    unit = dict(container_id=80, description="Sponsor signs", kit=False, state="NEW",
+                expected=[dict(id=7, name="Sponsor A")], seen=[], revision=0, accurate=False)
+    tasks = [dict(task_id=i, task_snapshot=dict(task_name="Panels"), stage_name="Stage "+str(i),
+                  scheduled=True, plan_revision=2, units=[unit], work_date="2027-01-02", shift="AM")
+             for i in (1, 2)]
+
+    def respond(r):
+        path = r.request.url.split('?')[0]
+        if path.endswith('/record-location/'):
+            return r.fulfill(path=root/'record_location.html')
+        if '/assets/' in path:
+            return r.fulfill(path=root/path.split('/')[-1])
+        if path.endswith('/access'):
+            return r.fulfill(json={'access': dict(can_read_setup=True, can_manage_setup=True)})
+        if '/expected/' in path:
+            return r.fulfill(json=dict(unit=unit))
+        if path.endswith('/extra-materials'):
+            return r.fulfill(json=dict(contents=[dict(material_name="Cord", expected_quantity=8)]))
+        if path.endswith('/takedown'):
+            return r.fulfill(json=dict(board=dict(session=dict(season_year=2026, session_status='PLANNING'), tasks=tasks)))
+        if r.request.method == 'POST':
+            data = r.request.post_data_json
+            writes.append((path.split('/')[-1], data.get('task_id'), data.get('action')))
+            unit.update(state='OPEN', revision=unit['revision']+1)
+            if data.get('action') == 'SCAN':
+                unit.update(seen=[data['display_id']], accurate=True)
+            return r.fulfill(json=dict(saved=True))
+        r.fulfill(json={})
+
+    with pw.sync_playwright() as engine:
+        exe = os.getenv('MSB_TEST_CHROMIUM') or engine.chromium.executable_path
+        if not Path(exe).exists():
+            pytest.skip("Chromium unavailable")
+        browser = engine.chromium.launch(executable_path=exe)
+        p = browser.new_page(service_workers="block", viewport=dict(width=768,height=1024))
+        p.set_default_timeout(3000)
+        p.on("pageerror", lambda e: errors.append(str(e)))
+        p.route("**/*", respond)
+        p.goto('https://test.invalid/setup/record-location/?season_year=2026')
+        def scan(mode):
+            p.click('#movement-scanner-toggle')
+            p.click('#choose-mode button[value='+mode+']')
+            p.wait_for_selector('#movement-mode:disabled')
+            p.keyboard.type('CONT:80')
+            p.keyboard.press('Enter')
+        def close():
+            p.click('#container-tool [data-close]')
+            p.wait_for_selector('#container-tool',state='hidden')
+            p.click('#movement-scanner-toggle')
+        scan('inquiry')
+        p.wait_for_selector('li:text("Display 7 · Sponsor A")')
+        assert p.is_hidden('.location-panel')
+        close()
+        unit.update(kit=True)
+        scan('inquiry')
+        p.wait_for_selector('li:text("Cord · 8")')
+        close()
+        unit.update(kit=False)
+        scan('pack')
+        p.wait_for_selector('#container-tool button:text("Stage 2")')
+        assert not writes
+        p.click('#container-tool button:text("Stage 2")')
+        p.wait_for_selector('#container-tool label:text("Scan each Display")')
+        p.keyboard.type("DISP:7")
+        p.keyboard.press("Enter")
+        p.wait_for_selector('#container-tool button:text("End check")')
+        close()
+        assert writes == [('field',2,'BEGIN_CHECK'),('field',2,'SCAN')]
         assert not errors
         browser.close()

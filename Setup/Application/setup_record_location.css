@@ -185,3 +185,15 @@ body.record-location-dock-visible main{padding-bottom:calc(18rem + env(safe-area
 /* Ranking is refreshed with every current fix; labels also convey color meaning. */
 .location-nearest-buttons button.location-nearest-first{background:#e3f2e8;color:#164b2d;border:2px solid #287947;font-weight:700}
 .location-nearest-buttons button.location-nearest-alternative{background:#eef2f6;color:#24364b;border:1px solid #8b9aaa}
+
+.scan-mode-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr));gap:.75rem}
+.scan-mode-grid button{background:#193657;color:var(--text);text-align:left;border:1px solid #6081a5;font-weight:400}
+.scan-mode-grid strong{display:block;font-size:1.25rem;margin-bottom:.45rem}
+.scan-mode-grid [value=cancel]{grid-column:1/-1;background:transparent;text-align:center}
+.scan-mode-grid button:hover,.scan-mode-grid button:focus-visible{background:#175891}
+#active-mode{color:#9fc6ff}
+#container-tool [data-fields] button{margin:.35rem .4rem .35rem 0}
+#container-tool input{width:100%;display:block;margin:.5rem 0}
+#container-tool [role=alert]{color:#ffd887}
+#container-tool .td-manifest>div,#container-tool li{line-height:1.6;overflow-wrap:anywhere}
+#container-tool [data-command=READY]{background:#08633e;color:white}

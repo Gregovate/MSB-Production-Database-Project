@@ -125,6 +125,7 @@ PRODUCTION_ASSETS = frozenset(
         "setup_planning_summary.js",
         "setup_scheduling_board.css",
         "setup_scheduling_board.js",
+        "setup_pack_scanner.js",
     }
 )
 KIT_INVENTORY_ASSETS = frozenset(
@@ -175,6 +176,7 @@ RECORD_LOCATION_ASSETS = frozenset(
     {
         "setup_record_location.css",
         "setup_record_location.js",
+        "setup_pack_scanner.js",
     }
 )
 

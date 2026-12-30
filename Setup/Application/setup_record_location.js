@@ -130,12 +130,14 @@
       Boolean(scannerActive && pendingIdentity)
     );
 
-    movementMode.disabled = Boolean(pendingIdentity) || recording || reviewing;
+    movementMode.disabled = scannerActive || Boolean(cameraStream) || Boolean(pendingIdentity) || recording || reviewing;
+    el('active-mode').textContent = movementMode.value
+      ? modeNames[movementMode.value].toUpperCase() + ' · ' + seasonYear() : '';
     if (!identityTitle) return;
     if (scannerActive && pendingIdentity) {
       identityTitle.textContent = pendingIdentity.identity + ' — location pending';
     } else if (scannerActive) {
-      identityTitle.textContent = parkStaging() ? 'PARK STAGING · ' + seasonYear() : 'RECORD LOCATION — SCANNER';
+      identityTitle.textContent = modeNames[movementMode.value] + ' · ' + seasonYear();
     } else {
       identityTitle.textContent = 'Container / Display';
     }
@@ -310,7 +312,7 @@
 
     operatorBadge.textContent = (access.display_name || access.authenticated_email || 'Signed in')
       + ' · ' + (access.role_name || 'Setup');
-    if (!access.can_move_setup_assets) {
+    if (!access.can_move_setup_assets && !access.can_read_setup && !canPack()) {
       setFeedback('blocked', 'This signed-in account is not authorized to record Setup locations.');
       throw new Error('Setup asset movement is not authorized for this account.');
     }
@@ -1419,13 +1421,120 @@
     renderRecordReadiness();
   }
 
-  async function selectIdentity(identity, captureMethod) {
-    if (!access || !access.can_move_setup_assets) {
-      setFeedback('blocked', 'Movement authorization is not available.');
-      return;
+  const tool = el('container-tool');
+  const modeNames = {normal:'Setup', park:'Takedown', pack:'Pack', inquiry:'Inquiry'};
+  const isTool = () => ['pack','inquiry'].includes(movementMode.value);
+  const canPack = () => access && (access.can_manage_setup || access.role_name === 'Production Crew'
+    || access.policy_names?.includes('Production Crew'));
+  function modeAllowed() {
+    if (movementMode.value === 'inquiry') return Boolean(access?.can_read_setup || access?.can_move_setup_assets);
+    if (movementMode.value === 'pack') return canPack() && !trainingMode;
+    return Boolean(access?.can_move_setup_assets);
+  }
+
+  // Lookup and Pack share label capture only. Neither calls the movement writer or queue.
+  async function containerTool(identity, captureMethod) {
+    const inquiry = movementMode.value === 'inquiry';
+    if (identity.asset_type !== 'CONTAINER') return setFeedback('blocked','Scan a Container or Kit first.');
+    if (!navigator.onLine) return setFeedback('blocked','Reconnect to read current assignments.');
+    if (!inquiry && !['HID_SCAN','CAMERA_SCAN'].includes(captureMethod)) {
+      return setFeedback('blocked','Pack requires a Container scan. Use Inquiry for manual lookup.');
     }
+    const id = identity.asset_id, year = seasonYear(), esc = escapeHtml;
+    const code = n => 'C' + String(n).padStart(3,'0');
+    const get = q => tool.querySelector(q);
+    const fields = get('[data-fields]'), error = get('[role=alert]'), close = get('[data-close]');
+    const title = get('h2');
+    const session = {busy:false};
+    reviewing = true;
+    renderScannerLayoutState();
+    fields.onclick = fields.onkeydown = null;
+    fields.textContent = 'Loading…';
+    title.textContent = modeNames[movementMode.value] + ' · ' + code(id);
+    error.textContent = '';
+    close.textContent = inquiry ? 'Close' : 'Cancel';
+    close.disabled = false;
+    close.onclick = () => { if (!session.busy) tool.close(); };
+    tool.oncancel = e => { if (session.busy) e.preventDefault(); };
+    const generation = ++selectionGeneration;
+    const current = () => tool.open && generation === selectionGeneration;
+    tool.onclose = () => {
+      reviewing = false;
+      manualInput.value = '';
+      renderScannerLayoutState();
+      restoreScannerCapture();
+      setFeedback('ready', modeNames[movementMode.value] + ' · scan a Container or Kit');
+    };
+    tool.showModal();
+    try {
+      if (inquiry) {
+        const {unit} = await apiJson('../api/setup/movements/expected/' + id);
+        if (!current()) return;
+        title.textContent += ' · ' + unit.description;
+        fields.innerHTML = '<p>Expected contents · read only</p><ul>' +
+          unit.expected.map(d => '<li>Display ' + d.id + ' · ' + esc(d.name) + '</li>').join('') + '</ul>';
+        if (unit.kit) {
+          const result = await apiJson('../api/setup/containers/' + id + '/extra-materials');
+          if (!current()) return;
+          fields.innerHTML += '<h3>Kit inventory</h3>' + (result.contents?.length
+            ? '<ul>' + result.contents.map(m => '<li>' + esc(m.material_name) + ' · ' +
+              esc(m.expected_quantity ?? 'Quantity unverified') + ' ' + esc(m.quantity_uom) + '</li>').join('') + '</ul>'
+            : '<p>No kit items listed.</p>');
+        } else if (!unit.expected.length) fields.innerHTML += '<p>No active Displays assigned.</p>';
+        return;
+      }
+      let board;
+      async function load() {
+        board = (await apiJson('../api/setup/scheduling-board/takedown?season_year=' + year)).board;
+        if (Number(board.session?.season_year) !== year || ['COMPLETE','HISTORICAL_VERIFICATION'].includes(board.session.session_status))
+          throw new Error('An open Takedown season is required.');
+      }
+      await load();
+      if (!current()) return;
+      const tasks = board.tasks.filter(t => t.scheduled && t.units?.some(u => u.container_id === id));
+      if (!tasks.length) throw new Error('No scheduled packing assignment for this unit. Use Inquiry or contact a manager.');
+      async function save(season,task,action,data) {
+        if (!current() || !navigator.onLine || trainingMode || !canPack()) throw new Error('Live packing unavailable.');
+        const result = await apiJson('../api/setup/scheduling-board/takedown/field',{
+          method:'POST',headers:{'Content-Type':'application/json','X-MSB-Setup-Command':'1'},
+          body:JSON.stringify({...data,action,operation:'TAKEDOWN',season_year:season,
+            task_id:task.task_id,plan_revision:task.plan_revision})
+        });
+        if (!result.saved) throw new Error('Save not confirmed.');
+      }
+      const label = t => t.stage_name + ' · ' + t.task_snapshot.task_name + ' · ' + t.work_date + ' ' + t.shift;
+      function begin(t) {
+        title.textContent = label(t);
+        openPackingScanner(t.task_id,id,Object.assign(session,{
+          dialog:tool,fields,error,get,getBoard:()=>board,manager:access.can_manage_setup,access,canWrite:true,
+          esc,code,unitText:u=>u.ready?'Ready for pickup':u.issue?'Exception':u.state,
+          current,year,tdFieldSave:save,load,render:()=>{},containerScanned:true
+        }));
+      }
+      if (tasks.length === 1) begin(tasks[0]);
+      else {
+        fields.textContent = 'Shared unit · choose the assignment you are packing.';
+        for (const task of tasks) {
+          const button = document.createElement('button');
+          button.textContent = label(task);
+          button.onclick = () => begin(task);
+          fields.appendChild(button);
+        }
+      }
+    } catch (err) {
+      if (current()) {
+        if (fields.textContent === 'Loading…') fields.textContent = '';
+        error.textContent = err.message;
+      }
+    }
+  }
+
+  async function selectIdentity(identity, captureMethod) {
 
     if (recording || reviewing) return;
+    if (!movementMode.value && !await chooseMode()) return;
+    if (!modeAllowed()) return setFeedback('blocked','This mode requires authorization. Live packing is disabled in training.');
+    if (isTool()) return containerTool(identity, captureMethod);
     if (parkStaging() && (pendingIdentity || identity.asset_type !== 'CONTAINER')) {
       setFeedback('blocked', pendingIdentity ? 'Record or clear the current Container first.' : 'Park Staging accepts Containers and Kits only.');
       return;
@@ -1643,6 +1752,7 @@
   }
 
   function restoreScannerCapture() {
+    if (tool.open) return;
     if (!scannerActive) return;
     clearScanTimer();
     scanBuffer = '';
@@ -1690,6 +1800,7 @@
   }
 
   function captureKeydown(event) {
+    if (tool.open) return;
     if (!scannerActive || pendingIdentity || event.defaultPrevented || event.isComposing) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (isEditableTarget(event.target)) return;
@@ -1739,6 +1850,8 @@
   }
 
   function stopScanner() {
+    // Never change the meaning of a pending scan on Stop.
+    if (scannerActive && !pendingIdentity && !reviewing) setMode('');
     scannerActive = false;
     clearScanTimer();
     scanBuffer = '';
@@ -1755,11 +1868,9 @@
       setFeedback('ready', 'Scanner off — use manual entry, Find, camera, or start the scanner again.');
       return;
     }
-    if (!access || !access.can_move_setup_assets) {
-      setFeedback('blocked', 'Movement authorization is not available.');
-      return;
-    }
 
+    if (!await chooseMode()) return;
+    if (!modeAllowed()) return setFeedback('blocked','This mode requires authorization. Live packing is disabled in training.');
     await stopCamera();
     scannerActive = true;
     clearScanTimer();
@@ -1773,7 +1884,7 @@
       'ready',
       pendingIdentity
         ? 'SCANNER PAUSED — record or clear ' + pendingIdentity.identity
-        : 'SCANNER READY — scan a Container or Display'
+        : (parkStaging() || isTool()) ? 'SCANNER READY — scan a Container or Kit' : 'SCANNER READY — scan a Container or Display'
     );
   }
 
@@ -1782,6 +1893,7 @@
     cameraFrame = null;
     if (cameraStream) cameraStream.getTracks().forEach(function (track) { track.stop(); });
     cameraStream = null;
+    renderScannerLayoutState();
     cameraVideo.srcObject = null;
     cameraPanel.hidden = true;
     cameraToggle.textContent = 'Scan with Camera';
@@ -1814,6 +1926,8 @@
       await stopCamera();
       return;
     }
+    if (!await chooseMode()) return;
+    if (!modeAllowed()) return setFeedback('blocked','This mode requires authorization. Live packing is disabled in training.');
     if (!('BarcodeDetector' in window)) {
       setFeedback('warning', 'This browser does not support direct camera barcode detection. Use the normal MSB Scan app, Zebra, Find, or manual entry.');
       return;
@@ -1831,6 +1945,7 @@
         video: {facingMode: {ideal: 'environment'}},
         audio: false
       });
+      renderScannerLayoutState();
       cameraVideo.srcObject = cameraStream;
       await cameraVideo.play();
       cameraPanel.hidden = false;
@@ -1877,13 +1992,39 @@
     } catch (_error) {}
   }
 
-  movementMode.addEventListener('change', function () {
-    resetAssetEntryForNextScan();
+  // A hardware scanner, camera, search or manual entry shares one session.
+  // Opening the page never assumes the previous user's choice.
+  async function chooseMode() {
+    if (movementMode.value) return true;
+    const dialog = el('choose-mode');
+    if (dialog.open) return false;
+    el('mode-season').textContent = seasonYear() + ' show · Choose once for this session.';
+    dialog.returnValue = 'cancel';
+    const closed = new Promise(resolve => dialog.addEventListener('close', resolve, {once:true}));
+    dialog.showModal();
+    await closed;
+    if (!['park', 'normal', 'pack', 'inquiry'].includes(dialog.returnValue)) return false;
+    setMode(dialog.returnValue);
+    return true;
+  }
+
+  function setMode(value) {
+    movementMode.value = value;
+    renderScannerLayoutState();
+    locationPanel.hidden = isTool();
+    el('mode-help').hidden = !isTool();
+    el('mode-help').textContent = value === 'pack' ? 'Online packing · scan the Container or Kit first.' : 'Read only · scan a Container or Kit to see its expected contents.';
     el('park-help').hidden = !parkStaging();
     pendingPanel.querySelector('.eyebrow').textContent = parkStaging() ? '3 · Review park location' : '3 · Contents, review and record';
     if (parkStaging()) startGps();
+    else if (watchId !== null) stopGps();
     movementMode.blur();
-    setFeedback('ready', parkStaging() ? 'PARK STAGING · ' + seasonYear() + ' · scan a Container or Kit' : 'READY — Setup / other movements');
+    setFeedback('ready', parkStaging() ? 'PARK STAGING · ' + seasonYear() + ' · scan a Container or Kit' : (modeNames[value] || 'Choose mode') + ' · ready');
+  }
+
+  movementMode.addEventListener('change', function () {
+    resetAssetEntryForNextScan();
+    setMode(movementMode.value);
   });
 
   manualGo.addEventListener('click', function () {
@@ -1964,7 +2105,7 @@
   window.setInterval(function () { renderGps(); }, 1000);
 
   async function initialize() {
-    movementMode.value = 'normal';
+    movementMode.value = '';
     applyTrainingMode();
     renderScannerLayoutState();
     stopGps();

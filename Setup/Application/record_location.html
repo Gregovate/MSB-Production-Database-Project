@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>MSB Setup — Record Location</title>
-  <link rel="stylesheet" href="assets/setup_record_location.css?v=2026-10-10.62">
+  <link rel="stylesheet" href="assets/setup_record_location.css?v=2026-12-29.144">
 </head>
 <body>
 <header class="page-header">
@@ -28,6 +28,7 @@
   <div id="movement-compact-status" class="compact-status" aria-live="polite">
     <span id="movement-feedback" class="feedback ready">READY — scan, search, or choose an asset</span>
     <span class="status-meta">
+      <strong id="active-mode"></strong>
       <span id="movement-network">Checking connection…</span>
       <span id="movement-queue">Offline queue: 0</span>
     </span>
@@ -36,11 +37,15 @@
 
 <main>
   <section class="panel">
-    <label for="movement-mode">Operation</label>
+    <label for="movement-mode">Scan mode</label>
     <select id="movement-mode" autocomplete="off">
-      <option value="normal">Setup / other movements</option>
+      <option value="">Choose at scanner start</option>
+      <option value="normal">Setup</option>
       <option value="park">Takedown · Park Staging</option>
+      <option value="pack">Pack</option>
+      <option value="inquiry">Inquiry</option>
     </select>
+    <p id="mode-help" hidden></p>
     <p id="park-help" hidden>Scan each Container or Kit where it stands. Confirm GPS or enter the actual location. Stage delivery stays open.</p>
   </section>
   <section class="panel identity-panel">
@@ -148,6 +153,26 @@
     <button id="training-enter" type="button">Enter Training Mode</button>
   </details>
 </main>
+<dialog id="container-tool" class="movement-review-dialog" aria-labelledby="tool-heading">
+  <h2 id="tool-heading"></h2>
+  <div data-fields></div>
+  <p role="alert"></p>
+  <button type="button" data-close>Close</button>
+</dialog>
+<dialog id="choose-mode" class="movement-review-dialog" aria-labelledby="choose-mode-title">
+  <form method="dialog">
+    <h2 id="choose-mode-title">Choose scan mode</h2>
+    <p id="mode-season"></p>
+
+    <div class="scan-mode-grid">
+      <button value="normal"><strong>Setup</strong>Delivery, contents and returns</button>
+      <button value="park"><strong>Takedown</strong>Record park staging location</button>
+      <button value="pack"><strong>Pack</strong>Check packing and release for pickup</button>
+      <button value="inquiry"><strong>Inquiry</strong>Look up expected contents only</button>
+      <button value="cancel" autofocus>Cancel</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="movement-review-dialog" class="movement-review-dialog" aria-labelledby="movement-review-title">
   <h2 id="movement-review-title">Review movement</h2>
   <div id="movement-review-body" class="movement-review-body"></div>
@@ -158,6 +183,7 @@
 </dialog>
 <footer class="muted">V0.3.144-park-staging · Updated 2026-12-29</footer>
 
+<script src="assets/setup_pack_scanner.js?v=2026-12-29.144"></script>
 <script src="assets/setup_record_location.js?v=2026-12-29.144"></script>
 </body>
 </html>
