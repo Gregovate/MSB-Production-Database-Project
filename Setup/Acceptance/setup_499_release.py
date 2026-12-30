@@ -6,10 +6,11 @@ import os
 import re
 import signal
 import tempfile
+import time
 
 import setup_maintenance_deploy as orchestrator
 from setup_maintenance_deploy import require, SETUP
-from setup_496_release import QcRelease
+from setup_496_release import MAIL_SERVICE, QcRelease
 
 CANDIDATE = '0af0e7ac19331c53ef820874492f9d339498896a'
 OLD = '86a9904b0a31b3203ee1e6c3430312899f29710e'
@@ -31,6 +32,28 @@ COMMANDS = ('ref.schedule_captain_ids()', 'ops.plan_takedown(text,integer,jsonb)
 class TakedownRelease(QcRelease):
     # Reuse ONLINE, source/health, preview exclusion, mail protection, frozen
     # snapshot, promotion and post-deployment regression mechanisms.
+    def mail_idle(self):
+        # Only the verified, finite Setup season may have an active timer
+        # without a next run. Keep the inherited one-hour guard for live timers.
+        timer = MAIL_SERVICE.replace('.service', '.timer')
+        if self.run(['systemctl', 'show', timer, '--property=SubState', '--value']) != 'elapsed':
+            return super().mail_idle()
+
+        fields = 'LoadState,ActiveState,SubState,TimersCalendar,TimersMonotonic,NextElapseUSecRealtime,LastTriggerUSec'
+        rows = self.run(['systemctl', 'show', timer, '--property=' + fields]).splitlines()
+        # Compare every row, including repeated calendar keys. A new rule,
+        # missing property, or nonempty next trigger must stop the release.
+        expected = [
+            'LoadState=loaded', 'ActiveState=active', 'SubState=elapsed',
+            'NextElapseUSecRealtime=', 'LastTriggerUSec=Fri 2026-11-27 10:00:00 UTC',
+            *['TimersCalendar={ OnCalendar=' + dates + ' 04:00:00 America/Chicago ; next_elapse=(null) }'
+              for dates in ('2026-10-19..31', '2026-11-01..27')]
+        ]
+        require(sorted(rows) == sorted(expected) and time.time() > 1795773600,
+                'Unverified elapsed Setup timer. Inspect the retained report.')
+        require(self.run(['systemctl', 'show', MAIL_SERVICE, '--property=ActiveState', '--value']) == 'inactive',
+                'Manager sender is running or failed; inspect before deployment')
+
     def source_baseline(self, promoted=False):
         expected = CANDIDATE if promoted else self.m['old_setup']
         require(self.git('rev-parse', 'HEAD', root=SETUP) == expected,
