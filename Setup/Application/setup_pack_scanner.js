@@ -1,3 +1,36 @@
+// #423 Zebra/HID readers send keystrokes. Capture them only in the active
+// scanning dialog, even after a tap on its heading, manifest or buttons.
+// Resolve the input on each key because Pack can redraw it between scans.
+function captureDialogLabel(dialog,selector,accept){
+  function capture(e){
+    if(!dialog.open || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey)return;
+    if(e.target!==document.body && !dialog.contains(e.target))return;
+    const input=dialog.querySelector(selector);
+    if(!input || input.disabled || !input.getClientRects().length)return;
+    const focused=e.target===input;
+    if(!focused && (e.target.isContentEditable || e.target.closest('input,textarea,select,[contenteditable]')))return;
+    if(e.key==='Enter' || e.key==='Tab'){
+      const raw=input.value.trim();
+      if(!raw)return; // Preserve ordinary keyboard navigation and button activation.
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      input.value='';
+      accept(raw);
+      return;
+    }
+    // Let the browser edit a focused input normally. Otherwise route the
+    // first character explicitly so the leading D, C or URL prefix survives.
+    if(focused || e.key.length!==1 || e.key===' ')return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    input.value+=e.key;
+    input.focus({preventScroll:true});
+    input.setSelectionRange(input.value.length,input.value.length);
+  }
+  document.addEventListener('keydown',capture,true);
+  dialog.addEventListener('close',()=>document.removeEventListener('keydown',capture,true),{once:true});
+}
+
 // #423 Shared by Perform Work and Record Location. One ordered queue per check.
 function openPackingScanner(taskId,id,session){
     const {dialog,fields,error,get,getBoard,manager,access,canWrite,esc,code,unitText,
@@ -106,11 +139,7 @@ function openPackingScanner(taskId,id,session){
       if(['READY','ISSUE','RESOLVE','REMOVE','REOPEN'].includes(op)&&!note){error.textContent='Enter the pickup spot or note first.';return;}
       void record(op,Number(b.dataset.remove)||null,note);
     };
-    fields.onkeydown=e=>{
-      if(!['Enter','Tab'].includes(e.key)||!e.target.matches('[data-scan]')||!e.target.value.trim())return;
-      e.preventDefault();
-      const raw=e.target.value.trim();
-      e.target.value='';
+    captureDialogLabel(dialog,'[data-scan]',raw=>{
       const match=raw.match(/^(?:https?:\/\/[^/]+\/scan\/)?(CONT|DISP)[:/](\d+)\/?$/i);
       if(!match){error.textContent='Scan a Container or Display QR label.';return;}
       const n=Number(match[2]);
@@ -134,7 +163,7 @@ function openPackingScanner(taskId,id,session){
         else{scanned=true;error.textContent='Unit matched';paint();}
       }else if(match[1].toUpperCase()==='DISP')void record('SCAN',n,null);
       else error.textContent='Scan a Display for '+code(id);
-    };
+    });
     paint();
 
     // Record Location already received the Container label before choosing a task.

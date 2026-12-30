@@ -183,6 +183,12 @@ def test_inquiry_and_shared_pack_browser():
         assert not writes
         p.click('#container-tool button:text("Stage 2")')
         p.wait_for_selector('#container-tool label:text("Scan each Display")')
+        p.focus('#container-tool [data-note]')
+        p.keyboard.type('DISP:7')
+        assert p.input_value('#container-tool [data-note]')=='DISP:7'
+        assert p.input_value('#container-tool [data-scan]')==''
+        p.fill('#container-tool [data-note]','')
+        p.click('#container-tool .td-manifest div:first-child')
         p.keyboard.type("DISP:7")
         p.keyboard.press("Enter")
         p.wait_for_selector('#container-tool:has-text("1 of 2 Displays scanned")')
@@ -193,6 +199,7 @@ def test_inquiry_and_shared_pack_browser():
         scan('pack')
         p.click('#container-tool button:text("Stage 1")')
         p.wait_for_selector('#container-tool:has-text("1 of 2 Displays scanned")')
+        p.focus('#container-tool [data-pause]')
         p.keyboard.type('DISP:8')
         p.keyboard.press('Enter')
         p.wait_for_selector('#container-tool button:text("End check")')

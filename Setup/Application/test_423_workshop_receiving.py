@@ -69,11 +69,11 @@ def test_workshop_scanner():
             cid = int(url.split('/')[-1])
             if route.request.method == 'POST':
                 if cid == 3:
-                    assert route.request.post_data_json['verified_display_ids']==[7,8]
+                    assert route.request.post_data_json['verified_display_ids']==[670,729]
                 loads.append(cid)
             return route.fulfill(json=dict(manager=True,unit=dict(container_id=cid,description='Kit',
                 ready=cid not in [3,81],received=cid==79,can_verify=cid==3,
-                expected=[dict(id=7,name='East'),dict(id=8,name='West')],trailer_loaded=cid in loads,revision=4,home='A-12')))
+                expected=[dict(id=670,name='East'),dict(id=729,name='West')],trailer_loaded=cid in loads,revision=4,home='A-12')))
         if '/workshop/' in url:
             cid = int(url.split('/')[-1])
             if route.request.method == 'POST':
@@ -122,7 +122,7 @@ def test_workshop_scanner():
             p.wait_for_selector('#movement-feedback:has-text("scan a Container")')
         scan('CONT:3')
         p.click('[data-verify]')
-        scan('DISP:7')
+        scan('DISP:670')
         p.wait_for_selector('[data-count]:has-text("1 of 2")')
         p.click('[data-close]')
         p.wait_for_selector('#movement-feedback:has-text("scan a Container")')
@@ -130,13 +130,24 @@ def test_workshop_scanner():
         scan('CONT:3')
         p.click('[data-verify]')
         p.wait_for_selector('[data-count]:has-text("0 of 2")')
-        scan('DISP:7')
-        scan('DISP:7')
+        # A gloved tap on the title or list must not require refocusing the input.
+        p.click('#tool-heading')
+        scan('DISP:670')
+        assert '1 of 2' in p.inner_text('#container-tool [data-count]')
+        p.click('#container-tool .td-manifest div:first-child')
+        scan('DISP:670')
+        assert 'Duplicate' in p.inner_text('#container-tool [role=alert]')
         assert p.is_disabled('[data-load-verified]')
         scan('DISP:999')
-        scan('https://test.invalid/scan/DISP/8')
+        p.locator('#container-tool [data-close]').focus()
+        p.keyboard.type('https://test.invalid/scan/DISP/729')
+        p.keyboard.press('Tab')
+        assert '2 of 2' in p.inner_text('#container-tool [data-count]')
         assert p.is_disabled('[data-load-verified]')
         p.click('[data-removed]')
+        p.focus('[data-load-verified]')
+        scan('DISP:729')
+        assert 'Duplicate' in p.inner_text('#container-tool [role=alert]')
         assert loads==[80]
         p.click('[data-load-verified]')
         expect_home('Loaded on return trailer')

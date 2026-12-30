@@ -1536,7 +1536,7 @@
             // Reuse the physical container scan. Only a fully verified load is saved.
             const expected = new Map(unit.expected.map(d => [d.id,d.name]));
             const seen = new Set(), wrong = new Set();
-            fields.innerHTML = '<label>Scan each display on this container' +
+            fields.innerHTML = '<label>Scan each display · no need to tap the field' +
               '<input data-display-scan autocomplete="off" inputmode="none" autocapitalize="off"></label>' +
               '<strong data-count></strong><div data-wrong></div>' +
               '<div class="td-manifest"></div><button type="button" data-load-verified class="primary" disabled>Verify and load</button>';
@@ -1567,13 +1567,7 @@
               }
               paint();
             }
-            input.onkeydown = e => {
-              if (!['Enter','Tab'].includes(e.key) || !input.value.trim()) return;
-              e.preventDefault();
-              const raw = input.value.trim();
-              input.value = '';
-              accept(raw);
-            };
+            captureDialogLabel(tool,'[data-display-scan]',accept);
             fields.onclick = e => {
               if (session.busy || !e.target.dataset.removed) return;
               wrong.delete(Number(e.target.dataset.removed));
