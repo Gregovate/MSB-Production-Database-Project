@@ -191,7 +191,7 @@ def test_production_entry_point_serves_shared_ui_and_blocks_prototype_routes() -
     assert health.status_code == 200
     payload = health.get_json()
     assert payload["status"] == "ok"
-    assert payload["version"] == "V0.3.144-park-staging"
+    assert payload["version"] == "V0.3.145-captain-work"
     assert health.headers["Cache-Control"] == "no-store, max-age=0"
 
     for asset in (
@@ -362,6 +362,6 @@ def test_setup_navigation_uses_browser_history_inside_shared_app() -> None:
     assert "setReusableAddTaskFormOpen(false)" in acceptance
     assert "setup_production.js?v=2026-11-12.122.4" in html
     assert "setup_next_pass.js?v=2026-11-15.127.1" in html
-    assert "setup_scheduling_board.js?v=2026-12-29.144" in html
+    assert "setup_scheduling_board.js?v=2026-12-29.145" in html
     assert "Updated 2026-12-29" in html
 
