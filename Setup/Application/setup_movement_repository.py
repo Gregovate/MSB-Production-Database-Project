@@ -630,6 +630,12 @@ class SetupMovementRepository:
                      WHERE e.setup_session_id=s.setup_session_id AND e.container_id=c.container_id
                      AND e.event_type='CONTAINER_MOVE'
                      AND split_part(e.notes,' | ',1)='TAKEDOWN'
+                     AND split_part(e.notes,' | ',2)='TRAILER_LOAD'
+                     AND split_part(e.notes,' | ',3)=coalesce(k.revision,0)::text) AS trailer_loaded,
+                   EXISTS (SELECT 1 FROM ops.setup_movement_event e
+                     WHERE e.setup_session_id=s.setup_session_id AND e.container_id=c.container_id
+                     AND e.event_type='CONTAINER_MOVE'
+                     AND split_part(e.notes,' | ',1)='TAKEDOWN'
                      AND split_part(e.notes,' | ',2)='WORKSHOP_RECEIPT'
                      AND split_part(e.notes,' | ',3)=coalesce(k.revision,0)::text) AS received
             FROM ops.setup_session s CROSS JOIN ref.container c
@@ -646,30 +652,45 @@ class SetupMovementRepository:
         with self.connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
             return self._receiving_unit(cur, year, cid)
 
-    def receive_workshop(self, year, cid, email, event_id, method, device, revision, home, exception):
+    def receive_workshop(self, year, cid, email, event_id, method, device, revision, home, exception, *, loading=False):
         """Serialize double scans across tablets. #88 records location only, never an unload."""
         with self.write_connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute("SELECT pg_advisory_xact_lock(%s::integer,%s::integer)", (-year,cid))
             unit = self._receiving_unit(cur, year, cid)
             if revision != unit['revision'] or home != unit['home']:
                 raise SetupMovementConflictError("Packing or Home changed. Scan again.")
-            if unit['received']:
+            if loading:
+                if unit['received']:
+                    raise SetupMovementConflictError("Already received at Workshop. Check the unit.")
+                if not unit['ready'] or exception:
+                    raise SetupMovementConflictError("A current packing release is required for loading.")
+                if unit['trailer_loaded']:
+                    return unit
+            elif unit['received']:
                 return unit
             if not unit['ready'] and not exception:
                 raise SetupMovementConflictError("Manager review required for missing packing release.")
-            marker = f"TAKEDOWN | WORKSHOP_RECEIPT | {revision} | "
-            note = marker + ("Exception: " + exception if exception else "Received")
+            # A load is a physical observation, not a trailer departure or inferred receipt.
+            if loading:
+                destination = "Return trailer"
+                note = f"TAKEDOWN | TRAILER_LOAD | {revision} | Loaded"
+            else:
+                destination = "Workshop receiving"
+                marker = f"TAKEDOWN | WORKSHOP_RECEIPT | {revision} | "
+                note = marker + ("Exception: " + exception if exception else "Received")
             cur.execute("""
                 SELECT * FROM ops.record_setup_movement_event(
                     %s,%s,%s::uuid,'CONTAINER',%s,'CONTAINER_MOVE',clock_timestamp(),
-                    %s,%s,%s,false,NULL,NULL,NULL,NULL,'Workshop receiving',%s,
+                    %s,%s,%s,false,NULL,NULL,NULL,NULL,%s,%s,
                     ARRAY[]::bigint[],NULL,NULL,'UNASSESSED',NULL)
-            """, (email,year,str(event_id),cid,device,email,method,note))
-            result = self._one(cur, "No Workshop receipt returned")
+            """, (email,year,str(event_id),cid,device,email,method,destination,note))
+            result = self._one(cur, "No transfer recorded")
             if result.get('duplicate_event'):
                 raise SetupMovementConflictError("Event already used. Rescan to check receipt.")
             saved = self._receiving_unit(cur, year, cid)
-            if not saved['received'] or saved['revision'] != revision or saved['home'] != home:
-                raise SetupMovementConflictError("Receipt changed during save. Scan again.")
+            if loading and not saved['ready']:
+                raise SetupMovementConflictError("Release changed. Check packing again.")
+            if not saved['trailer_loaded' if loading else 'received'] or saved['revision'] != revision or saved['home'] != home:
+                raise SetupMovementConflictError("Transfer changed during save. Scan again.")
             conn.commit()
             return saved

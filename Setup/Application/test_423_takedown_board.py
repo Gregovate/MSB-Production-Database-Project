@@ -293,6 +293,15 @@ def test_board_browser():
         assert not p.locator('[data-job="2"]').count()
         p.check('#td-execution [data-completed]')
         assert 'Complete' in p.inner_text('[data-job="2"] summary')
+        released=next(t for t in tasks if t['task_id']==2)['units'][0]
+        released['trailer_loaded']=True
+        p.click('#td-execution [data-reload]')
+        p.wait_for_selector('[data-ready] summary:has-text("1 awaiting Workshop receipt")')
+        assert '0 park-wide' in p.inner_text('[data-ready]')
+        released['workshop_received']=True
+        p.click('#td-execution [data-reload]')
+        p.wait_for_selector('[data-ready] summary:has-text("1 awaiting Workshop receipt")',state='detached')
+        assert '0 park-wide' in p.inner_text('[data-ready]')
         p.click('#next-qc-work-tab')
         assert not p.is_visible('#td-execution')
         browser.close()

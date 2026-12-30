@@ -120,7 +120,7 @@ def test_inquiry_and_shared_pack_browser():
     root = Path(__file__).parent
     writes, errors = [], []
     unit = dict(container_id=80, description="Sponsor signs", kit=False, state="NEW",
-                expected=[dict(id=7, name="Sponsor A")], seen=[], revision=0, accurate=False)
+                expected=[dict(id=7, name="Sponsor A"),dict(id=8,name="Sponsor B")], seen=[], revision=0, accurate=False)
     tasks = [dict(task_id=i, task_snapshot=dict(task_name="Panels"), stage_name="Stage "+str(i),
                   scheduled=True, plan_revision=2, units=[unit], work_date="2027-01-02", shift="AM")
              for i in (1, 2)]
@@ -144,7 +144,8 @@ def test_inquiry_and_shared_pack_browser():
             writes.append((path.split('/')[-1], data.get('task_id'), data.get('action')))
             unit.update(state='OPEN', revision=unit['revision']+1)
             if data.get('action') == 'SCAN':
-                unit.update(seen=[data['display_id']], accurate=True)
+                unit['seen'].append(data['display_id'])
+                unit['accurate']=len(unit['seen'])==2
             return r.fulfill(json=dict(saved=True))
         r.fulfill(json={})
 
@@ -184,8 +185,18 @@ def test_inquiry_and_shared_pack_browser():
         p.wait_for_selector('#container-tool label:text("Scan each Display")')
         p.keyboard.type("DISP:7")
         p.keyboard.press("Enter")
+        p.wait_for_selector('#container-tool:has-text("1 of 2 Displays scanned")')
+        assert not p.locator('[data-command=END_CHECK]').count()
+        p.click('[data-pause]')
+        p.wait_for_selector('#container-tool',state='hidden')
+        p.click('#movement-scanner-toggle')
+        scan('pack')
+        p.click('#container-tool button:text("Stage 1")')
+        p.wait_for_selector('#container-tool:has-text("1 of 2 Displays scanned")')
+        p.keyboard.type('DISP:8')
+        p.keyboard.press('Enter')
         p.wait_for_selector('#container-tool button:text("End check")')
         close()
-        assert writes == [('field',2,'BEGIN_CHECK'),('field',2,'SCAN')]
+        assert writes == [('field',2,'BEGIN_CHECK'),('field',2,'SCAN'),('field',1,'SCAN')]
         assert not errors
         browser.close()

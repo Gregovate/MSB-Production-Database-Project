@@ -3,7 +3,7 @@ function openPackingScanner(taskId,id,session){
     const {dialog,fields,error,get,getBoard,manager,access,canWrite,esc,code,unitText,
            current,year,tdFieldSave,load,render}=session;
 
-    let scanned=false,queue=[],inFlight;
+    let scanned=false,queue=[],inFlight,unconfirmed=false;
     dialog.classList.add('td-scanning');
     get('[data-close]').textContent='Cancel';
     get('dialog h2').textContent='Check Packing · '+get('dialog h2').textContent;
@@ -22,11 +22,17 @@ function openPackingScanner(taskId,id,session){
       const u=t?.units?.find(u=>u.container_id===id);
       if(!u){fields.textContent='Assignment changed. Refresh.';return;}
       const authorized=manager||Boolean(t.captain_person_id && t.captain_person_id===access.captain_person_id);
+      const stops=[...new Set(getBoard().tasks.filter(a=>a.scheduled &&
+        a.units?.some(item=>item.container_id===id)).map(a=>a.stage_name))];
       const editing=canWrite&&scanned&&u.state==='OPEN';
       const wrong=u.seen.filter(d=>!u.expected.some(x=>x.id===d));
       fields.innerHTML=`<h3>${code(id)} · ${esc(u.description)} · ${unitText(u)}</h3>
         ${canWrite && (!scanned||editing&&!u.kit)?scanInput(scanned?'Scan each Display':'Scan '+code(id)+' first'):''}
         ${hint}
+        ${editing && stops.length>1 ? `<p>Shared container · ${stops.map(esc).join(' · ')}</p>
+          <p>At another Stage, record the new location in Takedown, then resume Pack with the same label.
+          End the check only after the final stop.</p>
+          <button type="button" data-pause>Pause for next Stage · keep saved scans</button>` : ''}
         ${!u.kit?`<p><strong>${u.expected.filter(d=>u.seen.includes(d.id)).length} of ${u.expected.length} Displays scanned</strong></p>`:''}
         <div class="td-manifest">
         ${u.kit?'Captain confirms the entire repacked kit.':u.expected.map(d=>`<div>${u.seen.includes(d.id)?'✓':'Missing'} · Display ${d.id} · ${esc(d.name)}</div>`).join('')||'<strong>Hold · No Display manifest. Manager review required.</strong>'}
@@ -71,6 +77,7 @@ function openPackingScanner(taskId,id,session){
         if(partial && get('[data-scan]'))get('[data-scan]').value=partial;
         render();
       }catch(err){
+        unconfirmed=true;
         error.textContent=err.message+' · Refresh and verify before continuing. Unconfirmed entries: '+[inFlight,...queue.map(x=>x.display_id||x.op)].join(', ');
         queue=[];
       }finally{session.busy=false;get('[data-close]').disabled=false;}
@@ -78,6 +85,17 @@ function openPackingScanner(taskId,id,session){
     fields.onclick=e=>{
       const b=e.target.closest('button');
       if(!b||session.busy)return;
+      // A move does not reopen the check. REOPEN would erase the prior scans.
+      if(b.hasAttribute('data-pause')){
+        if(unconfirmed || get('[data-scan]')?.value.trim()){
+          error.textContent='Verify unconfirmed scans before moving the container.';
+          return;
+        }
+        session.message=code(id)+' · Saved scans kept. Record the next location in Takedown.';
+
+        dialog.close();
+        return;
+      }
       const op=b.dataset.command||'REMOVE';
       const note=get('[data-note]')?.value.trim();
       if(['READY','ISSUE','RESOLVE','REMOVE','REOPEN'].includes(op)&&!note){error.textContent='Enter the pickup spot or note first.';return;}

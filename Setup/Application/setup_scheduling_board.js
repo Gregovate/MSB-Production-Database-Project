@@ -5244,7 +5244,7 @@ async function tdRenderWork(host){
     && Number(t.captain_person_id)===captainId);
   filter.value=tdWorkFilter.choice??(mine?String(captainId):'');
   show.checked=Boolean(completed);
-  const unitText=u=>u.ready?'Ready for pickup':u.issue?'Exception':u.state==='READY'?'Recheck required':u.state==='CHECKED'?'Awaiting release':u.state==='OPEN'?'Checking':'Check packing';
+  const unitText=u=>u.workshop_received?'Received at Workshop':u.trailer_loaded?'On return trailer':u.ready?'Ready for pickup':u.issue?'Exception':u.state==='READY'?'Recheck required':u.state==='CHECKED'?'Awaiting release':u.state==='OPEN'?'Checking':'Check packing';
   function render(){
     const tasks=board.tasks.filter(t=>t.scheduled);
     const done=tasks.filter(t=>t.complete).length;
@@ -5253,13 +5253,21 @@ async function tdRenderWork(host){
       [t.stage_name,t.task_snapshot.task_name,owner(t),t.work_date,...(t.units||[]).map(u=>code(u.container_id))].join(' ').toLowerCase().includes(search.value.trim().toLowerCase()))
       .sort((a,b)=>(a.work_date+a.shift).localeCompare(b.work_date+b.shift)||tdOrder(a,b));
     get('[data-count]').textContent=tasks.length+' scheduled · '+done+' complete · '+(tasks.length-done)+' remaining · '+waiting+' awaiting packing · '+visible.length+' shown';
-    const ready=new Map();
-    for(const t of tasks)for(const u of t.units||[])if(u.ready && !u.workshop_received)ready.set(u.container_id,u);
+    // Keep one physical unit across all shared assignments and Captain filters.
+    const ready=new Map(), loaded=new Map();
+    for(const t of tasks)for(const u of t.units||[]){
+      if(u.workshop_received) continue;
+      if(u.trailer_loaded) loaded.set(u.container_id,u);
+      else if(u.ready) ready.set(u.container_id,u);
+    }
     const pickup=get('[data-ready]');
     const expanded=ready.size && (pickup.dataset.total!==String(ready.size)||pickup.querySelector('details[open]'));
     pickup.dataset.total=String(ready.size);
     pickup.innerHTML=`<details class="next-scope-group" ${expanded?'open':''}><summary class="${ready.size?'td-released':''}">Ready for pickup · ${ready.size} park-wide</summary>
       ${[...ready.values()].map(u=>`<p><strong>${code(u.container_id)}</strong> ${esc(u.description)} · ${esc(u.pickup_spot)}</p>`).join('')}</details>`;
+    if(loaded.size) pickup.insertAdjacentHTML('beforeend',
+      `<details class="next-scope-group"><summary>On return trailer · ${loaded.size} awaiting Workshop receipt</summary>
+      ${[...loaded.values()].map(u=>`<p><strong>${code(u.container_id)}</strong> ${esc(u.description)}</p>`).join('')}</details>`);
     let last='';
     get('[data-work]').innerHTML=visible.map(t=>{
       const stamp=t.work_date+' · '+t.shift;

@@ -335,8 +335,8 @@ def api_setup_movement_record() -> tuple[Response, int] | Response:
     asset_type = normalize_asset_type(payload.get("asset_type"))
     asset_id = positive_int(payload.get("asset_id"), "asset_id")
     # Only the dedicated command may issue a loaded receipt.
-    if "WORKSHOP_RECEIPT" in str(payload.get("notes") or "").upper():
-        raise SetupCommandError("Use Workshop Receiving.")
+    if any(tag in str(payload.get("notes") or "").upper() for tag in ("WORKSHOP_RECEIPT", "TRAILER_LOAD")):
+        raise SetupCommandError("Use Trailer Loading or Workshop Receiving.")
     td_pick = payload.get("movement_action") == "TAKEDOWN_PICK"
     if td_pick:
         payload = _authorize_takedown_pick(payload,email)
@@ -519,8 +519,9 @@ def api_setup_container_pickup_record():
     return jsonify(pickup_event_id=event_id), 201
 
 
+@setup_movement_api.route("/api/setup/movements/trailer/<int:cid>", methods=["GET", "POST"], defaults={"loading": True})
 @setup_movement_api.route("/api/setup/movements/workshop/<int:cid>", methods=["GET", "POST"])
-def api_workshop_receiving(cid):
+def api_workshop_receiving(cid, loading=False):
     """Separate loaded receipt from Setup's Return Empty and from final put-away."""
     if request.method == "POST":
         require_setup_command()
@@ -530,16 +531,18 @@ def api_workshop_receiving(cid):
         data = json_body()
         keys = {"season_year","client_event_id","capture_method","device_id","revision","home","exception"}
         if set(data) != keys or data["capture_method"] not in ("HID_SCAN","CAMERA_SCAN"):
-            raise SetupCommandError("Scan a physical Container or Kit for Workshop Receiving.")
+            raise SetupCommandError("Scan a physical Container or Kit.")
         if type(data["revision"]) is not int or not isinstance(data["exception"], str):
             raise SetupCommandError("Invalid Workshop review.")
         exception = data["exception"].strip()
+        if loading and exception:
+            raise SetupCommandError("Trailer loading requires a packing release.")
         if exception and (not manager or len(exception) > 250 or len(exception) < 5):
             raise SetupCommandError("Manager exception requires a reason (5–250 characters).")
         unit = repo().receive_workshop(
             positive_int(data["season_year"],"season_year"), cid, email,
             required_uuid(data["client_event_id"],"client_event_id"), data["capture_method"],
-            optional_text(data["device_id"]), data["revision"], data["home"], exception)
+            optional_text(data["device_id"]), data["revision"], data["home"], exception, loading=loading)
     else:
         unit = repo().receiving_unit(positive_int(request.args.get("season_year"),"season_year"), cid)
     response = jsonify(unit=unit, manager=manager)

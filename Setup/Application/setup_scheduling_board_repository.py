@@ -1645,6 +1645,12 @@ class SetupSchedulingBoardRepository:
                          WHERE e.setup_session_id=r.setup_session_id AND e.container_id=r.container_id
                          AND e.event_type='CONTAINER_MOVE'
                          AND split_part(e.notes,' | ',1)='TAKEDOWN'
+                         AND split_part(e.notes,' | ',2)='TRAILER_LOAD'
+                         AND split_part(e.notes,' | ',3)=k.revision::text) AS trailer_loaded,
+                       EXISTS (SELECT 1 FROM ops.setup_movement_event e
+                         WHERE e.setup_session_id=r.setup_session_id AND e.container_id=r.container_id
+                         AND e.event_type='CONTAINER_MOVE'
+                         AND split_part(e.notes,' | ',1)='TAKEDOWN'
                          AND split_part(e.notes,' | ',2)='WORKSHOP_RECEIPT'
                          AND split_part(e.notes,' | ',3)=k.revision::text) AS workshop_received,
                        (k.state='READY' AND k.accurate AND k.pickup_spot IS NOT NULL) AS ready,

@@ -1422,25 +1422,26 @@
   }
 
   const tool = el('container-tool');
-  const modeNames = {normal:'Setup', park:'Takedown', pack:'Pack', receive:'Workshop Receiving', inquiry:'Inquiry'};
-  const isTool = () => ['pack','inquiry','receive'].includes(movementMode.value);
+  const modeNames = {normal:'Setup', park:'Takedown', pack:'Pack', load:'Trailer Loading', receive:'Workshop Receiving', inquiry:'Inquiry'};
+  const isTool = () => ['pack','inquiry','load','receive'].includes(movementMode.value);
   const canPack = () => access && (access.can_manage_setup || access.role_name === 'Production Crew'
     || access.policy_names?.includes('Production Crew'));
   function modeAllowed() {
     if (movementMode.value === 'inquiry') return Boolean(access?.can_read_setup || access?.can_move_setup_assets);
-    if (movementMode.value === 'receive') return access?.can_move_setup_assets && !trainingMode;
+    if (['load','receive'].includes(movementMode.value)) return access?.can_move_setup_assets && !trainingMode;
     if (movementMode.value === 'pack') return canPack() && !trainingMode;
     return Boolean(access?.can_move_setup_assets);
   }
 
   // Lookup and Pack share label capture only. Neither calls the movement writer or queue.
   async function containerTool(identity, captureMethod) {
+    const loading = movementMode.value === 'load';
     const receiving = movementMode.value === 'receive';
     const inquiry = movementMode.value === 'inquiry';
     if (identity.asset_type !== 'CONTAINER') return setFeedback('blocked','Scan a Container or Kit first.');
     if (!navigator.onLine) return setFeedback('blocked','Reconnect to read current assignments.');
     if (!inquiry && !['HID_SCAN','CAMERA_SCAN'].includes(captureMethod)) {
-      return setFeedback('blocked',receiving ? 'Scan the physical Container or Kit at the Workshop.' : 'Pack requires a Container scan. Use Inquiry for manual lookup.');
+      return setFeedback('blocked',(loading || receiving) ? 'Scan the physical Container or Kit.' : 'Pack requires a Container scan. Use Inquiry for manual lookup.');
     }
     const id = identity.asset_id, year = seasonYear(), esc = escapeHtml;
     const code = n => 'C' + String(n).padStart(3,'0');
@@ -1465,12 +1466,14 @@
       manualInput.value = '';
       renderScannerLayoutState();
       restoreScannerCapture();
+      // Show "scan next" only once the dialog has released keyboard capture.
+      if (session.message && (loading || receiving)) el('workshop-home').hidden = false;
       setFeedback('ready', session.message || modeNames[movementMode.value] + ' · scan a Container or Kit');
     };
     tool.showModal();
     try {
-      if (receiving) {
-        const endpoint = '../api/setup/movements/workshop/' + id;
+      if (receiving || loading) {
+        const endpoint = '../api/setup/movements/' + (loading ? 'trailer/' : 'workshop/') + id;
         const {unit, manager} = await apiJson(endpoint + '?season_year=' + year);
         if (!current()) return;
         if (unit.container_id !== id) throw new Error('Container identity mismatch. Scan again.');
@@ -1478,16 +1481,27 @@
         // The physical scan records arrival. Keep the destination visible for the handler.
         const showHome = (saved, duplicate) => {
           const output = el('workshop-home');
+          if (loading) {
+            const label = duplicate ? 'Already loaded' : 'Loaded on return trailer';
+            output.innerHTML = '<div>' + esc(code(id)) + ' · ' + esc(saved.description) +
+              '</div><strong>' + label + '</strong><div>Scan next</div>';
+            session.message = code(id) + ' · ' + label + ' · scan next';
+            tool.close();
+            return;
+          }
           const status = duplicate ? 'Already received' : 'Received at Workshop';
           output.innerHTML = '<div>' + esc(code(id)) + ' · ' + esc(saved.description) + '</div>' +
             '<strong>' + (saved.home ? 'Home · ' + esc(saved.home) : 'Home missing · ask Manager') +
             '</strong><div>' + status + ' · scan next</div>';
-          output.hidden = false;
           session.message = code(id) + ' · ' + status + ' · scan next';
           tool.close();
         };
-        if (unit.received) return showHome(unit, true);
-        fields.textContent = 'Recording Workshop arrival…';
+        if (loading) {
+          if (unit.received) throw new Error('Already received at Workshop. Check the unit.');
+          if (!unit.ready) throw new Error('Hold for packing release. Do not load.');
+          if (unit.trailer_loaded) return showHome(unit, true);
+        } else if (unit.received) return showHome(unit, true);
+        fields.textContent = loading ? 'Recording trailer load…' : 'Recording Workshop arrival…';
         const eventId = uuid();
         const receive = async (exception) => {
           if (session.busy || !current()) return;
@@ -1499,10 +1513,10 @@
               body:JSON.stringify({season_year:year, client_event_id:eventId, capture_method:captureMethod,
                 device_id:deviceId(), revision:unit.revision, home:unit.home, exception})
             });
-            if (!result.unit?.received || result.unit.container_id !== id) throw new Error('Receipt unconfirmed.');
+            if (!result.unit?.[loading ? 'trailer_loaded' : 'received'] || result.unit.container_id !== id) throw new Error('Transfer unconfirmed. Rescan.');
             showHome(result.unit, false);
           } catch (err) {
-            fields.textContent = 'Arrival unconfirmed. Close and rescan to check the receipt.';
+            fields.textContent = 'Transfer unconfirmed. Close and rescan to check.';
             error.textContent = err.message;
           } finally {
             session.busy = close.disabled = false;
@@ -1571,7 +1585,7 @@
         title.textContent = label(t);
         openPackingScanner(t.task_id,id,Object.assign(session,{
           dialog:tool,fields,error,get,getBoard:()=>board,manager:access.can_manage_setup,access,canWrite:true,
-          esc,code,unitText:u=>u.ready?'Ready for pickup':u.issue?'Exception':u.state,
+          esc,code,unitText:u=>u.workshop_received?'Received at Workshop':u.trailer_loaded?'On return trailer':u.ready?'Ready for pickup':u.issue?'Exception':u.state,
           current,year,tdFieldSave:save,load,render:()=>{},containerScanned:true
         }));
       }
@@ -1797,7 +1811,7 @@
   }
 
   async function handleIdentity(raw, captureMethod) {
-    if (movementMode.value === 'receive') el('workshop-home').hidden = true;
+    if (['load','receive'].includes(movementMode.value)) el('workshop-home').hidden = true;
     const identity = parseIdentity(raw);
     if (!identity) {
       setFeedback('blocked', 'INVALID IDENTITY — expected CONT:<id>, DISP:<id>, CTRL:<id>, or a permanent scan URL.');
@@ -2068,7 +2082,7 @@
     const closed = new Promise(resolve => dialog.addEventListener('close', resolve, {once:true}));
     dialog.showModal();
     await closed;
-    if (!['park', 'normal', 'pack', 'inquiry', 'receive'].includes(dialog.returnValue)) return false;
+    if (!['park', 'normal', 'pack', 'inquiry', 'load', 'receive'].includes(dialog.returnValue)) return false;
     setMode(dialog.returnValue);
     return true;
   }
@@ -2079,7 +2093,7 @@
     renderScannerLayoutState();
     locationPanel.hidden = isTool();
     el('mode-help').hidden = !isTool();
-    el('mode-help').textContent = value === 'receive' ? 'Scan once at unloading. Each released Container or Kit records arrival automatically and shows Home.' : value === 'pack' ? 'Online packing · scan the Container or Kit first.' : 'Read only · scan a Container or Kit to see its expected contents.';
+    el('mode-help').textContent = value === 'load' ? 'Online · scan each released unit as it goes onto the return trailer.' : value === 'receive' ? 'Scan once at unloading. Each released Container or Kit records arrival automatically and shows Home.' : value === 'pack' ? 'Online packing · scan the Container or Kit first.' : 'Read only · scan a Container or Kit to see its expected contents.';
     el('park-help').hidden = !parkStaging();
     pendingPanel.querySelector('.eyebrow').textContent = parkStaging() ? '3 · Review park location' : '3 · Contents, review and record';
     if (parkStaging()) startGps();

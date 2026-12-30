@@ -15,7 +15,7 @@ def test_receipt_guard(monkeypatch):
     saved = []
     monkeypatch.setattr(setup_api, 'require_reader', lambda: (None, 'crew@example.org', access))
     monkeypatch.setattr(api, 'repo', lambda: SimpleNamespace(
-        receive_workshop=lambda *args: saved.append(args) or dict(received=True)))
+        receive_workshop=lambda *args, **kwargs: saved.append(args) or dict(received=True)))
     app = Flask(__name__)
     app.register_blueprint(api.setup_movement_api)
     client = app.test_client()
@@ -35,13 +35,17 @@ def test_receipt_guard(monkeypatch):
     assert not saved
     access.update(can_move_setup_assets=True, can_manage_setup=True)
     assert post(exception='Unrecorded load').status_code == 200
+    path = '/api/setup/movements/trailer/80'
+    assert post(exception='Bypass release').status_code >= 400
+    assert post().status_code == 200
+    assert len(saved)==2
     assert saved[0][:3] == (2026,80,'crew@example.org')
 
 
 def test_workshop_scanner():
     pw = pytest.importorskip('playwright.sync_api')
     root = Path(__file__).parent
-    posted, errors = [], []
+    posted, errors, loads = [], [], []
 
     def respond(route):
         url = route.request.url.split('?')[0]
@@ -55,6 +59,12 @@ def test_workshop_scanner():
             return route.fulfill(json=dict(unit=dict(description='Packed unit',kit=False,expected=[])))
         if url.endswith('/state'):
             return route.fulfill(json=dict(state=dict(home_location_code='A-12',current_location_note='Workshop receiving')))
+        if '/trailer/' in url:
+            cid = int(url.split('/')[-1])
+            if route.request.method == 'POST':
+                loads.append(cid)
+            return route.fulfill(json=dict(manager=True,unit=dict(container_id=cid,description='Kit',
+                ready=cid!=81,received=cid==79,trailer_loaded=cid in loads,revision=4,home='A-12')))
         if '/workshop/' in url:
             cid = int(url.split('/')[-1])
             if route.request.method == 'POST':
@@ -76,7 +86,7 @@ def test_workshop_scanner():
         p.route('**/*',respond)
         p.goto('https://test.invalid/setup/record-location/?season_year=2026')
         p.click('#movement-scanner-toggle')
-        p.click('#choose-mode button[value=receive]')
+        p.click('#choose-mode button[value=load]')
         p.wait_for_selector("#movement-mode:disabled")
 
         def scan(code):
@@ -92,6 +102,21 @@ def test_workshop_scanner():
             assert p.is_hidden('#container-tool')
             assert p.is_disabled('#movement-mode')
 
+        expect_home('Loaded on return trailer')
+        scan('CONT:80')
+        expect_home('Already loaded')
+        for cid,message in [(81,'Hold for packing release'),(79,'Already received at Workshop')]:
+            scan('CONT:'+str(cid))
+            p.wait_for_selector('#container-tool:has-text("'+message+'")')
+            assert not p.locator('[data-receive]').count()
+            p.click('[data-close]')
+            p.wait_for_selector('#movement-feedback:has-text("scan a Container")')
+        assert loads==[80] and not posted
+        p.click('#movement-scanner-toggle')
+        p.click('#movement-scanner-toggle')
+        p.click('#choose-mode button[value=receive]')
+        p.wait_for_selector("#movement-mode:disabled")
+        scan('CONT:80')
         expect_home('A-12')
         assert len(posted)==1
         scan('CONT:82')
@@ -121,3 +146,29 @@ def test_workshop_scanner():
                    and 'unloaded_display_ids' not in row for _,row in posted)
         assert not errors
         browser.close()
+
+
+def test_transfer_guards():
+    """Exercise the write boundary directly, including out-of-order and stale scans."""
+    from unittest.mock import MagicMock
+    from setup_movement_repository import SetupMovementRepository, SetupMovementConflictError
+    repo = SetupMovementRepository('fixture')
+    conn = MagicMock()
+    repo.write_connect = MagicMock()
+    repo.write_connect.return_value.__enter__.return_value = conn
+    unit = dict(ready=False,received=False,trailer_loaded=False,revision=5,home='A')
+    repo._receiving_unit = MagicMock(return_value=unit)
+    def load():
+        return repo.receive_workshop(2026,80,'crew@example.org',uuid4(),'HID_SCAN','tablet',5,'A','',loading=True)
+
+    with pytest.raises(SetupMovementConflictError):
+        load()
+    unit.update(ready=True,trailer_loaded=True)
+    assert load()['trailer_loaded']
+    unit.update(received=True)
+    with pytest.raises(SetupMovementConflictError):
+        load()
+    unit.update(received=False,revision=6)
+    with pytest.raises(SetupMovementConflictError):
+        load()
+    conn.commit.assert_not_called()

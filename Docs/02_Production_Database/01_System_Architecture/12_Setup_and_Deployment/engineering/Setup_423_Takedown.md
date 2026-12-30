@@ -225,6 +225,10 @@ Match Setup's signed-in Captain workflow. On initial Takedown Work display, use 
 
 Verify the physical rack and its packed contents at the park as part of packing and loading the trailer. Use the existing packing check and Ready for pickup release. A release records packing evidence and the pickup spot. It does not timestamp trailer departure.
 
+For shared units, choose Pause for next Stage after saved scans. Move the same physical container, record the new location in Takedown, and resume Pack at the next scheduled Stage. Keep the packing check open. Reopen is a correction command that resets prior scans. End the check and release only after all required contents are accounted for.
+
+At Food Collection select Record Location → Start Scanner → Trailer Loading. Scan each released Container or Kit once as loaded. Wait for the unit ID and load acknowledgement before scanning the next label. Refresh Takedown Work to see loaded units awaiting Workshop receipt. Duplicate scans are checked against the same season, container and packing revision. The existing #88 movement records the observed load on the return trailer. An unloaded or missed scan is never inferred from a Workshop receipt.
+
 At Workshop unloading, use Record Location → Start Scanner → Workshop Receiving for the correct show season. Scan each returning Container or Kit once. A valid release records arrival automatically. Leave Home and the unit identity prominent until the next scan. The material handler puts the unit away at the displayed Home. No confirmation tap, second scan or rack code entry is required. A repeat scan shows Home again without a duplicate receipt. A missing Home requires storage guidance. Never select Setup Return Empty for loaded returns.
 
 Inquiry displays assigned Home and last recorded location independently. Workshop receipt is the final routine movement in this workflow. Physical verification of a rack in the park and verification of its storage position in the Workshop are separate facts. Do not claim a shelf scan or reassign Home. Future location-first barcode verification remains separate.
