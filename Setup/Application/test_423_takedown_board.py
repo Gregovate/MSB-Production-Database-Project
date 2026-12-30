@@ -84,6 +84,9 @@ def test_board_browser():
                     for i,phase in enumerate(["CORDS","PANELS"],1):
                         tasks.append(dict(**stage,task_id=i,phase=phase,active=True,task_name=phase.title(),
                                           revision=1,plan_revision=0))
+                elif data["action"] == "REORDER":
+                    for pos,item in enumerate(data['rows'],1):
+                        next(t for t in tasks if t['task_id']==item['id'])['shift_position']=pos
                 elif data["action"] == "UNSCHEDULE":
                     next(t for t in tasks if t["task_id"]==data["task_id"]).update(scheduled=False)
                 elif data["action"] == "SCHEDULE":
@@ -96,7 +99,7 @@ def test_board_browser():
             return r.fulfill(json={"board":dict(session=session,stages=[stage],captains=[dict(person_id=4,display_name="Captain One")],tasks=tasks)})
         if r.request.method != "GET":
             return r.abort()
-        return r.fulfill(json=dict(version="V0.3.142-takedown-work",access=dict(can_read_setup=True,
+        return r.fulfill(json=dict(version="V0.3.143-takedown-work",access=dict(can_read_setup=True,
             can_manage_setup=True),seasons=[session],tasks=[],stages=[stage],
             board=dict(session=session,crews=[],tasks=[],work_days=[],dependencies=[],assignments=[],captain_candidates=[])))
     with pw.sync_playwright() as engine:
@@ -214,6 +217,12 @@ def test_board_browser():
         p.drag_and_drop(pm+' [data-drag="2"]',am+' [data-drag="1"] strong')
         p.wait_for_selector(am+' [data-drag="2"]')
         assert writes[-1]['shift']=='AM' and writes[-1]['captain_person_id']==4
+        p.click(am+' [data-drag="2"] [data-step="-1"]')
+        p.wait_for_selector(am+' article:first-of-type[data-drag="2"]')
+        assert writes[-1]['action']=='REORDER'
+        p.drag_and_drop(am+' [data-drag="2"]',am+' [data-drag="1"] strong')
+        p.wait_for_selector(am+' article:first-of-type[data-drag="1"]')
+        assert writes[-1]['action']=='REORDER'
         p.click(am+' [data-key="1"][data-td="UNSCHEDULE"]')
         p.click('dialog[open] [type=submit]')
         p.wait_for_selector('aside [data-drag="1"]')
@@ -237,6 +246,7 @@ def test_board_browser():
         p.fill('#td-execution [name=minutes]','30')
         p.click('#td-execution [type=submit]')
         p.wait_for_selector('[data-job="2"] summary:has-text("awaiting packing")')
+        assert p.is_visible('[data-state="PACK"]:not([open]) summary [data-pack]')
         p.click('[data-job="2"] summary')
         assert '1 hr 30 min' in p.inner_text('[data-job="2"]')
         p.click('[data-job="2"] [data-pack=""]')
@@ -261,11 +271,12 @@ def test_board_browser():
         scan('https://test.invalid/scan/DISP/23')
         p.click('[data-command="END_CHECK"]')
         p.wait_for_selector('[data-command="READY"]')
-        assert 'awaiting packing' in p.inner_text('[data-job="2"] summary')
+        assert 'awaiting pickup release' in p.inner_text('[data-job="2"] summary')
         p.fill('[data-note]','North end')
         p.click('[data-command="READY"]')
         p.wait_for_selector('[data-ready] summary:has-text("1 park-wide")')
         p.click('#td-execution [data-close]')
+        assert p.is_visible('[data-ready] details[open] p:has-text("North end")')
         assert not p.locator('[data-job="2"]').count()
         p.check('#td-execution [data-completed]')
         assert 'Complete' in p.inner_text('[data-job="2"] summary')

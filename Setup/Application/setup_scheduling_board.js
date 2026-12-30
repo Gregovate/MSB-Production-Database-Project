@@ -4738,6 +4738,32 @@ async function board205LoadTakedown(view, restore=false) {
   for (const cursor=new Date(Date.UTC(year+1,0,1)); calendar.length<10; cursor.setUTCDate(cursor.getUTCDate()+1)) {
     if (cursor.getUTCDay()!==0) calendar.push(cursor.toISOString().slice(0,10));
   }
+  // Build from the entire assignment list so filtering cannot drop hidden work.
+  function shiftRows(t){
+    return data.tasks.filter(x=>x.scheduled && x.work_date===t.work_date && x.shift===t.shift &&
+      x.captain_person_id===t.captain_person_id && x.staffing_class===t.staffing_class).sort(tdOrder);
+  }
+  function arrows(t){
+    if(!t.scheduled||!writable)return '';
+    const rows=shiftRows(t), i=rows.indexOf(t);
+    if(rows.length<2)return '';
+    return [-1,1].map(n=>`<button type="button" class="small secondary" data-step="${n}"
+      aria-label="Move ${esc(t.task_name)} ${n<0?'up':'down'} in shift" ${rows[i+n]?'':'disabled'}>${n<0?'↑':'↓'}</button>`).join('');
+  }
+  async function moveWithinShift(t,to){
+    if(!current()||pending||!writable)return;
+    const rows=shiftRows(t), from=rows.indexOf(t);
+    if(from<0||from===to||!rows[to])return;
+    rows.splice(to,0,rows.splice(from,1)[0]);
+    pending=true;
+    feedback.textContent='Saving shift order…';
+    try{
+      await api(endpoint,commandOptions('POST',{operation:'TAKEDOWN',season_year:year,action:'REORDER',
+        task_id:t.task_id,rows:rows.map(x=>({id:x.task_id,revision:x.plan_revision}))}));
+      if(current())await board205LoadTakedown(view,true);
+    }catch(err){feedback.textContent=err.message;}
+    finally{pending=false;}
+  }
   const matches=(t,q)=>[t.stage_name,t.phase,t.task_name,t.task_snapshot?.task_name,t.instructions,t.specialist,
     t.phase==='NETWORK'&&year===2026?'Rich':'',captain(t.captain_person_id)].join(' ').toLowerCase().includes(q);
   const taskLabel=t=>'Task '+t.task_id+' · '+t.task_name;
@@ -4755,7 +4781,7 @@ async function board205LoadTakedown(view, restore=false) {
       ${task.instructions?`<div class="setup-board205-meta"><strong>Reusable notes:</strong> ${esc(task.instructions)}</div>`:''}
       ${assigned ? `<strong>${esc(tdStatus(t))}</strong>${specialist?'':'<div>Planned crew incl. Captain · '+(t.planned_count||'TBD')+'</div>'}<div>${specialist ? 'No volunteer crew' : esc(captain(t.captain_person_id)) + ' · Deliver by ' + esc(t.delivery_date)}</div>
         ${task.revision !== t.revision ? '<strong>Catalog changed since scheduling</strong>' : ''}` : ''}
-      <div class="td-actions">${!writable ? '' :
+      <div class="td-actions">${arrows(t)}${!writable ? '' :
         (t.active && t.progress!==100 ? button('SCHEDULE',assigned ? 'Reschedule' : 'Schedule',t.task_id) : '') +
         (assigned && !t.progress ? button('UNSCHEDULE','Unschedule',t.task_id) : '')}</div></article>`;
   };
@@ -4854,7 +4880,7 @@ async function board205LoadTakedown(view, restore=false) {
           ${key==='TECH'?'':`<div class="setup-board205-crew-counts">${shifts.map(h=>crewField(work,key,h)).join('')}</div><small role="status"></small>`}</div>
           ${shifts.map(h=>`<div class="setup-board205-cell" data-crew-letter="${letter}" data-slot="${day}" data-shift="${h}" data-crew="${key}">
             ${writable?`<button type="button" class="small secondary" data-add-slot>+ ${h} task</button>`:''}
-            ${work.filter(t=>group(t)===key && t.shift===h).map(card).join('')}</div>`).join('')}</div>`;
+            ${work.filter(t=>group(t)===key && t.shift===h).sort(tdOrder).map(card).join('')}</div>`).join('')}</div>`;
         }).join('')}</div></div></section>`;
     }).join('');
     updateDay();
@@ -4953,7 +4979,11 @@ async function board205LoadTakedown(view, restore=false) {
     }
     const dest=destination(slot,t);
     if(t.scheduled && t.work_date===dest.work_date && t.shift===dest.shift &&
-      (t.captain_person_id||null)===dest.captain_person_id)return;
+      (t.captain_person_id||null)===dest.captain_person_id){
+      const target=e.target.closest('[data-drag]');
+      const rows=shiftRows(t);
+      return moveWithinShift(t,target?rows.findIndex(x=>x.task_id===Number(target.dataset.drag)):rows.length-1);
+    }
     pending=true;
     feedback.textContent='Saving '+t.task_name+'…';
     try{
@@ -4985,6 +5015,12 @@ async function board205LoadTakedown(view, restore=false) {
   // Save against the version opened. Never replay an edit across a season change.
   root.onclick = event => {
     if(pending)return;
+    const step=event.target.closest('[data-step]');
+    if(step){
+      const t=data.tasks.find(x=>x.task_id===Number(step.closest('[data-drag]').dataset.drag));
+      if(t)void moveWithinShift(t,shiftRows(t).indexOf(t)+Number(step.dataset.step));
+      return;
+    }
     const slot = event.target.closest('button[data-slot],[data-add-slot]')?.closest('[data-slot]');
     if (slot && writable && current() && !dialog.open) {
       const options = data.tasks.filter(t=>accepts(slot,t) && matches(t,query.value.trim().toLowerCase()) && t.active && !t.scheduled && (!tdStage || String(t.stage_id)===tdStage));
@@ -5139,6 +5175,10 @@ function tdTotalMinutes(payload){
   payload.minutes=total||null;
   return total;
 }
+function tdOrder(a,b){
+  // Unranked tasks retain catalog order after explicitly ordered work.
+  return (a.shift_position??Number.MAX_SAFE_INTEGER)-(b.shift_position??Number.MAX_SAFE_INTEGER);
+}
 function tdStatus(t){
   if(t.complete)return 'Complete';
   if(t.progress===100)return 'Work reported · awaiting packing';
@@ -5202,25 +5242,45 @@ async function tdRenderWork(host){
     const waiting=tasks.filter(t=>!t.complete&&t.progress===100).length;
     const visible=tasks.filter(t=>(show.checked||!t.complete)&&(!filter.value||filter.value===String(t.staffing_class==='TECHNICIAN'?'TECH':t.captain_person_id||'TBD'))&&
       [t.stage_name,t.task_snapshot.task_name,owner(t),t.work_date,...(t.units||[]).map(u=>code(u.container_id))].join(' ').toLowerCase().includes(search.value.trim().toLowerCase()))
-      .sort((a,b)=>(a.work_date+a.shift).localeCompare(b.work_date+b.shift));
+      .sort((a,b)=>(a.work_date+a.shift).localeCompare(b.work_date+b.shift)||tdOrder(a,b));
     get('[data-count]').textContent=tasks.length+' scheduled · '+done+' complete · '+(tasks.length-done)+' remaining · '+waiting+' awaiting packing · '+visible.length+' shown';
     const ready=new Map();
     for(const t of tasks)for(const u of t.units||[])if(u.ready)ready.set(u.container_id,u);
-    get('[data-ready]').innerHTML=`<details class="next-scope-group"><summary>Ready for pickup · ${ready.size} park-wide</summary>
+    const pickup=get('[data-ready]');
+    const expanded=ready.size && (pickup.dataset.total!==String(ready.size)||pickup.querySelector('details[open]'));
+    pickup.dataset.total=String(ready.size);
+    pickup.innerHTML=`<details class="next-scope-group" ${expanded?'open':''}><summary class="${ready.size?'td-released':''}">Ready for pickup · ${ready.size} park-wide</summary>
       ${[...ready.values()].map(u=>`<p><strong>${code(u.container_id)}</strong> ${esc(u.description)} · ${esc(u.pickup_spot)}</p>`).join('')}</details>`;
     let last='';
     get('[data-work]').innerHTML=visible.map(t=>{
       const stamp=t.work_date+' · '+t.shift;
       const title=last===stamp?'':`<h3>${stamp}</h3>`;
       last=stamp;
-      return title+`<details class="next-perform-task next-perform-assignment" data-job="${t.task_id}">
+      // Packing and work reports are independent. A checked unit still needs release.
+      const units=t.units||[];
+      const left=units.filter(u=>!u.ready);
+      const hold=t.packing_required&&(!units.length||left.some(u=>!u.container_id||u.issue||
+        u.unexpected?.length||(!u.kit&&!u.expected?.length)||['READY','CHECKED'].includes(u.state)&&!u.accurate));
+      const release=left.some(u=>u.state==='CHECKED'&&u.accurate);
+      const state=t.complete?'COMPLETE':hold?'HOLD':release?'RELEASE':t.progress===100?'PACK':t.progress?'IN_PROGRESS':'SCHEDULED';
+      const status=hold?'Packing hold':release?'Checked · awaiting pickup release':tdStatus(t);
+      const action=hold?'Review packing':release?'Review for pickup':'Check Packing';
+      const currentUnits=units.filter(u=>u.container_id);
+      return title+`<details class="next-perform-task next-perform-assignment" data-job="${t.task_id}" data-state="${state}">
         <summary><strong>${esc(t.stage_name)} · ${esc(t.task_snapshot.task_name)}</strong>
-          <span>${esc(owner(t))} · ${esc(tdStatus(t))}</span></summary>
+          <span class="td-owner">${esc(owner(t))}</span>
+          <span class="next-perform-assignment-pills">
+            <span class="pill setup-work-status" data-work-status="${state}">${esc(status)}</span>
+            ${units.length?`<span class="td-unit-count">${units.length-left.length}/${units.length} ready</span>`:''}
+          </span>
+          <span class="td-work-actions">
+            ${canWrite && t.progress!==100?'<button type="button" class="small" data-report>Report Work</button>':''}
+            ${canWrite&&t.packing_required&&currentUnits.length&&left.length?`<button type="button" class="small" data-pack="">${action}</button>`:''}
+          </span></summary>
         <p>${esc(t.task_snapshot.instructions)}</p>
         <p>Planned crew ${t.planned_count||'—'} · ${tdDuration(t.task_snapshot.minutes)} estimated</p>
         ${(t.reports||[]).map(r=>`<p>${esc(r.actual_date)} · ${esc(r.reporter_name)} · ${r.actual_crew} people · ${tdDuration(r.minutes)} · ${r.percent_done}% · ${esc(r.notes)}</p>`).join('')}
-        ${canWrite && t.progress!==100?'<button type="button" data-report>Report Work</button>':''}
-        ${canWrite&&t.packing_required&&t.units?.some(u=>u.container_id)?'<button type="button" data-pack="">Check Packing</button>':''}
+
         ${t.packing_required&&!t.units?.length?'<p>Hold · No material assignment for this Stage. Review with a Manager.</p>':''}
         ${(t.units||[]).map(u=>u.container_id?`<p><button type="button" class="secondary" data-pack="${u.container_id}">${code(u.container_id)} · ${unitText(u)}</button> ${esc(u.description)}</p>`:'<p>Hold · Display without a Container.</p>').join('')}
         </details>`;
@@ -5246,6 +5306,7 @@ async function tdRenderWork(host){
     const row=e.target.closest('[data-job]');
     if(!row||!current()||busy)return;
     const t=board.tasks.find(t=>t.task_id===Number(row.dataset.job));
+    if(e.target.closest('[data-report],[data-pack]'))e.preventDefault();
     if(e.target.closest('[data-report]')){
       open(t);
       fields.innerHTML=`<div class="setup-board205-form-grid">

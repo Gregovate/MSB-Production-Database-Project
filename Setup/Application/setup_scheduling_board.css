@@ -2397,3 +2397,22 @@ html[data-theme="dark"] .setup-board205-grid .setup-board205-cell[data-crew-lett
 #td-execution .td-scan-prompt input {width:100%;min-height:44px;font-size:1.2rem}
 #td-execution .td-scanning button {min-height:44px;margin:4px}
 #td-execution .td-scanning [role=alert] {font-weight:bold}
+
+/* Use the Setup palette for work. Reserve green for released physical units. */
+#td-execution .next-perform-task>summary {flex-wrap:wrap;justify-content:flex-start;gap:.55rem}
+#td-execution .next-perform-task>summary>strong {flex:1 1 15rem;overflow-wrap:anywhere}
+#td-execution .setup-work-status {white-space:normal;line-height:1.35;padding:.35rem .6rem}
+#td-execution .td-work-actions {display:flex;gap:.5rem;flex-wrap:wrap}
+#td-execution .td-work-actions:empty {display:none}
+#td-execution .td-work-actions button {min-height:44px;padding:.55rem .8rem}
+#td-execution .td-unit-count {font-size:.88rem}
+#td-execution [data-state="PACK"],#td-execution [data-state="RELEASE"] {border-left:6px solid #bb6600}
+#td-execution [data-state="HOLD"] {border-left:6px solid #ac2828}
+#td-execution [data-work-status="PACK"],#td-execution [data-work-status="RELEASE"] {background:#fff0bd;color:#663700;border:1px solid #ac6100}
+#td-execution [data-work-status="HOLD"] {background:#ffe4e4;color:#821a1a;border:1px solid #ac2828}
+#td-execution .td-work-actions [data-pack] {background:#854400;color:white;border:1px solid #703900}
+#td-execution [data-state="HOLD"] .td-work-actions [data-pack] {background:#941e1e}
+#td-execution [data-ready] .td-released {background:#d7f6e1;color:#143d27;border-left:6px solid #19803e}
+#td-execution [data-command="READY"] {background:#126437;color:white}
+@media(max-width:700px){#td-execution .td-work-actions{flex:1 1 100%}#td-execution .td-work-actions button{flex:1}}
+@media print{.td-planning [data-step],#td-execution .td-work-actions{display:none!important}}

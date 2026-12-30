@@ -51,6 +51,8 @@ CREATE TABLE IF NOT EXISTS ops.takedown_plan (
     created_by text NOT NULL DEFAULT current_user, updated_by text NOT NULL DEFAULT current_user,
     created_by_person_id integer REFERENCES ref.person, updated_by_person_id integer REFERENCES ref.person
 );
+-- Annual presentation order, independent of the reusable catalog and material stops.
+ALTER TABLE ops.takedown_plan ADD COLUMN IF NOT EXISTS shift_position integer;
 COMMENT ON TABLE ref.takedown_task IS 'Reusable Takedown work independent of the Setup catalog.';
 COMMENT ON TABLE ops.takedown_plan IS 'Annual Takedown planning only. Never evidence of material movement or completion.';
 -- Seasonal Manager demand is independent of October Setup overrides.
@@ -255,6 +257,8 @@ DECLARE
     workday date;
     delivery date;
     captain integer;
+    ordered_ids bigint[];
+    locked_ids bigint[];
 BEGIN
     SELECT a.directus_user_id INTO actor FROM ref.setup_management_actor(p_email,false) a;
     IF actor IS NULL THEN RAISE EXCEPTION 'Manager required' USING ERRCODE='42501'; END IF;
@@ -262,6 +266,30 @@ BEGIN
     SELECT setup_session_id INTO STRICT sid FROM ops.setup_session
       WHERE season_year=p_year AND session_status NOT IN ('COMPLETE','HISTORICAL_VERIFICATION')
       FOR SHARE;
+    IF action='REORDER' THEN
+        -- Lock the complete crew in a stable order. Reject stale, duplicated,
+        -- partial or mixed-crew requests before changing any row.
+        SELECT * INTO STRICT plan FROM ops.takedown_plan
+        WHERE setup_session_id=sid AND scheduled AND task_id=(p_data->>'task_id')::bigint;
+        SELECT array_agg(x.task_id ORDER BY x.task_id) INTO locked_ids FROM (
+            SELECT p.task_id FROM ops.takedown_plan p
+            WHERE p.setup_session_id=sid AND p.scheduled AND p.work_date=plan.work_date
+              AND p.shift=plan.shift AND p.captain_person_id IS NOT DISTINCT FROM plan.captain_person_id
+              AND p.task_snapshot->>'staffing_class'=plan.task_snapshot->>'staffing_class'
+            ORDER BY p.task_id FOR UPDATE
+        ) x;
+        SELECT array_agg(p.task_id ORDER BY j.pos) INTO ordered_ids
+        FROM jsonb_array_elements(p_data->'rows') WITH ORDINALITY j(item,pos)
+        JOIN ops.takedown_plan p ON p.setup_session_id=sid AND p.task_id=(j.item->>'id')::bigint
+         AND p.revision=(j.item->>'revision')::integer;
+        IF locked_ids IS NULL OR NOT (plan.task_id=ANY(locked_ids))
+           OR cardinality(locked_ids) IS DISTINCT FROM jsonb_array_length(p_data->'rows')
+           OR locked_ids IS DISTINCT FROM ARRAY(SELECT v FROM unnest(ordered_ids) v ORDER BY v)
+        THEN RAISE EXCEPTION 'Crew or order changed. Refresh first.' USING ERRCODE='23505'; END IF;
+        UPDATE ops.takedown_plan p SET shift_position=array_position(ordered_ids,p.task_id),
+          revision=p.revision+1 WHERE p.setup_session_id=sid AND p.task_id=ANY(ordered_ids);
+        RETURN;
+    END IF;
     -- A single Manager action covers even Stages without scheduled Setup work.
     -- The phase is immutable so edits cannot convert it into volunteer work.
     IF action='INITIALIZE' THEN
@@ -383,6 +411,8 @@ BEGIN
                                 CASE WHEN t.phase='NETWORK' AND p_year=2026 THEN 'Rich' ELSE 'Unassigned' END END))
         ON CONFLICT (setup_session_id,task_id) DO UPDATE SET work_date=excluded.work_date,
           shift=excluded.shift,delivery_date=excluded.delivery_date,captain_person_id=excluded.captain_person_id,
+          shift_position=CASE WHEN dest.scheduled AND dest.work_date=excluded.work_date AND dest.shift=excluded.shift
+            AND dest.captain_person_id IS NOT DISTINCT FROM excluded.captain_person_id THEN dest.shift_position END,
           task_snapshot=excluded.task_snapshot,scheduled=true,revision=dest.revision+1
         RETURNING * INTO plan;
         -- Use the same manager guard and optimistic lock as inline staffing.

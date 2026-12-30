@@ -1617,7 +1617,7 @@ class SetupSchedulingBoardRepository:
             cur.execute("""
                 SELECT t.task_id,t.task_name,t.stage_id,s.stage_name,t.phase,t.staffing_class,t.instructions,
                        t.crew,t.minutes,t.equipment,t.active,t.revision,
-                       coalesce(p.revision,0) AS plan_revision,p.scheduled,p.task_snapshot,
+                       coalesce(p.revision,0) AS plan_revision,p.scheduled,p.task_snapshot,p.shift_position,
                        to_char(p.work_date,'YYYY-MM-DD') AS work_date,p.shift,
                        to_char(p.delivery_date,'YYYY-MM-DD') AS delivery_date,p.captain_person_id,
                        nullif(btrim(concat_ws(' ',cp.first_name,cp.last_name)), '') AS captain_display_name
