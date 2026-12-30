@@ -59,6 +59,9 @@
   let referenceSet = null;
   let latestPosition = null;
   let watchId = null;
+  // One explicit mode per run. Lock it while an asset is under review.
+  const movementMode = el('movement-mode');
+  const parkStaging = () => movementMode.value === 'park';
   let pendingIdentity = null;
   let pendingCaptureMethod = 'HID_SCAN';
   let pendingContents = null;
@@ -127,11 +130,12 @@
       Boolean(scannerActive && pendingIdentity)
     );
 
+    movementMode.disabled = Boolean(pendingIdentity) || recording || reviewing;
     if (!identityTitle) return;
     if (scannerActive && pendingIdentity) {
       identityTitle.textContent = pendingIdentity.identity + ' — location pending';
     } else if (scannerActive) {
-      identityTitle.textContent = 'RECORD LOCATION — SCANNER';
+      identityTitle.textContent = parkStaging() ? 'PARK STAGING · ' + seasonYear() : 'RECORD LOCATION — SCANNER';
     } else {
       identityTitle.textContent = 'Container / Display';
     }
@@ -586,7 +590,7 @@
       || (needsDisplayPlacement() && (displayPlacement !== 'YES' || !placementStageId))
       || (pendingIdentity.asset_type === 'DISPLAY' && pendingStateRow && pendingStateRow.can_detach === false);
     if (pendingIdentity.asset_type === 'CONTAINER') {
-      returnHome.hidden = protectedContainer() || contentsView !== 'CONTENTS';
+      returnHome.hidden = parkStaging() || protectedContainer() || contentsView !== 'CONTENTS';
       returnHome.disabled = recording || reviewing || contentsDecision !== 'EMPTY' || !pendingContents
         || !pendingContents.reconciliation_allowed || !pendingContents.home_location_code;
     }
@@ -821,7 +825,7 @@
 
   function containerDecisionReady() {
     if (!pendingIdentity || pendingIdentity.asset_type !== 'CONTAINER') return true;
-    if (protectedContainer()) return true;
+    if (parkStaging() || protectedContainer()) return true;
     if (contentsView === 'UNLOAD') return selectedUnloadedDisplayIds().length > 0;
     if (contentsDecision === 'EMPTY') return Boolean(pendingContents && pendingContents.reconciliation_allowed);
     if (contentsDecision === 'NOT_SURE') return true;
@@ -961,6 +965,8 @@
     const unloaded = selectedUnloadedDisplayIds();
     if (pendingIdentity.asset_type !== 'CONTAINER') {
       text.textContent = pendingIdentity.identity + ' · ' + (pendingStateRow && pendingStateRow.label || 'Display');
+    } else if (parkStaging()) {
+      text.textContent = pendingIdentity.identity + ' · Park Staging · location only';
     } else if (unloaded.length) {
       text.textContent = unloaded.length + ' removed HERE · ' + (count - unloaded.length) + ' staying';
     } else if (identifyRemaining) {
@@ -1216,7 +1222,7 @@
     const destination = document.createElement('p');
     destination.className = 'review-location ready';
     destination.textContent = returningHome ? 'Return Empty to ' + pendingContents.home_location_code + ' · no GPS needed'
-      : 'Container NOW: ' + currentLocationEvidence().label;
+      : parkStaging() ? payload.destination_location_note : 'Container NOW: ' + currentLocationEvidence().label;
     reviewBody.appendChild(destination);
     if (reconciliation) {
       const confirmation = document.createElement('p');
@@ -1238,7 +1244,7 @@
     } else if (removed.length) {
       appendNames(reviewBody, 'Displays physically removed', removed);
     }
-    appendNames(reviewBody, 'Last recorded Displays staying attached', remaining);
+    if (!parkStaging()) appendNames(reviewBody, 'Last recorded Displays staying attached', remaining);
     if (reconciliation && (reconciliation.decision === 'NOT_SURE'
         || reconciliation.decision === 'NOT_EMPTY' && !reconciliation.identify_remaining)) {
       const warning = document.createElement('p');
@@ -1367,6 +1373,14 @@
       || 'No prior movement state';
     pendingState.textContent = 'Current Setup state: ' + String(status).replaceAll('_', ' ');
 
+    if (parkStaging()) {
+      pendingState.textContent = 'Park Staging · ' + seasonYear() + ' · Container or Kit location only';
+      unloadGroups.innerHTML = '';
+      returnHome.hidden = true;
+      homeLocationReview.hidden = true;
+      renderRecordReadiness();
+      return;
+    }
     if (pendingIdentity.asset_type === 'CONTAINER') {
       const home = String(
         (pendingContents && pendingContents.home_location_code)
@@ -1412,6 +1426,10 @@
     }
 
     if (recording || reviewing) return;
+    if (parkStaging() && (pendingIdentity || identity.asset_type !== 'CONTAINER')) {
+      setFeedback('blocked', pendingIdentity ? 'Record or clear the current Container first.' : 'Park Staging accepts Containers and Kits only.');
+      return;
+    }
     const generation = ++selectionGeneration;
     contentsDecision = null;
     identifyRemaining = false;
@@ -1430,7 +1448,7 @@
     setFeedback('ready', identity.identity + ' — loading current movement context…');
 
     try {
-      if (identity.asset_type === 'CONTAINER') {
+      if (identity.asset_type === 'CONTAINER' && !parkStaging()) {
         const contents = await fetchContainerContents(identity.asset_id);
         if (generation !== selectionGeneration) return;
         pendingContents = contents;
@@ -1457,7 +1475,7 @@
     renderRecordReadiness();
     setFeedback('ready', identity.identity + (needsDisplayPlacement()
       ? ' — answer the setup location question, then confirm the actual Stage'
-      : identity.asset_type === 'CONTAINER' && !protectedContainer()
+      : identity.asset_type === 'CONTAINER' && !parkStaging() && !protectedContainer()
         ? ' — answer Empty / Not Empty / Not Sure, confirm location, then review'
         : ' — now confirm location evidence, then review and record'));
     if (window.matchMedia && window.matchMedia('(max-width: 900px)').matches && locationPanel) {
@@ -1473,6 +1491,7 @@
     }
 
     const identity = pendingIdentity;
+    if (parkStaging() && (returningHome || identity.asset_type !== 'CONTAINER')) return;
     if (needsDisplayPlacement() && (displayPlacement !== 'YES' || !placementStageId)) {
       setFeedback('blocked', 'Confirm Yes and the actual Stage before detaching this Display. No / Not Sure records nothing.');
       return;
@@ -1509,7 +1528,17 @@
       if (!window.confirm('Confirm ' + pendingStateRow.label + ' is at its setup location NOW:\n'
           + payload.destination_location_note + '\n\nDetach only this Display from its Container and record here?')) return;
     }
-    if (identity.asset_type === 'CONTAINER') {
+    if (parkStaging()) {
+      // Repeatable #88 location evidence only. Never infer an unload or final Stage.
+      const fix = payload.gps_latitude == null ? '' :
+        'GPS ' + payload.gps_latitude.toFixed(6) + ', ' + payload.gps_longitude.toFixed(6);
+      if (!payload.destination_location_note && !fix) {
+        setFeedback('blocked', 'Wait for GPS or enter a location.');
+        return;
+      }
+      payload.destination_location_note = 'Park staging · ' + [payload.destination_location_note, fix].filter(Boolean).join(' · ');
+      payload.notes = ['TAKEDOWN | PARK_STAGING', payload.notes].filter(Boolean).join(' | ');
+    } else if (identity.asset_type === 'CONTAINER') {
       if (unloaded.length) {
         payload.notes = [payload.notes, 'direct_container_unload=true'].filter(Boolean).join('; ');
       } else if (protectedContainer() && !returningHome) {
@@ -1589,6 +1618,7 @@
       setFeedback('warning', identity.identity + ' — ' + (error.message || error));
     } finally {
       recording = false;
+      renderScannerLayoutState();
       renderRecordReadiness();
     }
   }
@@ -1847,6 +1877,15 @@
     } catch (_error) {}
   }
 
+  movementMode.addEventListener('change', function () {
+    resetAssetEntryForNextScan();
+    el('park-help').hidden = !parkStaging();
+    pendingPanel.querySelector('.eyebrow').textContent = parkStaging() ? '3 · Review park location' : '3 · Contents, review and record';
+    if (parkStaging()) startGps();
+    movementMode.blur();
+    setFeedback('ready', parkStaging() ? 'PARK STAGING · ' + seasonYear() + ' · scan a Container or Kit' : 'READY — Setup / other movements');
+  });
+
   manualGo.addEventListener('click', function () {
     if (manualInput.value.trim()) void handleIdentity(manualInput.value, 'MANUAL_ENTRY');
   });
@@ -1925,6 +1964,7 @@
   window.setInterval(function () { renderGps(); }, 1000);
 
   async function initialize() {
+    movementMode.value = 'normal';
     applyTrainingMode();
     renderScannerLayoutState();
     stopGps();

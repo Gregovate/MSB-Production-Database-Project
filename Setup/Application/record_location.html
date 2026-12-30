@@ -9,7 +9,7 @@
 <body>
 <header class="page-header">
   <div>
-    <div class="eyebrow">Live Setup field operation</div>
+    <div class="eyebrow">Setup and Takedown</div>
     <h1>Record Location</h1>
     <p>Identify a Container, Display or Controller, review current location evidence, then record where it is now.</p>
   </div>
@@ -35,6 +35,14 @@
 </div>
 
 <main>
+  <section class="panel">
+    <label for="movement-mode">Operation</label>
+    <select id="movement-mode" autocomplete="off">
+      <option value="normal">Setup / other movements</option>
+      <option value="park">Takedown · Park Staging</option>
+    </select>
+    <p id="park-help" hidden>Scan each Container or Kit where it stands. Confirm GPS or enter the actual location. Stage delivery stays open.</p>
+  </section>
   <section class="panel identity-panel">
     <div class="section-heading">
       <div>
@@ -148,8 +156,8 @@
     <button id="movement-review-confirm" type="button" class="primary">Confirm and record</button>
   </div>
 </dialog>
-<footer class="muted">V0.3.62-field-networks · Updated 2026-10-10</footer>
+<footer class="muted">V0.3.144-park-staging · Updated 2026-12-29</footer>
 
-<script src="assets/setup_record_location.js?v=2026-11-11.111"></script>
+<script src="assets/setup_record_location.js?v=2026-12-29.144"></script>
 </body>
 </html>
