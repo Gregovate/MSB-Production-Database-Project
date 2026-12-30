@@ -208,3 +208,11 @@ Phase one is scheduling and material planning. Release does not establish physic
 ## Release boundary
 
 The report creates no catalog, assignments, movements or mail. Validate SQL on an isolated fixture and current disposable clone. Before operational release require role checks, annual isolation and rollover tests, shared trailer ordering, duplicate/offline replay, physical exception cases, glove and scanner rehearsal, operator SOP and acceptance. Follow existing Server Management runbooks for authorized deployment and recovery. Keep #423 open.
+
+## Park staging in Record Location · December 29
+
+Workshop picks stay in Pick List. In Record Location the operator may explicitly choose Park Staging for a Container or Kit, including an unscheduled arrival. Start GPS and accept a fresh fix or a confirmed park reference or location note. Review and record through #88 CONTAINER_MOVE with a park staging marker and no contents decision or unload. Preserve the observed location and existing queue, training, identity and access rules. Another observation may replace it by event time. Never infer final Stage delivery, packing, release or return. Keep Setup reconciliation available in the ordinary mode. Verify with a disposable preview before live promotion.
+
+## Four scanner modes · December 29
+
+Choose Setup, Takedown, Pack or Inquiry once per scanner session. Keep the mode visible. Setup retains its contents workflow. Takedown captures temporary park locations only. Pack uses the existing online assignment, revision, Captain, kit, exception and release gates from Perform Work. Require selection on shared tasks. Inquiry uses read-only expected display names and IDs from active container assignments, plus expected kit materials when listed, regardless of scheduling. No location or packing write on inquiry. Use the Setup source-only deployment runbook following operator acceptance. No migration.

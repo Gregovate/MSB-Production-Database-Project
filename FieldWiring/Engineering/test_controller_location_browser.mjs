@@ -14,7 +14,7 @@ const server=createServer(async(req,res)=>{
  if(u.pathname.endsWith('/api/setup/movements')&&req.method==='POST'){
   let raw='';for await(const chunk of req)raw+=chunk;const p=JSON.parse(raw);writes.push(p);return json({movement:{asset_type:p.asset_type,asset_id:p.asset_id,unloaded_display_count:0}});
  }
- const files={'/setup/record-location/':'record_location.html','/setup/record-location/assets/setup_record_location.js':'setup_record_location.js','/setup/record-location/assets/setup_record_location.css':'setup_record_location.css'};
+ const files={'/setup/record-location/assets/setup_pack_scanner.js':'setup_pack_scanner.js','/setup/record-location/':'record_location.html','/setup/record-location/assets/setup_record_location.js':'setup_record_location.js','/setup/record-location/assets/setup_record_location.css':'setup_record_location.css'};
  if(files[u.pathname]){res.setHeader('Content-Type',u.pathname.endsWith('.js')?'text/javascript':u.pathname.endsWith('.css')?'text/css':'text/html');res.end(await readFile('Setup/Application/'+files[u.pathname]));return;}
  res.statusCode=404;res.end();
 });
@@ -24,6 +24,8 @@ try{
  const ctx=await browser.newContext({serviceWorkers:'block'}),page=await ctx.newPage();
  const base=`http://127.0.0.1:${server.address().port}/setup/record-location/`;
  await page.goto(base+'?asset=CTRL:1001&season_year=2026');
+ // Choose once per session. The next QR must work without another mode prompt.
+ await page.locator('#choose-mode button[value="normal"]').click();
  await page.locator('#movement-pending-title').filter({hasText:'CTRL:1001'}).waitFor();
  assert.equal(writes.length,0,'scanning/deep link alone must not record');
  await page.locator('.location-note-details > summary').click();
@@ -44,6 +46,8 @@ try{
  await page.waitForFunction(()=>document.querySelector('#movement-queue').textContent.includes('0'));
  assert.equal(writes.length,2);assert.equal(writes[1].offline_captured,true);assert.equal(writes[1].asset_type,'CONTROLLER');
  await page.goto(base+'?asset=CTRL:1001&season_year=2026&training=1');
+ // Choose once per session. The next QR must work without another mode prompt.
+ await page.locator('#choose-mode button[value="normal"]').click();
  await page.locator('#movement-pending-title').filter({hasText:'CTRL:1001'}).waitFor();
  await page.locator('.location-note-details > summary').click();
  await page.locator('#movement-location-note').fill('Training only');await page.locator('#movement-record-here').click();

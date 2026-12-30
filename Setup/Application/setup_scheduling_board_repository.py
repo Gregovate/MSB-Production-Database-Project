@@ -1690,6 +1690,8 @@ class SetupSchedulingBoardRepository:
                 SELECT c.container_id,c.description,c.container_type_id,c.location_code,
                        cs.current_stage_id,s.stage_name AS current_stage,cs.current_location_note,
                        cs.movement_status,cs.last_movement_at,
+                       (ev.event_type='CONTAINER_MOVE' AND split_part(ev.notes,' | ',2)='PARK_STAGING'
+                        AND split_part(ev.notes,' | ',1)='TAKEDOWN') AS park_staging,
                        (ev.event_type='PICKED' AND ev.notes='TAKEDOWN | WORKSHOP_PICK') AS takedown_pick,
                        coalesce(o.revision,0) AS revision,o.active AS manual,o.stage_id,
                        to_char(o.delivery_date,'YYYY-MM-DD') AS delivery_date,
@@ -1772,6 +1774,9 @@ def takedown_routes(units, reasons, manager=False, season_year=None):
                 u["route"] = "IN_TRANSIT"
             else:
                 u["route_note"] = "Earlier movement only · verify physical location"
+        elif state == "CONTAINER_MOVE" and u.get("park_staging"):
+            # A staging observation never satisfies delivery, even near the destination.
+            u["route"] = "PARK"
         elif state and u["last_movement_at"] and u["current_stage_id"]:
             u["route"] = "IN_PLACE" if u["current_stage_id"] == stops[0]["stage_id"] else "PARK"
         elif state == "STAGED" and u["current_location_note"] == "Food Collection parking lot — west side":

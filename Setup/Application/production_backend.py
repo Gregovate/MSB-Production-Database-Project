@@ -43,7 +43,7 @@ from setup_display_ownership import install_setup_display_ownership
 from setup_assignment_layer import install_setup_assignment_layer
 from setup_kit_box_catalog_fix import install_setup_kit_box_catalog_fix
 
-PRODUCTION_VERSION = "V0.3.143-takedown-work"
+PRODUCTION_VERSION = "V0.3.144-park-staging"
 
 # #222 lightweight Production request instrumentation.
 #
@@ -125,6 +125,7 @@ PRODUCTION_ASSETS = frozenset(
         "setup_planning_summary.js",
         "setup_scheduling_board.css",
         "setup_scheduling_board.js",
+        "setup_pack_scanner.js",
     }
 )
 KIT_INVENTORY_ASSETS = frozenset(
@@ -175,6 +176,7 @@ RECORD_LOCATION_ASSETS = frozenset(
     {
         "setup_record_location.css",
         "setup_record_location.js",
+        "setup_pack_scanner.js",
     }
 )
 

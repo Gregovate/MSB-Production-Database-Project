@@ -117,6 +117,21 @@ class SetupMovementRepository:
             conn.commit()
             return result
 
+    def expected_contents(self, container_id: int) -> dict[str, Any] | None:
+        """Read the same active display assignments as packing, even before scheduling."""
+        with self.connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("""
+                SELECT c.container_id, c.description, c.container_type_id=2 AS kit,
+                       coalesce((SELECT jsonb_agg(jsonb_build_object(
+                            'id',d.display_id,'name',d.display_name) ORDER BY d.display_id)
+                        FROM ref.display d JOIN ref.display_status st USING(display_status_id)
+                        WHERE d.container_id=c.container_id AND upper(st.display_status_name)='ACTIVE'),
+                        '[]'::jsonb) AS expected
+                FROM ref.container c WHERE c.container_id=%s
+            """, (container_id,))
+            row = cur.fetchone()
+            return dict(row) if row else None
+
     def container_contents(
         self,
         *,

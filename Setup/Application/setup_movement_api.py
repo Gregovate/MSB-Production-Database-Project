@@ -240,6 +240,18 @@ def api_setup_movement_state() -> Response:
     return jsonify(state=state)
 
 
+@setup_movement_api.get("/api/setup/movements/expected/<int:container_id>")
+def api_expected_contents(container_id: int) -> Response:
+    """An inquiry is independent of deliveries, scans and annual scheduling."""
+    require_reader()
+    unit = repo().expected_contents(container_id)
+    if not unit:
+        return jsonify(error="Container not found"), 404
+    response = jsonify(unit=unit)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @setup_movement_api.get("/api/setup/movements/container-contents")
 def api_setup_container_contents() -> Response:
     require_movement_operator()

@@ -67,11 +67,12 @@ def test_release_version_and_assets_are_exact():
     backend = read(APP / "production_backend.py")
     client = read(APP / "setup_catalog_dirty_guard.js")
     html = read(APP / "production.html")
-    assert 'PRODUCTION_VERSION = "V0.3.143-takedown-work"' in backend
-    assert "CLIENT_BUILD = 'V0.3.143-takedown-work'" in client
-    for filename in ("setup_scheduling_board.js","setup_scheduling_board.css",
+    assert 'PRODUCTION_VERSION = "V0.3.144-park-staging"' in backend
+    assert "CLIENT_BUILD = 'V0.3.144-park-staging'" in client
+    for filename in ("setup_pack_scanner.js","setup_scheduling_board.js","setup_scheduling_board.css",
                      "setup_next_pass.js","setup_next_pass.css"):
-        pin = ("2026-11-15.127.1" if filename.endswith(".js") else
+        pin = ("2026-12-29.144" if filename in ("setup_scheduling_board.js","setup_pack_scanner.js") else
+               "2026-11-15.127.1" if filename.endswith(".js") else
                "2026-11-14.123.1" if filename=="setup_next_pass.css" else "2026-11-11.111")
         assert filename + "?v=" + pin in html
-    assert "Updated 2026-11-15" in html
+    assert "Updated 2026-12-29" in html
