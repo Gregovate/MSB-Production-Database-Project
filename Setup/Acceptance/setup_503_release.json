@@ -1,0 +1,12 @@
+{
+  "profile": "503-takedown",
+  "release_tag": "PR503-423",
+  "candidate": "0c11190c335ca902ebebf4c3f3f7a0bcb0e78f23",
+  "target": "0c11190c335ca902ebebf4c3f3f7a0bcb0e78f23",
+  "version": "V0.3.146-workshop-receiving",
+  "migrations": [
+    "Setup/Database/423_takedown_loader_progress.sql",
+    "Setup/Database/423_takedown_catalog.sql",
+    "Setup/Database/423_takedown_scan_pick.sql"
+  ]
+}
