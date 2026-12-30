@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>MSB Setup — Record Location</title>
-  <link rel="stylesheet" href="assets/setup_record_location.css?v=2026-12-29.144">
+  <link rel="stylesheet" href="assets/setup_record_location.css?v=2026-12-30.146.1">
 </head>
 <body>
 <header class="page-header">
@@ -36,17 +36,36 @@
 </div>
 
 <main>
+  <section id="workshop-home" class="panel" aria-live="polite" hidden></section>
   <section class="panel">
+    <div id="mode-preselect">
     <label for="movement-mode">Scan mode</label>
     <select id="movement-mode" autocomplete="off">
       <option value="">Choose at scanner start</option>
       <option value="normal">Setup</option>
       <option value="park">Takedown · Park Staging</option>
       <option value="pack">Pack</option>
+      <option value="load">Trailer Loading</option>
+      <option value="receive">Workshop Receiving</option>
       <option value="inquiry">Inquiry</option>
     </select>
+    </div>
+    <div id="running-mode" hidden>
+      <div class="section-heading" style="align-items:center">
+        <strong id="current-job" style="font-size:1.2rem"></strong>
+        <button id="change-mode" type="button" class="primary">Change Mode</button>
+      </div>
+    </div>
+    <div id="park-actions" hidden>
+      <p id="park-saved" role="status"></p>
+      <div style="display:flex;flex-wrap:wrap;gap:.6rem">
+        <button type="button" id="park-pack" class="primary">Pack this unit</button>
+        <button type="button" id="park-move">Move to another Stage</button>
+        <button type="button" id="park-next-unit">Scan next unit</button>
+      </div>
+    </div>
     <p id="mode-help" hidden></p>
-    <p id="park-help" hidden>Scan each Container or Kit where it stands. Confirm GPS or enter the actual location. Stage delivery stays open.</p>
+    <p id="park-help" hidden>Scan each Container or Kit where it stands. Choose its current Stage, confirm GPS or enter a location. Stage delivery stays open.</p>
   </section>
   <section class="panel identity-panel">
     <div class="section-heading">
@@ -60,10 +79,10 @@
     <div class="entry-grid">
       <div>
         <label for="movement-manual-input">Asset identity / QR URL</label>
-        <div class="entry-row">
-          <input id="movement-manual-input" autocomplete="off" inputmode="text" placeholder="CONT:34, DISP:141, CTRL:1014, or scan URL">
-          <button id="movement-manual-go" type="button">Use</button>
-        </div>
+        <form class="entry-row" id="movement-manual-form">
+          <input id="movement-manual-input" enterkeyhint="go" autocomplete="off" inputmode="text" placeholder="CONT:34, DISP:141, CTRL:1014, or scan URL">
+          <button id="movement-manual-go" type="submit">Use</button>
+        </form>
         <div class="muted">With Scanner on, Zebra capture is focusless — do not click Use after a scan. Use/Enter is for manual entry.</div>
       </div>
       <div class="camera-actions">
@@ -89,6 +108,7 @@
     </details>
   </section>
 
+  <section id="packing-progress" class="panel" aria-live="polite" hidden></section>
   <section class="panel location-panel">
     <div class="location-overview">
       <div class="location-overview-main">
@@ -107,11 +127,16 @@
       <div id="movement-gps-candidate-buttons" class="reference-buttons location-nearest-buttons"></div>
     </div>
 
-    <label for="movement-known-reference">Known park reference
+    <label for="movement-known-reference"><span id="movement-reference-label">Known park reference</span>
       <select id="movement-known-reference">
         <option value="">No named location confirmed</option>
       </select>
     </label>
+
+    <div id="park-next" hidden>
+      <button id="park-review" type="button" class="primary" hidden>Review and record</button>
+      <p id="park-next-text" role="status"></p>
+    </div>
 
     <details class="location-note-details">
       <summary>Location not listed? Enter another location</summary>
@@ -166,8 +191,10 @@
 
     <div class="scan-mode-grid">
       <button value="normal"><strong>Setup</strong>Delivery, contents and returns</button>
-      <button value="park"><strong>Takedown</strong>Record park staging location</button>
+      <button value="park"><strong>Takedown · Park Staging</strong>Record where a container or kit stands</button>
       <button value="pack"><strong>Pack</strong>Check packing and release for pickup</button>
+      <button value="load"><strong>Trailer Loading</strong>Scan released units onto the return trailer</button>
+      <button value="receive"><strong>Workshop Receiving</strong>Scan once to record arrival and show Home</button>
       <button value="inquiry"><strong>Inquiry</strong>Look up expected contents only</button>
       <button value="cancel" autofocus>Cancel</button>
     </div>
@@ -181,9 +208,9 @@
     <button id="movement-review-confirm" type="button" class="primary">Confirm and record</button>
   </div>
 </dialog>
-<footer class="muted">V0.3.145-captain-work · Updated 2026-12-29</footer>
+<footer class="muted">V0.3.146-workshop-receiving · Updated 2026-12-30</footer>
 
-<script src="assets/setup_pack_scanner.js?v=2026-12-29.144"></script>
-<script src="assets/setup_record_location.js?v=2026-12-29.144"></script>
+<script src="assets/setup_pack_scanner.js?v=2026-12-30.146.15"></script>
+<script src="assets/setup_record_location.js?v=2026-12-30.146.13"></script>
 </body>
 </html>

@@ -85,7 +85,7 @@ West lot arrival is available for the selected 2026 show without fixed calendar 
 - Use the established Setup disposable browser preview at its assigned port 8898. Verify matching client and server versions. Use the preview Pick List and Training / device test for a no-write rehearsal. Check printed ID and Zebra input with no write. Verify Stop Scanner and normal Workshop picks separately.
 - On the disposable clone, test an unpicked Container and Kit, duplicate, unauthorized account, dropped connection and replay. Verify exactly one staging observation per accepted unit and unchanged Home, Display attachments and Stage completion. Check the movement event ID and actual named location independently. Reject a Display scan and wrong season. Stop on any mismatch.
 - Rows are per screen. Pending sync is not a receipt. Keep the original device and operator, reconnect, inspect the queue and verify saved events. Independently tally physical units and use paper if unavailable. Do not clear app data. General Setup Record Location and Return Empty are separate workflows.
-- Production remains gated on disposable review, explicit authorization and the current Server Management release procedure. No migration. Before acceptance, verify the current Setup session is open and tablet identities have movement access.
+- Production remains gated on disposable review, explicit authorization and the current Server Management release procedure. Apply the loader progress migration described below before testing. Before acceptance, verify the current Setup session is open and tablet identities have movement access.
 
 ## December 30 readiness · first load to west lot
 
@@ -133,7 +133,7 @@ Classify NETWORK and CONTROLLERS as Technician work, separate from general volun
 
 Every Stage also requires a separate NETWORK task for specialist removal. For 2026 Rich handles network cabling and RJ45 connectors. Store the specialist requirement with the reusable phase. Show Rich on this season's board without inventing a person ID, granting access or treating a Captain as the specialist. Do not allocate volunteer labor to network removal or allow the standard task to be duplicated as general work. Keep the specialist lane separate from general assignments. Explicitly exclude network cable and connectors from volunteer cord collection. No new panel dependency or mass disconnect is implied. Keep active show infrastructure in service until released. Managers can initialize all network tasks in one action, preserving previous edits.
 
-Start with editable Stage pairs suggested from active Setup Stages. Show cords first as a planning preference. Cords and panels may be scheduled in either order, separately or simultaneously. Moving or unscheduling one must leave the other assignment intact. Do not copy hookup or locate work. Permit custom tasks, estimates, lift/resource notes and procedures. Schedule dated AM/PM work with a Captain and delivery date. Keep an annual snapshot, require explicit replanning for revised defaults, guard stale edits and keep both assignments independent. Never derive a movement from a date. Existing Setup scheduling and Pick List behavior remains in place until Takedown material routing has separate acceptance.
+Start with editable Stage pairs suggested from active Setup Stages. Show cords first as a planning preference. Cords and panels may be scheduled in either order, separately or simultaneously. Moving or unscheduling one must leave the other assignment intact. Do not copy hookup or locate work. Permit custom tasks, estimates, structured equipment requirements, additional notes and procedures. Schedule dated AM/PM work with a Captain and delivery date. Keep an annual snapshot, require explicit replanning for revised defaults, guard stale edits and keep both assignments independent. Never derive a movement from a date. Existing Setup scheduling and Pick List behavior remains in place until Takedown material routing has separate acceptance.
 
 Seed an independent reusable Takedown Catalog once from reviewed Setup knowledge. Preserve source IDs across merges and splits. Never insert Takedown rows into the unfiltered Setup launch set or reuse its 2026 estimate triggers. Full Manager editing must include create, duplicate, retire, scope, ordering, descriptions, procedures, resources, estimates, dependencies, Displays, containers and kits after scheduling starts. Carry corrections into 2027 Takedown. Keep day, Captain, actuals, one-off work and completed history seasonal. Never rerun conversion over edits. Review dependency direction and cycles after exclusions and consolidation. Eliminate locates and hookup details. Retain disconnect work. Return Who House before reconfiguring the Arch Trailer, then allow remaining pickups. One trailer cannot serve two crews simultaneously.
 
@@ -145,7 +145,7 @@ List expected Display IDs and names from the normal material relationships. Only
 
 ## Check Packing · December 29 operator sequence
 
-This clarifies the timing of the scan-each requirement for #423. Use the existing Scan and Perform Work infrastructure. At the Stage, scanning the empty Container opens the expected loading list with the printed Display ID and human-readable Display name together on each row. Lookups do not record packed contents. Let the crew fill the unit. The final verification pass is the last physical contents check before release. The designated checker then scans the Container and each removable Display physically on it. Match against authoritative contents. Keep the Container selected through rapid scans and preserve duplicate, missing, damaged, unreadable and unexpected evidence. Show the intended Container when known. Only an explicit physical removal clears a wrong item from the observed contents. Preserve that event and require a fresh scan into the correct unit. Never change permanent assignments.
+This clarifies the timing of the scan-each requirement for #423. Use the existing Scan and Perform Work infrastructure. At the Stage, scanning the empty Container opens the expected loading list with the printed Display ID and human-readable Display name together on each row. Lookups do not record packed contents. Let the crew fill the unit. The final verification pass is the last physical contents check before release. The designated checker then scans the Container and each removable Display physically on it. Match against authoritative contents. Keep the Container selected through rapid scans and preserve duplicate, missing, damaged, unreadable and unexpected evidence. Show the intended Container when known. A physical scan on the assigned container clears wrong placements on open units automatically. Record the removal and destination scan together. Explicit removal at the source remains optional and requires a later destination scan for credit. Never change permanent assignments.
 
 For a filled kit, the Captain scans its label and confirms the repacked kit as a whole. No cord or kit inventory item scans. Both flows support notes, explicit exception disposition, ending the check and reopening a held check. Ending a check never dispatches the unit. Partial stops on a shared trailer remain resumable. Require a reconciled final check, responsible operator and pickup spot before a separate Ready for Food Collection action. Reopening a check withdraws stale readiness. Verify Captain authority on the server and protect against duplicate releases and concurrent edits.
 
@@ -215,8 +215,168 @@ Workshop picks stay in Pick List. In Record Location the operator may explicitly
 
 ## Four scanner modes · December 29
 
-Choose Setup, Takedown, Pack or Inquiry once per scanner session. Keep the mode visible. Setup retains its contents workflow. Takedown captures temporary park locations only. Pack uses the existing online assignment, revision, Captain, kit, exception and release gates from Perform Work. Require selection on shared tasks. Inquiry uses read-only expected display names and IDs from active container assignments, plus expected kit materials when listed, regardless of scheduling. No location or packing write on inquiry. Use the Setup source-only deployment runbook following operator acceptance. No migration.
+Choose Setup, Takedown, Pack or Inquiry once per scanner session. Keep the mode visible. Setup retains its contents workflow. Takedown captures temporary park locations only. Pack uses the existing online assignment, revision, Captain, kit, exception and release gates from Perform Work. Require selection on shared tasks. Inquiry uses read-only expected display names and IDs from active container assignments, plus expected kit materials when listed, regardless of scheduling. No location or packing write on inquiry. Follow the release procedure below.
 
 ## Perform Work default · Captain assignments
 
 Match Setup's signed-in Captain workflow. On initial Takedown Work display, use the login's resolved captain_person_id when scheduled. Allow deliberate All scheduled work, other Captain, technician and unassigned choices. Retain the choice on refresh for that operator and season. Keep pickup visibility park-wide. This is a presentation filter only. There is no new access grant or notification delivery.
+
+## December 30 · Workshop Receiving is required
+
+Verify the physical rack and its packed contents at the park as part of packing and loading the trailer. Use the existing packing check and Ready for pickup release. A release records packing evidence and the pickup spot. It does not timestamp trailer departure.
+
+For shared units, choose Pause for next Stage after saved scans. Move the same physical container, record the new location in Takedown, and resume Pack at the next scheduled Stage. Keep the packing check open. Reopen is a correction command that resets prior scans. End the check and release only after all required contents are accounted for.
+
+At Food Collection select Record Location → Start Scanner → Trailer Loading. Scan each released Container or Kit once as loaded. Wait for the unit ID and load acknowledgement before scanning the next label. Refresh Takedown Work to see loaded units awaiting Workshop receipt. Duplicate scans are checked against the same season, container and packing revision. The existing #88 movement records the observed load on the return trailer. An unloaded or missed scan is never inferred from a Workshop receipt.
+
+For a missed packing check, select Verify now. Pack and Trailer Loading share the same season and container revision across Stages, operators and tablets. Wait for Saved, then Pause / Set Aside to keep partial checks without a load. Scan only missing or flagged displays. When a display was scanned elsewhere, place it on the assigned container and scan it there. No source visit or extra confirmation is required. Protect closed checks, loads and receipts for manager review. Preserve other checks and the audit history. A duplicate counts once. Only a complete, accurate manifest permits Verify and load. Stale tablets must rescan the container before continuing. Prior browser-only observations cannot be recovered.
+
+The server rechecks the current manifest, outstanding issues, conflicting placements and packing revision. Kits, empty manifests, active holds and already received units cannot use this exception. A valid load records the exact sorted display IDs on the existing #88 trailer movement with its operator and time. This provides loading evidence for the board and Workshop receipt without fabricating a Captain release, generating unloads or requiring an assignment. If a scan was missed, never record trailer departure or shelf placement by inference.
+
+At Workshop unloading, use Record Location → Start Scanner → Workshop Receiving for the correct show season. Scan each returning Container or Kit once. A valid release records arrival automatically. Leave Home and the unit identity prominent until the next scan. The material handler puts the unit away at the displayed Home. No confirmation tap, second scan or rack code entry is required. A repeat scan shows Home again without a duplicate receipt. A missing Home requires storage guidance. Never select Setup Return Empty for loaded returns.
+
+Inquiry displays assigned Home and last recorded location independently. Workshop receipt is the final routine movement in this workflow. Physical verification of a rack in the park and verification of its storage position in the Workshop are separate facts. Do not claim a shelf scan or reassign Home. Future location-first barcode verification remains separate.
+
+The first implementation requires connectivity. On a failed acknowledgement, reconnect and rescan to check the receipt. Leave pending queues on their original devices. The application uses #88 CONTAINER_MOVE at Workshop receiving with a TAKEDOWN | WORKSHOP_RECEIPT marker and the packing revision. It preserves packed contents and Home, suppresses pickup for the received revision and leaves completion evidence intact. A manager must document an exception when there is no valid packing release. Do not infer Food Collection scans or trailer departures. Food Collection staging reconciliation and offline receiving remain open.
+
+Before deployment, rehearse a packed Container and a Kit on a disposable clone. Verify simultaneous duplicate scans, missing release, authorization, missing Home, failed acknowledgement, unchanged contents, updated pickup list, unchanged completion and a later packing release. Test C003 across two operators and Stages. Scan 670, 729 and 739, then a wrong DISP:339. Pause and reopen on another tablet. Confirm 3 of 6 plus the unresolved wrong item, then check 339 on its assigned unit. Confirm the warning names C003. Scan DISP:339 on C012 without clearing C003 first. Expect 1 of 21, no confirmation and three unrelated checks retained on C003. Repeat with prior removal at C003. Test stale requests, duplicates and no load before explicit confirmation.
+
+For #503 apply Setup/Database/423_takedown_loader_progress.sql and Setup/Database/423_takedown_catalog.sql after the Phase 1 schema using the existing disposable preview migration option. The nullable task reference is restricted to audited loader observations, including unscheduled units. For live promotion use the #37 maintenance procedure with verified snapshot, migration and matching source after authorization. Rehearse rollback before promotion. Restore the matched snapshot before reopening on failed cutover. Preserve subsequent field events and reconcile them before any rollback after reopening.
+
+## Winter rack labels and storage verification · planned under #230 and #113
+
+Workshop receipt does not establish put-away. Provide a separate location-first workflow in Record Location. Scan the labeled rack location, then scan each Container or Kit placed there. Show the scanned location and assigned Home together. Default to verification. Report a match or mismatch without changing Home. Keep the active location conspicuous and allow changing or clearing it between racks.
+
+For deliberate relocation offer a separate authorized Move action. Show old and proposed Home before confirmation. Recheck current occupancy, side-by-side slots and stacking support at commit. The lower Container must support what is above it. Record operator, time, old and new placement. Never reassign Home on a mismatch alone.
+
+Before bulk printing, reconcile the label identifier with the canonical storage records and existing scanner and label services. Pilot a human-readable rack code and machine-readable identity on actual hardware. Verify shared slots, stacked holders, unknown labels and an occupied destination. Use the approved #88 / #113 compact LOC:<location_code> payload from the generated storage code. For example, a confirmed RC04-D-02 location encodes LOC:RC04-D-02. Record Location still needs the LOC reader and verification workflow.
+
+## Required Phase 2 controller accountability · December 30
+
+Reconcile every physical controller deployed in the park for the show year during technician pickup. Use existing CTRL labels and the permanent controller_id. Count each controller once, including multiple devices on one display and devices serving multiple displays. Review the season deployment roster against Controller Inventory, assignments and park observations. Surface missing deployment evidence and unexpected scans for review. A partial set of recorded moves cannot establish the denominator or certify completion.
+
+- Removable units have the Red Trailer as Home. Select the identified Red Trailer, then scan each physical controller as it is loaded. Show the active destination throughout. Reject or flag wrong-parent scans. Keep loaded, received at Workshop and stored distinct. Scan the Workshop floor LOC and the Red Trailer when parked. Show the resulting location chain for verified contents without changing their Home to the floor.
+- Use Controller Inventory's is_display_attached field to identify review candidates. This also covers normal storage or movement with a Display. For standalone displays, maintain an explicit permanent mount relationship to the physical host. Scan the host and each mounted controller QR in place. Confirm it remains attached, with no removal or Red Trailer transfer. Do not infer a mount from a wiring assignment. Support a combined Display and Container as one physical host. Follow its verified location through receipt and put-away.
+- An unscanned controller stays outstanding even when the host moves or arrives. A scan at the wrong host, a duplicate, a missing QR, a missing host, a repair diversion and an unexpected controller each need visible handling. Preserve who, when, season and scan evidence. No bulk completion from trailer arrival. Record corrections with history and require a documented resolution for exceptions.
+- Provide counts and drill-down by expected Stage, controller identity, expected host, last verified location and operator. Use distinct expected controllers for progress, list outstanding IDs separately from unexpected scans, and show pickup and Workshop arrival separately. Recheck a controller removed after verification. Test mixed trailer and mounted returns, duplicate/replayed scans, missing devices and movement between hosts.
+
+Implementation boundary. The #077 controller observation records a location only. Its constraint excludes simultaneous controller_id and container_id. The current state projection aliases current_location_code as Home. Neither proves a permanent mount, nested storage or a pickup check. Review the authoritative Red Trailer identity, Workshop floor location, mounted-device mapping and 2026 deployed roster with Controller Inventory before enabling this workflow. Reuse #88 history with governed parent and verification evidence. No controller reconciliation is implemented by the Workshop Receiving change.
+
+## Shared resource catalog and reusable Stage order
+
+Use one equipment catalog across systems. The existing ref.setup_resource identity and authorized catalog editor own names, types, active status and catalog notes. Setup and Takedown share the search, selection and management controls. Only task IDs, resource IDs, quantities, Required or Preferred and task-specific notes belong in Takedown assignments. A scheduled snapshot keeps the equipment list in effect at assignment. Replan to refresh it. These are requirements, not reservations. Future consumers should reference the same IDs without creating parallel lists or gaining catalog edit authority.
+
+Drag a reusable task before another row in the same Stage, drop in the open area to append, or use the arrows. Save the full Stage sequence even when filtered. Reject stale or incomplete order submissions. Keep annual dispatch order, scheduled dates, crew and previously issued instructions unchanged. Moving a task between Stages changes material relationships and is outside this ordering command.
+
+The disposable Setup preview marks documents and dialogs in orange and identifies test tabs. Confirm that the warning remains visible in Record Location and the Takedown catalog. Repeat a lift search, quantity change, removal, catalog reorder and reload before acceptance. Verify the ordinary production entry does not inject the preview warning.
+
+## Takedown catalog prerequisites
+
+Hold Ctrl or Shift before dragging the later task onto the task that must happen first. Both shortcuts are shown under Reorder. This saves a requirement without moving either row. The same gesture works in Setup. Links stay within their own catalog. Managers can also open a Takedown task, add prerequisites and notes, reorder the list for review, or remove a link and save. Reject cycles, self-links, duplicate prerequisites, inactive targets and stale revisions.
+
+Catalog edits apply when scheduled or rescheduled. The annual snapshot lists the requirements on scheduling cards and in Perform Work. Warn when a prerequisite is unscheduled or planned for a later shift. The warning does not change dispatch order, dates, completion or packing release. Same-shift order remains a crew decision. Verify Ctrl, Shift and plain drag in the disposable preview before live acceptance.
+
+## Pickup Stage selection
+
+On a checked unit the Captain or Manager checks the large Pickup Stage selector and taps Ready for pickup. A single scheduled Stage is preselected. For a shared unit with multiple scheduled Stages, choose the actual pickup Stage before release. Other Stages are available from the same list. A landmark is optional. Store the Stage name and any detail together in the existing pickup spot and show it in the park-wide queue. Selection alone never releases a unit, changes its assigned Home, or records a movement. Only a separate reason can reopen a check.
+
+Test a one-tap kit release without typing, an alternate Stage, a shared unit with no preselection, an optional landmark, and an empty reopen reason. Verify both Record Location and Perform Work.
+
+
+### Pickup List and return instructions
+
+Use Pickup List → Takedown · Packed returns for the selected season. The list defaults to Takedown from December 26 of that season. Setup asset links still open the empty-container request. Keep the two sets of instructions separate on screen and in print.
+
+- Collect ready kits and containers at the listed pickup spot and take them to Food Collection.
+- Scan each unit in Trailer Loading as it goes onto the trailer. Check that it moves from Ready for pickup to On return trailer, including when the loader completes missed verification.
+- Scan once in Workshop Receiving during unloading. Store at the displayed Home. The unit leaves the list. Returned to Home Location belongs only to Setup empty returns.
+
+Verify C071 appears once even if shared, loading moves it to the trailer section, and only receipt for the current packing revision clears it. Opening, switching and printing the lists must never record movements.
+
+### Wrong display in Pack
+
+Show the unexpected display and its assigned container directly below the scan field in Record Location and Perform Work. After physically removing it, tap Physically removed. No note is required or generated. The event retains operator, display, container, assignment, time and revision. Preserve valid checks and return focus to the scanner. Exception reporting, resolution and reopening still require notes. A scan at the assigned destination can still clear an earlier wrong placement.
+
+Reapply 423_takedown_loader_progress.sql on the disposable database before testing. On C001 with four valid scans, scan DISP:339. Verify C012 appears above the manifest, remove 339 with a blank note, and verify 4 of 18 remain after reopening.
+
+
+### Shared container stops on pause and rescan
+
+On Pause, keep the saved count by Stage and the next action visible until the operator closes the summary or resumes Pack. On rescan, show remaining locations before assignment selection. Keep packed assignments under Review completed stops while work remains. A packed Stage does not release the container or report task completion. When all displays match, finish the check and release separately.
+
+Use active included Setup tasks for the season, explicit display links first and scene links only when no explicit links exist. Count a display once. Mark unscheduled stops and ask the Captain about missing or ambiguous assignments. Never route by label prefix. Multiple scheduled destinations are choices, with no assumed route order. The selected Stage identifies the current packing assignment, not a recorded physical move.
+
+Reapply the loader progress migration. Test one completed Stage, a remaining scheduled Stage, an unscheduled Stage, missing assignments, resuming at the current Stage, and the final stop. Pause and rescan must preserve checks and never write a movement.
+
+### First scan of a partially packed container
+
+During Takedown, scan the container to see Not ready for pickup, the checked count, remaining assigned locations, and any unscheduled or unclear stops. Pack, Takedown, Setup, Inquiry, Trailer Loading and Workshop Receiving use the same Stage rules. A location scan alone does not mean a container was packed or released.
+
+- In Takedown, confirm the actual park location even if it differs from the planned stop. Saved display checks stay with the unit. From Setup, choose Record current location in Takedown for a park move.
+- After a physical scan, authorized packing staff can use Resume Packing from the location screen. Cancel / Scan next clears the pending selection. Manual search does not authorize Pack.
+- Inquiry only shows the evidence. Trailer Loading still requires verification or release. Workshop exceptions still require manager authorization. Never use a cached route for offline directions.
+
+Test with partial, released and outbound units. Confirm a park move leaves the packing revision intact and warnings clear on the next scan. Check the shared unit selector after Resume Packing.
+
+### Inquiry location evidence
+
+When only the scan timestamp is available, show “Previous scan recorded — location unknown” and the date and time. Prefer the available location note, Stage or GPS coordinates. Keep Home separate. A lookup failure is distinct from having no recorded location. This display change does not rewrite historical movements.
+
+Count the remaining assigned locations when several scheduled choices exist. Reserve assignment selection prompts for the actual Pack selector. Show the Workshop manager instruction separately from the exception reason.
+
+### Park Staging location choices
+
+Start Scanner, select Takedown · Park Staging and scan the container. Under Current Stage, choose the actual Stage from the shared Stage catalog. An optional note can describe the exact spot. GPS coordinates and a manual location remain available independently. Review and confirm the move. Choosing a Stage here records location evidence only and does not deliver or unpack the container.
+
+Do not populate Park Staging with GIS electrical waypoints or offer nearby receptacles as drop locations. If the catalog is unavailable use GPS or a note. The Setup reference picker keeps its existing GIS behavior. Check the disposable banner clears the record buttons.
+
+### Last recorded Stage in the packing stops
+
+Highlight the matching row and label it Last recorded Stage in the shared packing summary. Selected assignment identifies the task the operator opened. Selecting a task, pausing and resuming must never change the physical location. Read the last movement event selected by the container state, including offline ordering. Require an unambiguous Stage from the Park Staging selector. GPS alone, a free-text note or a later transfer must not carry an old highlight forward. Preserve the packed counts and completed status.
+
+Reapply the loader progress migration in the disposable preview. Record two different Stages and then a GPS-only move. Confirm that only the matching stop is highlighted and the final scan shows no stale marker.
+
+## Interim Workshop loading permission for the 2026 show
+
+After the loader progress and catalog migrations, apply Setup/Database/423_takedown_scan_pick.sql. Check for a unique active Mark Hayon account mapped to an active person with existing movement permission. A missing or ambiguous mapping raises a warning and creates no grant. Verify as the deployment owner before field use.
+
+```sql
+SELECT s.season_year, p.first_name, p.last_name, g.enabled, c.can_move_setup_assets
+FROM ops.takedown_scan_picker g JOIN ops.setup_session s USING(setup_session_id)
+JOIN ref.person p ON p.person_id=g.person_id AND p.active_flag AND p.directus_user_id=g.account_id
+JOIN public.directus_users u ON u.id=g.account_id AND u.status='active'
+CROSS JOIN LATERAL ref.setup_browser_capabilities(u.email) c
+WHERE s.season_year=2026;
+```
+
+Expect one row for Mark with both flags true. The grant follows the account and person for this season. To retire the shortcut, set enabled=false for that pair and session. Reapplying the migration preserves revocation. Managers retain their existing authority. No scheduling or Manager access is granted.
+
+Use Pick List → Takedown → Workshop → Start Scanning. With the scanner online, scan an unscheduled container or kit recorded as returned with a linked Stage. Cancel writes nothing. Scan again and tap Add & Pick for the destination. Check for one In transit row and one movement. The heading separates Scheduled Demand, Manual Override and Material Handler Override. Mark's row shows his name. A later manager revision counts as Manual Override. Manager testing alone cannot verify Mark's grant.
+
+Training, manual entry, offline scans, special holds, prior overrides, packing checks, Sunday and uncertain location require the normal workflow or review. Never add the same unit twice. Check rejected users, conflicting changes and repeat scans. The server rechecks authorization and demand during confirmation and uses the existing movement and audit history in the same transaction.
+
+For a disposable check, keep the required Manager preview login and pass Setup/Acceptance/423_workshop_scan_pick_preview.sql in ValidationPaths. It checks the actual mapped movement actor and grant in a read-only transaction and reports an eligible Workshop label if available. A confirmed scan from the Manager browser counts as Manual Override. Only the designated account produces Material Handler Override. Never infer eligibility from the assigned Home alone.
+
+While scanning, verify all three source totals remain visible. Cancel must leave Containers picked unchanged. Add & Pick must increase the current In transit count once without stopping the scanner. Check the destination and source on the row.
+
+Use the status counts to filter Takedown on the Pick List. During scanning, View in transit and Show all leave the scanner running. In transit follows Workshop picks. In All material, Verify location starts collapsed and remains on the printed list. Verify location reflects uncertain current movement evidence. A destination or an old note alone cannot authorize a Workshop pick.
+
+## Confirm an old Setup location at the Workshop
+
+For the 2026 show only, a manager or enabled Workshop scan picker with movement access can confirm a scheduled Verify location unit when physically loading it. Require an online Workshop scan, a pre-December 24 Setup observation, exactly one scheduled Stage, no later movement evidence, no Takedown activity, no protected hold and no override. Review the destination before tapping Confirm Workshop & Pick. Cancel leaves the unit unchanged. Physical confirmation is the new evidence. No return to the assigned rack is inferred.
+
+The seven-argument scan command rechecks the Stage and locked state. The ordinary #88 pick disallows these old movement states, so this narrow path writes one audited PICKED event with WORKSHOP as its source and updates the same current-state row atomically. It creates no override or synthetic return. The six-argument path retains Add & Pick. Verify the scheduled source remains unchanged and a repeat scan reports Already in transit. For an ineligible record, ask the manager to verify the physical location.
+
+## Park staging without a scheduled task
+
+Record Location → Takedown accepts a physical Stage independently of scheduling. Selecting a Stage alone saves nothing. Scan the container or kit, review the label and chosen Stage together, then confirm. If the Stage is selected first, the panel prompts for a scan. The same location-only writer handles both entry orders.
+
+Check Packing shows the last recorded Stage in the heading, with the scheduled task separately identified. Test Food Collection followed by an unscheduled Triangle observation with GPS off. Verify saved scans survive, the physical heading follows the move, and the work assignment is unchanged. Confirm the pickup Stage explicitly when the assigned and recorded Stages differ. Packing authorization and release controls remain in force.
+
+## Change mode without stopping the handheld scanner
+
+Use Change Mode while the scanner is running. Cancel keeps the current job. Finish or clear a pending location before changing jobs. The preselection dropdown remains available when the scanner is off. Mode selection never submits a movement.
+
+After a confirmed physical park scan, tap Pack this unit, Move to another Stage, or scan the next unit. To move during Pack, pause and tap Move to another Stage. Confirm the new Stage before resuming. These actions reuse the same physical label only for park moves and Pack. They do not carry the label into Trailer Loading or Workshop Receiving. Manual entry, offline queues and training do not grant access to these shortcuts.
+
+Disposable test route for C002: Food Collection → Triangle → Welcome Area → Food Collection. Check the recorded Stage at each stop, retain display scans, finish packing and release. Close Pack, change to Trailer Loading and check that nothing loads before a new physical scan. Keep the existing hold and verification workflow for incomplete units.

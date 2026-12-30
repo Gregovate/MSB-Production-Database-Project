@@ -268,6 +268,35 @@ def api_setup_container_contents() -> Response:
     return jsonify(container=contents)
 
 
+@setup_movement_api.route("/api/setup/movements/takedown-scan-pick/<int:cid>", methods=["GET","POST"])
+def takedown_scan_pick(cid: int):
+    """Preview a missing Workshop request or confirm exactly one scanned pick."""
+    if request.method == "POST":
+        require_setup_command()
+    _, email, _ = require_movement_operator()
+    verify = request.args.get("intent") == "verify-workshop"
+    if request.method == "GET":
+        year = positive_int(request.args.get("season_year"), "season_year")
+        response = jsonify(offer=repo().scan_pick(email, year, cid, verify=verify))
+    else:
+        data = json_body()
+        if verify and data.pop("confirm_workshop", None) is not True:
+            raise SetupCommandError("Confirm physical presence at the Workshop first.")
+        if (set(data) != {"operation","season_year","stage_id","client_event_id","device_id",
+                          "capture_method","captured_operator_email"}
+                or data["operation"] != "TAKEDOWN" or data["capture_method"] != "HID_SCAN"
+                or type(data["stage_id"]) is not int or type(data["season_year"]) is not int
+                or not isinstance(data["device_id"],str) or not data["device_id"].strip()
+                or str(data["captured_operator_email"]).lower() != email.lower()):
+            raise SetupCommandError("Check the Workshop scan and signed-in operator.")
+        movement = repo().scan_pick(email, data["season_year"], cid,
+            positive_int(data["stage_id"], "stage_id"),
+            required_uuid(data["client_event_id"], "client_event_id"), data["device_id"], verify=verify)
+        response = jsonify(movement=movement)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 def _authorize_takedown_pick(payload, email):
     """Only a current Workshop request or exact retry may enter #88 as PICKED."""
     from setup_scheduling_board_repository import SetupSchedulingBoardRepository
@@ -334,6 +363,9 @@ def api_setup_movement_record() -> tuple[Response, int] | Response:
     season_year = positive_int(payload.get("season_year"), "season_year")
     asset_type = normalize_asset_type(payload.get("asset_type"))
     asset_id = positive_int(payload.get("asset_id"), "asset_id")
+    # Only the dedicated command may issue a loaded receipt.
+    if any(tag in str(payload.get("notes") or "").upper() for tag in ("WORKSHOP_RECEIPT", "TRAILER_LOAD")):
+        raise SetupCommandError("Use Trailer Loading or Workshop Receiving.")
     td_pick = payload.get("movement_action") == "TAKEDOWN_PICK"
     if td_pick:
         payload = _authorize_takedown_pick(payload,email)
@@ -485,7 +517,14 @@ def movement_database_error(exc: psycopg2.Error) -> tuple[Response, int]:
 @setup_movement_api.get("/api/setup/container-pickups")
 def api_setup_container_pickups():
     require_reader()
-    response = jsonify(repo().pickup_list(positive_int(request.args.get("season_year"), "season_year")))
+    year = positive_int(request.args.get("season_year"), "season_year")
+    operation = request.args.get("operation", "SETUP")
+    if operation == "TAKEDOWN":
+        response = jsonify(units=repo().takedown_pickups(year))
+    elif operation == "SETUP":
+        response = jsonify(repo().pickup_list(year))
+    else:
+        raise SetupCommandError("Choose Setup or Takedown.")
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -514,3 +553,60 @@ def api_setup_container_pickup_record():
             return jsonify(error="Pickup retry has different data; reload before submitting"), 409
         raise
     return jsonify(pickup_event_id=event_id), 201
+
+
+@setup_movement_api.route("/api/setup/movements/trailer/<int:cid>/scan", methods=["POST"])
+def api_loader_scan(cid):
+    """Persist one scanner observation against the current shared packing revision."""
+    require_setup_command()
+    _, email, _ = require_movement_operator()
+    data = json_body()
+    if (set(data) != {"season_year", "revision", "display_id", "action", "capture_method"}
+            or data["capture_method"] not in ("HID_SCAN", "CAMERA_SCAN")
+            or data["action"] not in ("SCAN", "REMOVE")
+            or any(type(data[k]) is not int or not 0 <= data[k] <= 2147483647
+                   for k in ("season_year", "revision", "display_id"))
+            or not data["display_id"] or not data["season_year"] or not 0 < cid <= 2147483647):
+        raise SetupCommandError("Check the scan and container revision.")
+    return jsonify(unit=repo().save_loader_scan(data["season_year"], cid, email, data["revision"],
+                                                data["display_id"], data["action"]))
+
+
+@setup_movement_api.route("/api/setup/movements/trailer/<int:cid>", methods=["GET", "POST"], defaults={"loading": True})
+@setup_movement_api.route("/api/setup/movements/workshop/<int:cid>", methods=["GET", "POST"])
+def api_workshop_receiving(cid, loading=False):
+    """Separate loaded receipt from Setup's Return Empty and from final put-away."""
+    if request.method == "POST":
+        require_setup_command()
+    _, email, access = require_movement_operator()
+    manager = bool(access.get("can_manage_setup"))
+    if request.method == "POST":
+        data = json_body()
+        keys = {"season_year","client_event_id","capture_method","device_id","revision","home","exception"}
+        verified_ids = None
+        if loading and "verified_display_ids" in data:
+            keys.add("verified_display_ids")
+            verified_ids = data["verified_display_ids"]
+            if (not isinstance(verified_ids,list) or not verified_ids
+                    or any(type(i) is not int or i <= 0 for i in verified_ids)
+                    or len(set(verified_ids)) != len(verified_ids)):
+                raise SetupCommandError("Scan every assigned Display exactly once.")
+        if set(data) != keys or data["capture_method"] not in ("HID_SCAN","CAMERA_SCAN"):
+            raise SetupCommandError("Scan a physical Container or Kit.")
+        if type(data["revision"]) is not int or not isinstance(data["exception"], str):
+            raise SetupCommandError("Invalid Workshop review.")
+        exception = data["exception"].strip()
+        if loading and exception:
+            raise SetupCommandError("Trailer loading requires a packing release.")
+        if exception and (not manager or len(exception) > 250 or len(exception) < 5):
+            raise SetupCommandError("Manager exception requires a reason (5–250 characters).")
+        unit = repo().receive_workshop(
+            positive_int(data["season_year"],"season_year"), cid, email,
+            required_uuid(data["client_event_id"],"client_event_id"), data["capture_method"],
+            optional_text(data["device_id"]), data["revision"], data["home"], exception, loading=loading,
+            verified_ids=verified_ids)
+    else:
+        unit = repo().receiving_unit(positive_int(request.args.get("season_year"),"season_year"), cid)
+    response = jsonify(unit=unit, manager=manager)
+    response.headers["Cache-Control"] = "no-store"
+    return response

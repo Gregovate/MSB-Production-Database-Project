@@ -158,6 +158,14 @@
   function cachedPickValidation(identity) {
     const item = findDemand(identity.asset_type, identity.asset_id);
     if (!item) {
+      const unit = bridge()?.takedown && identity.asset_type === 'CONTAINER' &&
+        bridge().readiness()?.items?.find(u => Number(u.container_id) === Number(identity.asset_id));
+      if (unit) {
+        const reason = {VERIFY:'Verify location · confirm with a manager before loading',
+          HOLD:'On hold · do not load', PARK:'Recorded in park', IN_TRANSIT:'Already in transit',
+          IN_PLACE:'Already at Stage', SHARED:'Shared stops · manager review required'};
+        return {ok:false,kind:'warning',message:identity.identity+' · '+(reason[unit.route] || 'Check Workshop eligibility')};
+      }
       return {ok: false, kind: 'warning', message: identity.identity + ' — NOT ON CURRENT PICK LIST'};
     }
     if (bridge().itemDelayed(item)) {
@@ -327,6 +335,86 @@
     }
   }
 
+  // Never queue an override. A fresh server decision is required at both taps.
+  let scanOfferPending = false;
+  function chooseScanPick(offer) {
+    return new Promise(resolve => {
+      const dialog = document.createElement('dialog');
+      dialog.style.cssText = 'width:min(460px,88vw);padding:18px;border-radius:12px;background:#112036;color:white;border:1px solid #90caff';
+      let choice = null;
+      function line(tag, text) {
+        const el = document.createElement(tag);
+        el.textContent = text;
+        dialog.append(el);
+        return el;
+      }
+      const code = 'C' + String(offer.container_id).padStart(3,'0');
+      line('h2',offer.verify_workshop ? code+' · Scheduled · Verify location' : 'Add '+code+' to the Pick List?');
+      line('p',offer.description);
+      if (offer.verify_workshop) line('p','Is this unit physically at the Workshop and being loaded now? The previous location is from Setup. This records the pick and keeps the scheduled destination.');
+      else line('p','Confirm only if you are loading this unit for the park now. This records the pick.');
+      function button(label, id) {
+        const b = line('button',label);
+        b.type = 'button';
+        b.style.cssText = 'width:100%;min-height:58px;margin:6px 0;font-size:18px;color:white;background:' + (id ? '#15643d' : '#49566a');
+        b.onclick = () => { choice = id; dialog.close(); };
+        return b;
+      }
+      for (const stage of offer.stages) button((offer.verify_workshop ? 'Confirm Workshop & Pick · ' : 'Add & Pick · ') + stage.stage_name,stage.stage_id);
+      const cancel = button('Cancel',null);
+      cancel.autofocus = true;
+      dialog.onclose = () => { dialog.remove(); resolve(choice); };
+      document.body.append(dialog);
+      dialog.showModal();
+      cancel.focus();
+    });
+  }
+
+  async function offerScanPick(identity, method) {
+    const id = Number(identity.asset_id);
+    const unit = () => bridge()?.readiness?.()?.items?.find(u => Number(u.container_id) === id);
+    const verify = unit()?.route === 'VERIFY';
+    const eligible = () => active && !atWest && !trainingMode && navigator.onLine &&
+      scanPoint.value === 'WORKSHOP' && seasonSelect.value === '2026' && bridge()?.takedown &&
+      method === 'HID_SCAN' && identity.asset_type === 'CONTAINER' &&
+      !queuedPickKeys.has(assetKey('CONTAINER',id)) &&
+      (verify ? unit()?.route === 'VERIFY' : !unit());
+    if (!eligible()) return false;
+    if (scanOfferPending) return true;
+    scanOfferPending = true;
+    const url = '../api/setup/movements/takedown-scan-pick/' + id + (verify ? '?intent=verify-workshop' : '');
+    let submitted = false;
+    try {
+      const command = movementPayload(identity,method);
+      const preview = await fetch(url+(verify?'&':'?')+'season_year=2026',{cache:'no-store'});
+      if (!preview.ok) throw new Error();
+      const {offer} = await preview.json();
+      if (!offer || Boolean(offer.verify_workshop) !== verify || offer.container_id !== id || !offer.stages?.length || !eligible()) return false;
+      const stage_id = await chooseScanPick(offer);
+      if (!stage_id || !eligible()) {
+        setFeedback('ready',identity.identity+' · Cancelled · scan next');
+        return true;
+      }
+      const {client_event_id,device_id,captured_operator_email,capture_method,season_year} = command;
+      submitted = true;
+      const response = await fetch(url,{method:'POST',cache:'no-store',
+        headers:{'Content-Type':'application/json','X-MSB-Setup-Command':'1'},
+        body:JSON.stringify({...(verify?{confirm_workshop:true}:{}),operation:'TAKEDOWN',stage_id,client_event_id,device_id,
+          captured_operator_email,capture_method,season_year})});
+      const {movement} = await response.json();
+      if (!response.ok || !movement?.setup_movement_event_id || movement.asset_id !== id ||
+          movement.asset_type !== 'CONTAINER' || movement.movement_action !== 'PICKED') throw new Error();
+      setFeedback('success',identity.identity+(verify?' · Workshop confirmed and picked for park transport':' · Added and picked for park transport'));
+      await bridge().reload().catch(() => setFeedback('warning',identity.identity+' · Picked · refresh list'));
+    } catch (error) {
+      setFeedback('warning',identity.identity + (submitted ? ' · Pick unconfirmed · refresh before retrying' :
+        ' · Unable to check Workshop permission · ask a manager'));
+    } finally {
+      scanOfferPending = false;
+    }
+    return true;
+  }
+
   async function recordPick(identity, captureMethod) {
     let validation = cachedPickValidation(identity);
     // A picker may keep this page open while live demand/container membership
@@ -341,6 +429,7 @@
       }
     }
     if (!validation.ok) {
+      if (await offerScanPick(identity, captureMethod)) return;
       setFeedback(validation.kind, validation.message);
       return;
     }
@@ -471,7 +560,7 @@
     const submitted = String(raw || '').trim();
     resetScanEntry();
 
-    if (!active) return;
+    if (!active || scanOfferPending) return;
     if (atWest) {
       // Return keyboard focus to HID capture after a manual Enter.
       manualInput.blur();
@@ -507,6 +596,12 @@
 
   function captureKeydown(event) {
     if (!active || event.defaultPrevented || event.isComposing) return;
+    // Scanner suffixes must never activate a focused destination button.
+    if (scanOfferPending && (event.key === 'Enter' || event.key.length === 1)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (isEditableTarget(event.target)) return;
 

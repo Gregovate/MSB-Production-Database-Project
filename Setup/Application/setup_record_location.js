@@ -3,7 +3,7 @@
 
   const el = (id) => document.getElementById(id);
   const manualInput = el('movement-manual-input');
-  const manualGo = el('movement-manual-go');
+  const manualForm = el('movement-manual-form');
   const searchInput = el('movement-search-input');
   const searchGo = el('movement-search-go');
   const searchResults = el('movement-search-results');
@@ -57,6 +57,8 @@
 
   let access = null;
   let referenceSet = null;
+  let setupReferenceStatus = '';
+  let stageRequest = 0;
   let latestPosition = null;
   let watchId = null;
   // One explicit mode per run. Lock it while an asset is under review.
@@ -133,6 +135,10 @@
     movementMode.disabled = scannerActive || Boolean(cameraStream) || Boolean(pendingIdentity) || recording || reviewing;
     el('active-mode').textContent = movementMode.value
       ? modeNames[movementMode.value].toUpperCase() + ' · ' + seasonYear() : '';
+    el('mode-preselect').hidden = scannerActive;
+    el('running-mode').hidden = !scannerActive;
+    el('current-job').textContent = parkStaging() ? 'Takedown · Park Staging' : modeNames[movementMode.value] || '';
+    el('change-mode').disabled = Boolean(pendingIdentity) || recording || reviewing;
     if (!identityTitle) return;
     if (scannerActive && pendingIdentity) {
       identityTitle.textContent = pendingIdentity.identity + ' — location pending';
@@ -374,24 +380,45 @@
             && cached.data.points.length) referenceSet = cached.data;
       } catch (_ignore) { /* Invalid cache is not authoritative. */ }
     }
-    populateReferenceSelect();
     if (!referenceSet) {
-      referenceStatus.textContent = 'CURRENT GIS DROP LOCATIONS UNAVAILABLE: '
+      setupReferenceStatus = 'CURRENT GIS DROP LOCATIONS UNAVAILABLE: '
         + (failure?.message || 'No accepted reference cache')
         + '. Do not substitute a stale waypoint. Existing manual note/GPS evidence remains available.';
-      return;
-    }
-    referenceStatus.textContent = 'Reference set ' + referenceSet.version
+    } else setupReferenceStatus = 'Reference set ' + referenceSet.version
       + ' · ' + referenceSet.points.length + ' waypoints · ' + source
       + (source.startsWith('offline') ? ' · CACHED / freshness not verified' : '')
       + '. Saved GPS and named movement evidence remain separate.';
+    // A late GIS response must never replace the operator's Stage selection.
+    if (!parkStaging()) populateReferenceSelect();
   }
 
   function referencePoints() {
     return Array.isArray(referenceSet && referenceSet.points) ? referenceSet.points : [];
   }
 
+  // Park Staging uses the shared Stage catalog, never electrical waypoints.
+  // Keep coordinate evidence independent of the operator's named location.
+  async function loadParkStages() {
+    const request = ++stageRequest;
+    knownReference.innerHTML = '<option value="">Loading Stages…</option>';
+    referenceStatus.textContent = 'Loading park Stages…';
+    try {
+      const data = await apiJson('../api/setup/stages', {cache:'no-store'});
+      if (request !== stageRequest || !parkStaging()) return;
+      const names = new Set((data.stages || []).map(s=>s.stage_name?.trim()).filter(Boolean));
+      if (!names.size) throw new Error('No Stages');
+      knownReference.innerHTML = '<option value="">Choose the current Stage</option>';
+      for (const name of names) knownReference.appendChild(new Option(name,name));
+      referenceStatus.textContent = 'Select the actual Stage or enter a location below.';
+    } catch (_) {
+      if (request !== stageRequest || !parkStaging()) return;
+      knownReference.innerHTML = '<option value="">Stages unavailable · use GPS or a note</option>';
+      referenceStatus.textContent = 'Stage list unavailable. Confirm GPS or enter the location.';
+    }
+  }
+
   function populateReferenceSelect() {
+    referenceStatus.textContent = setupReferenceStatus;
     knownReference.innerHTML = '<option value="">No named location confirmed</option>';
     referencePoints().forEach(function (point) {
       const option = document.createElement('option');
@@ -429,7 +456,7 @@
   }
 
   function rankedReferences(snapshot) {
-    if (!snapshot) return [];
+    if (!snapshot || parkStaging()) return [];
     return referencePoints().map(function (point) {
       return {
         name: point.name,
@@ -467,7 +494,7 @@
       ? 'Nearest: ' + ranked.map(function (item) {
           return item.name + ' ' + item.distance_ft.toFixed(0) + ' ft';
         }).join(' · ')
-      : 'Raw GPS fix available; no named reference set is loaded.';
+      : parkStaging() ? 'GPS fix available. Choose a Stage if known.' : 'Raw GPS fix available; no named reference set is loaded.';
 
     gpsCandidateButtons.innerHTML = '';
     ranked.forEach(function (item, rank) {
@@ -522,6 +549,9 @@
   }
 
   function destinationNote() {
+    if (parkStaging()) {
+      return [knownReference.value,locationNote.value].map(v=>String(v||'').trim()).filter(Boolean).join(' · ') || null;
+    }
     return String(locationNote.value || '').trim()
       || String(knownReference.value || '').trim()
       || null;
@@ -575,6 +605,31 @@
     };
   }
 
+  // Selecting a Stage is evidence for the next scan, never a move on its own.
+  // Both review buttons use the same confirmation and the same movement writer.
+  // Keep the Stage and its review action above the fixed record bar. A long
+  // packing history must not take over the viewport during a park move.
+  function showParkControls() {
+    if (!parkStaging() || !pendingIdentity || reviewing || recording) return;
+    const top = document.querySelector('.compact-status-shell')?.offsetHeight || 0;
+    const target = knownReference.closest('label') || knownReference;
+    window.scrollBy(0, target.getBoundingClientRect().top - top - 16);
+  }
+
+  function renderParkStep() {
+    const stage = knownReference.value;
+    const panel = el('park-next');
+    panel.hidden = !parkStaging() || !stage;
+    if (panel.hidden) return;
+    const button = el('park-review');
+    button.hidden = !pendingIdentity;
+    button.disabled = recordHere.disabled;
+    button.textContent = recordHere.textContent;
+    el('park-next-text').textContent = pendingIdentity
+      ? pendingIdentity.identity + ' → ' + stage + ' · Location only. No scheduled task required.'
+      : stage + ' selected. Scan the Container or Kit now, or type its label above and press Enter or tap Use. Nothing recorded yet.';
+  }
+
   function renderRecordReadiness() {
     if (!recordHere || !reviewLocation) return;
     if (!pendingIdentity) {
@@ -582,6 +637,7 @@
       recordHere.textContent = trainingMode ? 'Choose a location first' : 'Choose a location first';
       reviewLocation.className = 'review-location blocked';
       reviewLocation.textContent = 'Location needed — scan or choose an asset first.';
+      renderParkStep();
       return;
     }
 
@@ -610,6 +666,7 @@
       reviewLocation.textContent = evidence.detail;
       recordHere.textContent = 'Choose a location first';
     }
+    renderParkStep();
   }
 
   function gpsPayload() {
@@ -627,6 +684,7 @@
   }
 
   function referenceProvenanceNote() {
+    if (parkStaging()) return knownReference.value ? 'park_stage=' + knownReference.value : null;
     const version = referenceSet && referenceSet.version ? referenceSet.version : null;
     const reference = String(knownReference.value || '').trim() || null;
     if (!version && !reference) return null;
@@ -784,7 +842,25 @@
     }
   }
 
+  // Keep the current scan's packing evidence separate from movement controls.
+  // A cached context must never send a crew to a stale stop.
+  const packingPanel = el('packing-progress');
+  function packingNotice(pack) {
+    if (!pack) return '';
+    const id = n => 'C' + String(n).padStart(3,'0');
+    if (pack.kit) return '<p><strong>' + id(pack.container_id) +
+      ' · Not ready for pickup</strong> · Check the kit in Pack with the Captain.</p>';
+    return packingStops(pack,null,[],d => pack.seen.includes(d) &&
+      !(pack.holds||[]).some(h=>h.id===d),escapeHtml,id).html;
+  }
+
+  function clearPackingPanel() {
+    packingPanel.hidden = true;
+    packingPanel.textContent = '';
+  }
+
   function clearPending() {
+    clearPackingPanel();
     selectionGeneration += 1;
     contentsDecision = null;
     identifyRemaining = false;
@@ -1422,30 +1498,43 @@
   }
 
   const tool = el('container-tool');
-  const modeNames = {normal:'Setup', park:'Takedown', pack:'Pack', inquiry:'Inquiry'};
-  const isTool = () => ['pack','inquiry'].includes(movementMode.value);
+  const modeNames = {normal:'Setup', park:'Takedown', pack:'Pack', load:'Trailer Loading', receive:'Workshop Receiving', inquiry:'Inquiry'};
+  const isTool = () => ['pack','inquiry','load','receive'].includes(movementMode.value);
   const canPack = () => access && (access.can_manage_setup || access.role_name === 'Production Crew'
     || access.policy_names?.includes('Production Crew'));
-  function modeAllowed() {
-    if (movementMode.value === 'inquiry') return Boolean(access?.can_read_setup || access?.can_move_setup_assets);
-    if (movementMode.value === 'pack') return canPack() && !trainingMode;
+  function modeAllowed(mode = movementMode.value) {
+    if (mode === 'inquiry') return Boolean(access?.can_read_setup || access?.can_move_setup_assets);
+    if (['load','receive'].includes(mode)) return access?.can_move_setup_assets && !trainingMode;
+    if (mode === 'pack') return canPack() && !trainingMode;
     return Boolean(access?.can_move_setup_assets);
   }
 
   // Lookup and Pack share label capture only. Neither calls the movement writer or queue.
   async function containerTool(identity, captureMethod) {
+    const loading = movementMode.value === 'load';
+    const receiving = movementMode.value === 'receive';
     const inquiry = movementMode.value === 'inquiry';
     if (identity.asset_type !== 'CONTAINER') return setFeedback('blocked','Scan a Container or Kit first.');
     if (!navigator.onLine) return setFeedback('blocked','Reconnect to read current assignments.');
     if (!inquiry && !['HID_SCAN','CAMERA_SCAN'].includes(captureMethod)) {
-      return setFeedback('blocked','Pack requires a Container scan. Use Inquiry for manual lookup.');
+      return setFeedback('blocked',(loading || receiving) ? 'Scan the physical Container or Kit.' : 'Pack requires a Container scan. Use Inquiry for manual lookup.');
     }
     const id = identity.asset_id, year = seasonYear(), esc = escapeHtml;
     const code = n => 'C' + String(n).padStart(3,'0');
     const get = q => tool.querySelector(q);
-    const fields = get('[data-fields]'), error = get('[role=alert]'), close = get('[data-close]');
+    const fields = get('[data-fields]'), error = get('p[role=alert]'), close = get('[data-close]');
     const title = get('h2');
     const session = {busy:false};
+    // A paused Pack can carry its real label to a new location review only.
+    // Closing a dialog never submits a movement or a trailer command.
+    if (movementMode.value === 'pack' && scannerActive && modeAllowed('park')) {
+      session.moveToStage = () => {
+        if (!current() || session.busy || !scannerActive || !modeAllowed('park')) return;
+        session.moveRequested = true;
+        tool.close();
+      };
+    }
+    setFeedback("ready", "Checking " + code(id) + "…");
     reviewing = true;
     renderScannerLayoutState();
     fields.onclick = fields.onkeydown = null;
@@ -1459,19 +1548,229 @@
     const generation = ++selectionGeneration;
     const current = () => tool.open && generation === selectionGeneration;
     tool.onclose = () => {
+      session.stopVideo?.();
       reviewing = false;
       manualInput.value = '';
       renderScannerLayoutState();
       restoreScannerCapture();
-      setFeedback('ready', modeNames[movementMode.value] + ' · scan a Container or Kit');
+      if (session.moveRequested && generation === selectionGeneration && scannerActive) {
+        void continueWithLabel('park',identity,captureMethod);
+        return;
+      }
+      // Show "scan next" only once the dialog has released keyboard capture.
+      if (session.message && (loading || receiving)) el('workshop-home').hidden = false;
+      setFeedback('ready', session.message || modeNames[movementMode.value] + ' · scan a Container or Kit');
     };
     tool.showModal();
     try {
+      if (receiving || loading) {
+        const endpoint = '../api/setup/movements/' + (loading ? 'trailer/' : 'workshop/') + id;
+        const {unit, manager} = await apiJson(endpoint + '?season_year=' + year);
+        if (!current()) return;
+        if (unit.container_id !== id) throw new Error('Container identity mismatch. Scan again.');
+        title.textContent += ' · ' + unit.description;
+        // The physical scan records arrival. Keep the destination visible for the handler.
+        const showHome = (saved, duplicate) => {
+          const output = el('workshop-home');
+          if (loading) {
+            const label = duplicate ? 'Already loaded' : 'Loaded on return trailer';
+            output.innerHTML = '<div>' + esc(code(id)) + ' · ' + esc(saved.description) +
+              '</div><strong>' + label + '</strong><div>Scan next</div>';
+            session.message = code(id) + ' · ' + label + ' · scan next';
+            tool.close();
+            return;
+          }
+          const status = duplicate ? 'Already received' : 'Received at Workshop';
+          output.innerHTML = '<div>' + esc(code(id)) + ' · ' + esc(saved.description) + '</div>' +
+            '<strong>' + (saved.home ? 'Home · ' + esc(saved.home) : 'Home missing · ask Manager') +
+            '</strong><div>' + status + ' · scan next</div>';
+          session.message = code(id) + ' · ' + status + ' · scan next';
+          tool.close();
+        };
+        if (loading) {
+          if (unit.received) throw new Error('Already received at Workshop. Check the unit.');
+          if (unit.trailer_loaded) return showHome(unit, true);
+        } else if (unit.received) return showHome(unit, true);
+        fields.textContent = loading ? 'Recording trailer load…' : 'Recording Workshop arrival…';
+        const eventId = uuid();
+        const receive = async (exception, verified_display_ids) => {
+          if (session.busy || !current()) return;
+          session.busy = close.disabled = true;
+          try {
+            if (!navigator.onLine || trainingMode || !modeAllowed()) throw new Error('Live receiving unavailable.');
+            const result = await apiJson(endpoint, {
+              method:'POST', headers:{'Content-Type':'application/json','X-MSB-Setup-Command':'1'},
+              body:JSON.stringify({season_year:year, client_event_id:eventId, capture_method:captureMethod,
+                device_id:deviceId(), revision:unit.revision, home:unit.home, exception, verified_display_ids})
+            });
+            if (!result.unit?.[loading ? 'trailer_loaded' : 'received'] || result.unit.container_id !== id) throw new Error('Transfer unconfirmed. Rescan.');
+            showHome(result.unit, false);
+          } catch (err) {
+            fields.textContent = 'Transfer unconfirmed. Close and rescan to check.';
+            error.textContent = err.message;
+          } finally {
+            session.busy = close.disabled = false;
+          }
+        };
+        if (unit.ready) return await receive('');
+        if (loading) {
+          fields.innerHTML = packingNotice(unit.packing) + 'Hold for packing release. ';
+          if (!unit.can_verify || !unit.expected?.length) {
+            fields.append('Set aside for packing review. Check the manifest, kit status or open issues.');
+            return;
+          }
+          close.textContent = 'Pause / Set Aside';
+          fields.innerHTML += '<p>Resume saved checks or set aside for Pack. Scan any missing displays.</p>' +
+            '<button type="button" class="primary" data-verify>Verify now</button>';
+          get('[data-verify]').onclick = () => {
+            // Reuse the physical container scan. Save each observation separately from the load.
+            const expected = new Map(unit.expected.map(d => [d.id,d.name]));
+            const seen = new Set(), wrong = new Set();
+            fields.innerHTML = '<label>Scan each display · no need to tap the field' +
+              '<input data-display-scan autocomplete="off" inputmode="none" autocapitalize="off"></label>' +
+              '<strong data-count></strong><div data-wrong></div>' +
+              '<div class="td-manifest"></div><button type="button" data-load-verified class="primary" disabled>Verify and load</button>';
+            const input = get('[data-display-scan]'), finish = get('[data-load-verified]');
+            const queue = [];
+            let saving = false;
+            function paint() {
+              seen.clear();
+              wrong.clear();
+              for (const n of unit.seen) {
+                if (!expected.has(n)) wrong.add(n);
+                else if (!unit.holds.some(h=>h.id===n)) seen.add(n);
+              }
+              get('[data-count]').textContent = seen.size + ' of ' + expected.size + ' displays scanned';
+              get('.td-manifest').innerHTML = [...expected].map(([n,name]) =>
+                '<div>' + (seen.has(n) ? '✓' : 'Missing') + ' · DISP:' + n + ' · ' + esc(name) + '</div>').join('');
+              get('[data-wrong]').innerHTML = placementWarnings(unit,code) + [...wrong].map(n =>
+                '<p>Wrong display · DISP:' + n + ' <button type="button" data-removed="'+n+'">Physically removed</button></p>').join('');
+              finish.disabled = saving || !unit.accurate || wrong.size > 0 || seen.size !== expected.size;
+              input.focus();
+            }
+            // Preserve scanner order. Only the server can confirm a check mark.
+            async function save(action,n) {
+              if (!current() || input.disabled || (session.busy && !saving)) return;
+              queue.push({action,display_id:n});
+              if (saving) return;
+              saving = session.busy = close.disabled = finish.disabled = true;
+              error.textContent = 'Saving…';
+              try {
+                while (queue.length) {
+                  const entry = queue.shift();
+                  const duplicate = seen.has(entry.display_id);
+                  const corrected = entry.action==='SCAN' && unit.holds.some(h=>h.id===entry.display_id && h.container);
+                  const {unit:saved} = await apiJson(endpoint+'/scan',{
+                    method:'POST',headers:{'Content-Type':'application/json','X-MSB-Setup-Command':'1'},
+                    body:JSON.stringify({...entry,season_year:year,revision:unit.revision,capture_method:captureMethod})
+                  });
+                  if (!current()) return;
+                  if (saved.container_id!==id || saved.revision!==unit.revision+1 ||
+                      JSON.stringify(saved.expected)!==JSON.stringify(unit.expected))
+                    throw new Error('Packing changed.');
+                  Object.assign(unit,saved);
+                  paint();
+                  error.textContent = queue.length ? 'Saving…' : corrected ? 'Saved · DISP:'+entry.display_id+' checked here. Earlier placement cleared.' : duplicate ? 'Duplicate scan · counted once' : 'Saved';
+                }
+                saving = false;
+                paint();
+              } catch (err) {
+                queue.length = 0;
+                input.disabled = finish.disabled = true;
+                session.stopVideo?.();
+                error.textContent = err.message + ' Scans unconfirmed. Close and rescan container to check.';
+              } finally {
+                saving = session.busy = close.disabled = false;
+              }
+            }
+            function accept(raw) {
+              const item = parseIdentity(raw);
+              if (item?.asset_type !== 'DISPLAY') {
+                error.textContent = 'Scan a display label for ' + code(id) + '.';
+                return;
+              }
+              void save('SCAN',item.asset_id);
+            }
+            captureDialogLabel(tool,'[data-display-scan]',accept);
+            fields.onclick = e => {
+              if (session.busy || !e.target.dataset.removed) return;
+              void save('REMOVE',Number(e.target.dataset.removed));
+            };
+            if (captureMethod === 'CAMERA_SCAN') {
+              const video = document.createElement('video');
+              video.muted = video.playsInline = true;
+              video.style.width = '100%';
+              input.parentElement.after(video);
+              let stream;
+              session.stopVideo = () => stream?.getTracks().forEach(t=>t.stop());
+              const capture = async () => {
+                try {
+                  stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}});
+                  if (!current() || input.disabled || !video.isConnected) return session.stopVideo();
+                  video.srcObject = stream;
+                  await video.play();
+                  let previous = '';
+                  while (current() && video.isConnected && !input.disabled) {
+                    const [result] = await barcodeDetector.detect(video);
+                    const raw = result?.rawValue || '';
+                    if (raw && raw !== previous) accept(raw);
+                    previous = raw;
+                    await new Promise(resolve=>setTimeout(resolve,150));
+                  }
+                } catch (err) {
+                  if (current()) error.textContent = 'Camera unavailable. Use the scanner or cancel.';
+                } finally { session.stopVideo(); }
+              };
+              void capture();
+            }
+            finish.onclick = () => {
+              if (!unit.accurate || wrong.size || seen.size !== expected.size || session.busy) return;
+              if (input.value.trim()) {
+                error.textContent = 'Finish the pending scan first.';
+                input.focus();
+                return;
+              }
+              finish.disabled = input.disabled = true;
+              session.stopVideo?.();
+              void receive('', [...seen]);
+            };
+            paint();
+          };
+          return;
+        }
+        // Only exceptions require a decision. Never fabricate a packing release.
+        fields.innerHTML = packingNotice(unit.packing) + '<p>Missing or unresolved packing release. Manager review required.</p>';
+        if (!manager) return;
+        fields.innerHTML += '<label>Exception reason <input data-exception maxlength="250"></label>' +
+          '<button type="button" class="primary" data-receive>Receive with exception</button>';
+        get('[data-receive]').onclick = () => {
+          const reason = get('[data-exception]').value.trim();
+          if (reason.length < 5) {
+            error.textContent = 'Enter a reason for this exception (5–250 characters).';
+            return;
+          }
+          void receive(reason);
+        };
+        return;
+      }
       if (inquiry) {
         const {unit} = await apiJson('../api/setup/movements/expected/' + id);
         if (!current()) return;
         title.textContent += ' · ' + unit.description;
-        fields.innerHTML = '<p>Expected contents · read only</p><ul>' +
+        // Keep expected contents available even if location history is unavailable.
+        const state = await fetchState(identity).catch(() => null);
+        if (!current()) return;
+        // A prior observation may have a timestamp without a usable location.
+        // Keep the assigned storage Home separate from physical evidence.
+        const gps = state?.gps_latitude != null && state?.gps_longitude != null
+          ? 'GPS ' + state.gps_latitude + ', ' + state.gps_longitude : '';
+        const last = state?.current_location_note?.trim() || state?.stage_name?.trim() || gps;
+        const history = !state ? 'Location unavailable' : last ? 'Last recorded · ' + last
+          : state.last_movement_at ? 'Previous scan recorded — location unknown' : 'No location recorded';
+        fields.innerHTML = packingNotice(state?.packing) + '<h3>Assigned Home · ' + esc(state?.home_location_code || 'Unknown') + '</h3>' +
+          '<p>' + esc(history) +
+          (state?.last_movement_at ? ' · ' + esc(new Date(state.last_movement_at).toLocaleString()) : '') +
+          '</p><p>Expected contents · read only</p><ul>' +
           unit.expected.map(d => '<li>Display ' + d.id + ' · ' + esc(d.name) + '</li>').join('') + '</ul>';
         if (unit.kit) {
           const result = await apiJson('../api/setup/containers/' + id + '/extra-materials');
@@ -1491,8 +1790,17 @@
       }
       await load();
       if (!current()) return;
-      const tasks = board.tasks.filter(t => t.scheduled && t.units?.some(u => u.container_id === id));
-      if (!tasks.length) throw new Error('No scheduled packing assignment for this unit. Use Inquiry or contact a manager.');
+      const linked = board.tasks.filter(t => t.units?.some(u => u.container_id === id));
+      const tasks = linked.filter(t => t.scheduled);
+      const packUnit = linked[0]?.units.find(u => u.container_id === id);
+      // Read the same saved evidence before asking which Stage is being packed.
+      const progress = packUnit && !packUnit.kit && !packUnit.ready && !packUnit.trailer_loaded
+        ? packingStops(packUnit,null,tasks,d => packUnit.seen.includes(d) &&
+            !(packUnit.holds||[]).some(h => h.id===d),esc,code) : null;
+      if (!tasks.length) {
+        if (progress) fields.innerHTML = progress.html;
+        throw new Error('No scheduled packing assignment for this unit. Use Inquiry or contact a manager.');
+      }
       async function save(season,task,action,data) {
         if (!current() || !navigator.onLine || trainingMode || !canPack()) throw new Error('Live packing unavailable.');
         const result = await apiJson('../api/setup/scheduling-board/takedown/field',{
@@ -1507,19 +1815,26 @@
         title.textContent = label(t);
         openPackingScanner(t.task_id,id,Object.assign(session,{
           dialog:tool,fields,error,get,getBoard:()=>board,manager:access.can_manage_setup,access,canWrite:true,
-          esc,code,unitText:u=>u.ready?'Ready for pickup':u.issue?'Exception':u.state,
+          esc,code,unitText:u=>u.workshop_received?'Received at Workshop':u.trailer_loaded?'On return trailer':u.ready?'Ready for pickup':u.issue?'Exception':u.state,
           current,year,tdFieldSave:save,load,render:()=>{},containerScanned:true
         }));
       }
       if (tasks.length === 1) begin(tasks[0]);
       else {
-        fields.textContent = 'Shared unit · choose the assignment you are packing.';
+        fields.innerHTML = (progress?.html || '') + '<p>Choose the assignment you are packing.</p>';
+        const review = document.createElement('details');
+        review.innerHTML = '<summary style="padding:16px">Review completed stops</summary>';
         for (const task of tasks) {
+          const group = progress?.groups.get(task.stage_id);
+          const done = group && group.done===group.total;
           const button = document.createElement('button');
-          button.textContent = label(task);
+          button.style.minHeight = '56px';
+          button.textContent = (done?'Packed · ':group?(group.total-group.done)+' left · ':'') + label(task);
           button.onclick = () => begin(task);
-          fields.appendChild(button);
+          // Leave final check and exception review accessible when all are scanned.
+          (done && progress.remaining ? review : fields).appendChild(button);
         }
+        if (review.childElementCount>1) fields.appendChild(review);
       }
     } catch (err) {
       if (current()) {
@@ -1529,11 +1844,47 @@
     }
   }
 
+  // Only the most recent confirmed physical staging scan may be reused.
+  // Another label, Stop Scanner or a mode change expires the shortcut.
+  let stagedLabel = null;
+  function clearStageActions() {
+    stagedLabel = null;
+    el('park-actions').hidden = true;
+  }
+  function offerStageActions(identity, method, destination) {
+    if (!scannerActive || trainingMode || method !== 'HID_SCAN' || !parkStaging()) return;
+    stagedLabel = {identity, method};
+    el('park-saved').textContent = identity.identity + ' · ' + destination;
+    el('park-pack').hidden = !modeAllowed('pack') || !navigator.onLine;
+    el('park-actions').hidden = false;
+    el('running-mode').scrollIntoView({block:'center'});
+  }
+  async function continueWithLabel(mode, identity, method) {
+    if (!['park','pack'].includes(mode) || !scannerActive || pendingIdentity || recording ||
+        reviewing || trainingMode || !modeAllowed(mode) || scanBuffer || manualInput.value.trim()) return;
+    if (mode === 'pack' && !navigator.onLine) return setFeedback('warning','Reconnect before packing.');
+    resetAssetEntryForNextScan();
+    setMode(mode);
+    await selectIdentity(identity,method);
+    restoreScannerCapture();
+  }
+  for (const [button, mode] of [['park-pack','pack'],['park-move','park']]) {
+    el(button).onclick = () => {
+      if (stagedLabel) void continueWithLabel(mode, stagedLabel.identity, stagedLabel.method);
+    };
+  }
+  el('park-next-unit').onclick = () => {
+    clearStageActions();
+    restoreScannerCapture();
+    setFeedback('ready','Scan the next Container or Kit');
+  };
+
   async function selectIdentity(identity, captureMethod) {
 
     if (recording || reviewing) return;
+    clearStageActions();
     if (!movementMode.value && !await chooseMode()) return;
-    if (!modeAllowed()) return setFeedback('blocked','This mode requires authorization. Live packing is disabled in training.');
+    if (!modeAllowed()) return setFeedback('blocked','This mode requires authorization. Live packing and receiving are disabled in training.');
     if (isTool()) return containerTool(identity, captureMethod);
     if (parkStaging() && (pendingIdentity || identity.asset_type !== 'CONTAINER')) {
       setFeedback('blocked', pendingIdentity ? 'Record or clear the current Container first.' : 'Park Staging accepts Containers and Kits only.');
@@ -1549,6 +1900,7 @@
     remainingSearch = '';
     displayPlacement = null;
     placementStageId = null;
+    clearPackingPanel();
     pendingIdentity = identity;
     pendingCaptureMethod = captureMethod;
     renderScannerLayoutState();
@@ -1587,9 +1939,43 @@
       : identity.asset_type === 'CONTAINER' && !parkStaging() && !protectedContainer()
         ? ' — answer Empty / Not Empty / Not Sure, confirm location, then review'
         : ' — now confirm location evidence, then review and record'));
-    if (window.matchMedia && window.matchMedia('(max-width: 900px)').matches && locationPanel) {
+    if (identity.asset_type === 'CONTAINER' && pendingStateRow?.packing) {
+      const live = navigator.onLine;
+      packingPanel.innerHTML = live ? packingNotice(pendingStateRow.packing)
+        : '<strong>Offline · reconnect to check remaining packing stops.</strong>';
+      packingPanel.hidden = false;
+      setFeedback('warning',identity.identity + (live ? ' · Not ready for pickup' : ' · Packing status unavailable'));
+      // Reuse the real scan only on an explicit mode change. No location or
+      // packing release is written by these controls.
+      const action = (label,mode) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.style.minHeight = '56px';
+        button.textContent = label;
+        button.onclick = () => {
+          if (recording || reviewing || generation !== selectionGeneration) return;
+          if (mode === 'pack' && parkStaging() && (knownReference.value || locationNote.value.trim())) {
+            setFeedback('warning','Review and record the new location before resuming Pack.');
+            return;
+          }
+          resetAssetEntryForNextScan();
+          if (mode) {
+            setMode(mode);
+            void selectIdentity(identity,captureMethod);
+          }
+        };
+        packingPanel.append(button);
+      };
+      if (live && canPack() && !trainingMode && ['HID_SCAN','CAMERA_SCAN'].includes(captureMethod))
+        action('Resume Packing','pack');
+      if (!parkStaging()) action('Record current location in Takedown','park');
+      else packingPanel.insertAdjacentHTML('beforeend','<p>Confirm the actual location below. Saved scans stay with the container.</p>');
+      action('Cancel / Scan next',null);
+      if (!parkStaging()) packingPanel.scrollIntoView({block:'center'});
+    } else if (!parkStaging() && window.matchMedia && window.matchMedia('(max-width: 900px)').matches && locationPanel) {
       locationPanel.scrollIntoView({behavior: 'smooth', block: 'start'});
     }
+    showParkControls();
   }
 
   async function recordPending(returningHome) {
@@ -1711,6 +2097,7 @@
         const unloadCount = Number(movement.unloaded_display_count || 0);
         const gps = currentGpsSnapshot();
         let message = identity.identity + ' — LOCATION RECORDED';
+        if (parkStaging()) message += ' · ' + payload.destination_location_note;
         if (payload.display_placement) message += ' · ONLY THIS DISPLAY DETACHED';
         if (payload.reconciliation && payload.reconciliation.review_context) message += ' · CONTENTS FLAGGED FOR REVIEW';
         if (unloadCount) message += ' · ' + unloadCount + ' Display' + (unloadCount === 1 ? '' : 's')
@@ -1719,7 +2106,12 @@
         setFeedback('success', message);
       }
 
+      const method = pendingCaptureMethod;
       resetAssetEntryForNextScan();
+      if (parkStaging() && !result.queued && result.movement?.setup_movement_event_id &&
+          result.movement.asset_id === identity.asset_id && result.movement.movement_action === 'CONTAINER_MOVE') {
+        offerStageActions(identity,method,payload.destination_location_note);
+      }
       if (scannerActive) {
         feedback.textContent += ' · SCANNER READY — scan next asset';
       }
@@ -1733,6 +2125,8 @@
   }
 
   async function handleIdentity(raw, captureMethod) {
+    clearStageActions();
+    if (['load','receive'].includes(movementMode.value)) el('workshop-home').hidden = true;
     const identity = parseIdentity(raw);
     if (!identity) {
       setFeedback('blocked', 'INVALID IDENTITY — expected CONT:<id>, DISP:<id>, CTRL:<id>, or a permanent scan URL.');
@@ -1775,6 +2169,7 @@
     clearPending();
     manualInput.value = '';
     knownReference.value = '';
+    renderParkStep();
     locationNote.value = '';
     restoreScannerCapture();
   }
@@ -1800,6 +2195,14 @@
   }
 
   function captureKeydown(event) {
+    // Do not let a barcode or its Enter suffix choose a job in the mode dialog.
+    if (el('choose-mode').open) {
+      if (event.key.length === 1 || event.key === 'Enter') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+      return;
+    }
     if (tool.open) return;
     if (!scannerActive || pendingIdentity || event.defaultPrevented || event.isComposing) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -1818,6 +2221,7 @@
     if (event.key && event.key.length === 1) {
       event.preventDefault();
       event.stopImmediatePropagation();
+      clearStageActions();
       scanBuffer += event.key;
       scheduleScanReset();
     }
@@ -1850,6 +2254,7 @@
   }
 
   function stopScanner() {
+    clearStageActions();
     // Never change the meaning of a pending scan on Stop.
     if (scannerActive && !pendingIdentity && !reviewing) setMode('');
     scannerActive = false;
@@ -1870,7 +2275,7 @@
     }
 
     if (!await chooseMode()) return;
-    if (!modeAllowed()) return setFeedback('blocked','This mode requires authorization. Live packing is disabled in training.');
+    if (!modeAllowed()) return setFeedback('blocked','This mode requires authorization. Live packing and receiving are disabled in training.');
     await stopCamera();
     scannerActive = true;
     clearScanTimer();
@@ -1927,7 +2332,7 @@
       return;
     }
     if (!await chooseMode()) return;
-    if (!modeAllowed()) return setFeedback('blocked','This mode requires authorization. Live packing is disabled in training.');
+    if (!modeAllowed()) return setFeedback('blocked','This mode requires authorization. Live packing and receiving are disabled in training.');
     if (!('BarcodeDetector' in window)) {
       setFeedback('warning', 'This browser does not support direct camera barcode detection. Use the normal MSB Scan app, Zebra, Find, or manual entry.');
       return;
@@ -1994,30 +2399,65 @@
 
   // A hardware scanner, camera, search or manual entry shares one session.
   // Opening the page never assumes the previous user's choice.
-  async function chooseMode() {
-    if (movementMode.value) return true;
+  async function chooseMode(changing = false) {
+    if (!changing && movementMode.value) return true;
     const dialog = el('choose-mode');
     if (dialog.open) return false;
-    el('mode-season').textContent = seasonYear() + ' show · Choose once for this session.';
+    el('mode-season').textContent = seasonYear() + (changing
+      ? ' · Current mode · ' + el('current-job').textContent + ' · Scanner stays on'
+      : ' show · Choose your job');
+    for (const button of dialog.querySelectorAll('button:not([value=cancel])')) {
+      button.disabled = changing && !modeAllowed(button.value);
+    }
     dialog.returnValue = 'cancel';
     const closed = new Promise(resolve => dialog.addEventListener('close', resolve, {once:true}));
     dialog.showModal();
     await closed;
-    if (!['park', 'normal', 'pack', 'inquiry'].includes(dialog.returnValue)) return false;
+    if (!['park', 'normal', 'pack', 'inquiry', 'load', 'receive'].includes(dialog.returnValue)) return false;
+    if (changing) {
+      if (!scannerActive || recording || reviewing || pendingIdentity || !modeAllowed(dialog.returnValue)) return false;
+      if (dialog.returnValue === movementMode.value) return true;
+      resetAssetEntryForNextScan();
+    }
     setMode(dialog.returnValue);
     return true;
   }
 
+  el('change-mode').onclick = async () => {
+    if (!scannerActive || recording || reviewing || pendingIdentity) return;
+    if (scanBuffer || manualInput.value.trim() || locationNote.value.trim() || knownReference.value) {
+      setFeedback('warning','Finish the entry or clear the label, Stage or note before changing mode.');
+      return;
+    }
+    el('change-mode').disabled = true;
+    try {
+      await chooseMode(true);
+      restoreScannerCapture();
+    } finally {
+      renderScannerLayoutState();
+    }
+  };
+
   function setMode(value) {
+    clearStageActions();
+    el('workshop-home').hidden = true;
     movementMode.value = value;
     renderScannerLayoutState();
     locationPanel.hidden = isTool();
     el('mode-help').hidden = !isTool();
-    el('mode-help').textContent = value === 'pack' ? 'Online packing · scan the Container or Kit first.' : 'Read only · scan a Container or Kit to see its expected contents.';
+    el('mode-help').textContent = value === 'load' ? 'Scan each unit as it goes onto the trailer. Verify missed packing checks here or pause to set aside.' : value === 'receive' ? 'Scan once at unloading. Each released Container or Kit records arrival automatically and shows Home.' : value === 'pack' ? 'Online packing · scan the Container or Kit first.' : 'Read only · scan a Container or Kit to see its expected contents.';
     el('park-help').hidden = !parkStaging();
+    el('park-next').hidden = true;
     pendingPanel.querySelector('.eyebrow').textContent = parkStaging() ? '3 · Review park location' : '3 · Contents, review and record';
-    if (parkStaging()) startGps();
-    else if (watchId !== null) stopGps();
+    el('movement-reference-label').textContent = parkStaging() ? 'Current Stage' : 'Known park reference';
+    if (parkStaging()) {
+      void loadParkStages();
+      startGps();
+    } else {
+      stageRequest++;
+      populateReferenceSelect();
+      if (watchId !== null) stopGps();
+    }
     movementMode.blur();
     setFeedback('ready', parkStaging() ? 'PARK STAGING · ' + seasonYear() + ' · scan a Container or Kit' : (modeNames[value] || 'Choose mode') + ' · ready');
   }
@@ -2027,18 +2467,19 @@
     setMode(movementMode.value);
   });
 
-  manualGo.addEventListener('click', function () {
+  manualInput.addEventListener('input',clearStageActions);
+  locationNote.addEventListener('input',clearStageActions);
+  knownReference.addEventListener('change',clearStageActions);
+  // Use, Enter and soft-keyboard Go all submit the typed ID. Keep manual
+  // entry separate from physical scans and from the location confirmation.
+  manualForm.addEventListener('submit', function (event) {
+    event.preventDefault();
     if (manualInput.value.trim()) void handleIdentity(manualInput.value, 'MANUAL_ENTRY');
   });
   manualInput.addEventListener('focus', function () {
     pauseScannerForTyping('manual identity entry');
   });
   manualInput.addEventListener('blur', restoreScannerCapture);
-  manualInput.addEventListener('keydown', function (event) {
-    if (event.key !== 'Enter') return;
-    event.preventDefault();
-    if (manualInput.value.trim()) void handleIdentity(manualInput.value, 'MANUAL_ENTRY');
-  });
   searchGo.addEventListener('click', function () {
     void searchAssets().finally(restoreScannerCapture);
   });
@@ -2057,6 +2498,9 @@
   gpsToggle.addEventListener('click', function () {
     if (watchId === null) startGps();
     else stopGps();
+  });
+  el('park-review').addEventListener('click', function () {
+    if (parkStaging() && pendingIdentity && knownReference.value && !recordHere.disabled) recordHere.click();
   });
   recordHere.addEventListener('click', function () { void recordPending(false); });
   returnHome.addEventListener('click', function () { void recordPending(true); });
@@ -2078,6 +2522,7 @@
   knownReference.addEventListener('change', function () {
     renderRecordReadiness();
     restoreScannerCapture();
+    if (knownReference.value) showParkControls();
   });
   knownReference.addEventListener('blur', restoreScannerCapture);
   locationNote.addEventListener('focus', function () {
@@ -2096,6 +2541,7 @@
     updateNetwork();
     void syncQueue();
     void loadReferenceSet();
+    if (parkStaging() && !knownReference.value) void loadParkStages();
   });
   window.addEventListener('offline', updateNetwork);
   window.addEventListener('pagehide', function () {

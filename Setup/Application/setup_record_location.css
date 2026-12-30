@@ -197,3 +197,10 @@ body.record-location-dock-visible main{padding-bottom:calc(18rem + env(safe-area
 #container-tool [role=alert]{color:#ffd887}
 #container-tool .td-manifest>div,#container-tool li{line-height:1.6;overflow-wrap:anywhere}
 #container-tool [data-command=READY]{background:#08633e;color:white}
+
+/* Keep the destination legible from the unloading position. */
+#workshop-home{border:2px solid #72c6ff;text-align:center;font-size:1.2rem;overflow-wrap:anywhere}
+#workshop-home strong{display:block;font-size:clamp(2rem,6vw,4rem);margin:.4rem 0;color:#a4e4ff}
+
+/* The disposable preview reserves 60px for its fixed test database banner. */
+#msb-preview-warning ~ main .record-dock{bottom:60px}

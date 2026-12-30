@@ -1615,16 +1615,20 @@ class SetupSchedulingBoardRepository:
             """)
             captains = [dict(row) for row in cur.fetchall()]
             cur.execute("""
-                SELECT t.task_id,t.task_name,t.stage_id,s.stage_name,t.phase,t.staffing_class,t.instructions,
+                SELECT coalesce(l.resources,'[]'::jsonb) AS resources,
+                       coalesce(d.prerequisites,'[]'::jsonb) AS prerequisites,
+                       t.task_id,t.task_name,t.stage_id,s.stage_name,t.phase,t.staffing_class,t.instructions,
                        t.crew,t.minutes,t.equipment,t.active,t.revision,
                        coalesce(p.revision,0) AS plan_revision,p.scheduled,p.task_snapshot,p.shift_position,
                        to_char(p.work_date,'YYYY-MM-DD') AS work_date,p.shift,
                        to_char(p.delivery_date,'YYYY-MM-DD') AS delivery_date,p.captain_person_id,
                        nullif(btrim(concat_ws(' ',cp.first_name,cp.last_name)), '') AS captain_display_name
                 FROM ref.takedown_task t JOIN ref.stage s USING(stage_id)
+                LEFT JOIN ref.takedown_resource_list l USING(task_id)
+                LEFT JOIN ref.takedown_prerequisite_list d USING(task_id)
                 LEFT JOIN ops.takedown_plan p ON p.task_id=t.task_id AND p.setup_session_id=%s
                 LEFT JOIN ref.person cp ON cp.person_id=p.captain_person_id
-                ORDER BY s.stage_name,t.phase='PANELS',t.phase<>'CORDS',t.task_name,t.task_id
+                ORDER BY s.stage_name,t.catalog_position,t.phase='PANELS',t.phase<>'CORDS',t.task_name,t.task_id
             """, (session["setup_session_id"] if session else None,))
             tasks = [dict(row) for row in cur.fetchall()]
             sid = session["setup_session_id"] if session else None
@@ -1639,17 +1643,49 @@ class SetupSchedulingBoardRepository:
             for row in cur.fetchall():
                 reports.setdefault(row["task_id"], []).append(dict(row))
             cur.execute("""
-                SELECT r.task_id,r.container_id,k.description,k.kit,k.expected,k.seen,k.issue,k.pickup_spot,
-                       k.kit_confirmed,k.state,k.revision,k.accurate,
-                       (k.state='READY' AND k.accurate AND k.pickup_spot IS NOT NULL) AS ready,
+                SELECT r.task_id,r.container_id,k.description,k.kit,k.expected,k.seen,k.holds,k.issue,k.pickup_spot,
+                       k.kit_confirmed,k.state,k.revision,k.accurate,location.recorded_stage_id,
+                       EXISTS (SELECT 1 FROM ops.setup_movement_event e
+                         WHERE e.setup_session_id=r.setup_session_id AND e.container_id=r.container_id
+                         AND e.event_type='CONTAINER_MOVE'
+                         AND split_part(e.notes,' | ',1)='TAKEDOWN'
+                         AND split_part(e.notes,' | ',2)='TRAILER_LOAD'
+                         AND split_part(e.notes,' | ',3)=k.revision::text) AS trailer_loaded,
+                       EXISTS (SELECT 1 FROM ops.setup_movement_event e
+                         WHERE e.setup_session_id=r.setup_session_id AND e.container_id=r.container_id
+                         AND e.event_type='CONTAINER_MOVE'
+                         AND split_part(e.notes,' | ',1)='TAKEDOWN'
+                         AND split_part(e.notes,' | ',2)='WORKSHOP_RECEIPT'
+                         AND split_part(e.notes,' | ',3)=k.revision::text) AS workshop_received,
+                       ((k.state='READY' AND k.accurate AND k.pickup_spot IS NOT NULL)
+                         OR (k.issue IS NULL AND k.holds='[]'::jsonb AND cardinality(k.expected_ids)>0 AND EXISTS (
+                           SELECT 1 FROM ops.setup_movement_event e
+                           WHERE e.setup_session_id=r.setup_session_id AND e.container_id=r.container_id
+                             AND e.event_type='CONTAINER_MOVE'
+                             AND e.notes='TAKEDOWN | TRAILER_LOAD | ' || k.revision::text ||
+                               ' | VERIFIED | ' || array_to_string(k.expected_ids,',')))) AS ready,
                        ARRAY(SELECT jsonb_build_object('id',d.display_id,'name',d.display_name,'home',d.container_id)
                          FROM ref.display d WHERE d.display_id=ANY(k.seen) AND NOT d.display_id=ANY(k.expected_ids)) AS unexpected
                 FROM ops.takedown_required r LEFT JOIN ops.takedown_pack_status k USING(setup_session_id,container_id)
+                LEFT JOIN ops.takedown_recorded_stage location USING(setup_session_id,container_id)
                 WHERE r.setup_session_id=%s ORDER BY r.task_id,r.container_id
             """,(sid,))
             units = {}
             for row in cur.fetchall():
                 units.setdefault(row["task_id"], []).append(dict(row))
+            # Match the season's Setup assignments, including unscheduled stops.
+            # Preserve ambiguous mappings so operators never get a guessed route.
+            cur.execute("""
+                SELECT display_id,stage_id,stage_name FROM ops.takedown_display_stages
+                WHERE setup_session_id=%s ORDER BY stage_name,stage_id
+            """, (sid,))
+            assignments = {}
+            for row in cur.fetchall():
+                assignments.setdefault(row["display_id"], []).append(dict(row))
+            for group in units.values():
+                for unit in group:
+                    for display in unit.get("expected") or []:
+                        display["stages"] = assignments.get(display["id"], [])
             for task in tasks:
                 key = (task["work_date"],task["shift"],task["captain_person_id"] or 0)
                 staff = staffing.get(key,{}) if task["staffing_class"]=="GENERAL" else {}
@@ -1664,7 +1700,24 @@ class SetupSchedulingBoardRepository:
         """Bind the authenticated operator and exact assignment at the database boundary."""
         from psycopg2.extras import Json
         with self.write_connect() as conn, conn.cursor() as cur:
-            cur.execute("SELECT ops.takedown_field(%s,%s,%s::jsonb)",(email,year,Json(data)))
+            if data.get("container_id"):
+                cur.execute("SELECT pg_advisory_xact_lock(%s::integer,0)", (-year,))
+            # Serialize a pending park scan with the loader's final verification.
+            # A stale tablet must not overwrite the revision that identifies a loaded unit.
+            if data.get("action") not in ("REPORT","STAFF","REOPEN") and data.get("container_id"):
+                cid = data["container_id"]
+                cur.execute("SELECT pg_advisory_xact_lock(%s::integer,%s::integer)",(-year,cid))
+                cur.execute("""SELECT 1 FROM ops.setup_session s
+                    JOIN ops.setup_movement_event e USING(setup_session_id)
+                    WHERE s.season_year=%s AND e.container_id=%s AND e.event_type='CONTAINER_MOVE'
+                    AND starts_with(e.notes,'TAKEDOWN | TRAILER_LOAD | ' || %s::integer::text || ' | VERIFIED | ')
+                    LIMIT 1""",(year,cid,data.get("check_revision")))
+                if cur.fetchone():
+                    raise SetupSchedulingBoardRepositoryError("Verified on trailer. Refresh before continuing.")
+            if data.get("action") == "SCAN":
+                cur.execute("SELECT ops.takedown_scan_display(%s,%s,%s::jsonb,true)", (email,year,Json(data)))
+            else:
+                cur.execute("SELECT ops.takedown_field(%s,%s,%s::jsonb)",(email,year,Json(data)))
             conn.commit()
 
 
@@ -1673,7 +1726,12 @@ class SetupSchedulingBoardRepository:
         """All writes go through the Manager command, never direct table DML."""
         from psycopg2.extras import Json
         with self.write_connect() as conn, conn.cursor() as cur:
-            cur.execute("SELECT ops.plan_takedown(%s,%s,%s::jsonb)", (email,year,Json(data)))
+            if data.get("action") == "CATALOG_ORDER":
+                cur.execute("SELECT ops.order_takedown_catalog(%s,%s,%s::jsonb)", (email,year,Json(data)))
+            elif data.get("action") in ("CREATE","EDIT","SCHEDULE","PREREQUISITES"):
+                cur.execute("SELECT ops.plan_takedown_resources(%s,%s,%s::jsonb)", (email,year,Json(data)))
+            else:
+                cur.execute("SELECT ops.plan_takedown(%s,%s,%s::jsonb)", (email,year,Json(data)))
             conn.commit()
 
     def takedown_materials(self, year: int, *, manager: bool = False) -> dict[str, Any]:
@@ -1694,6 +1752,7 @@ class SetupSchedulingBoardRepository:
                         AND split_part(ev.notes,' | ',1)='TAKEDOWN') AS park_staging,
                        (ev.event_type='PICKED' AND ev.notes='TAKEDOWN | WORKSHOP_PICK') AS takedown_pick,
                        coalesce(o.revision,0) AS revision,o.active AS manual,o.stage_id,
+                       CASE WHEN o.active AND o.revision=1 THEN to_jsonb(o)->>'scan_picker_name' END AS scan_picker_name,
                        to_char(o.delivery_date,'YYYY-MM-DD') AS delivery_date,
                        to_char(o.needed_date,'YYYY-MM-DD') AS needed_date,o.reason
                 FROM ref.container c

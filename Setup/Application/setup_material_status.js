@@ -551,7 +551,7 @@
     searchFilter.placeholder='ID, description, Stage, location, date, reason';
     sceneFilter.parentElement.firstChild.textContent='Type';
     sceneFilter.replaceChildren(new Option('Containers and kits',''),new Option('Container','Container'),new Option('Kit','Kit'));
-    statusFilter.replaceChildren(new Option('All material',''),new Option('Manager override','MANUAL'),
+    statusFilter.replaceChildren(new Option('All material',''),new Option('Manual Override','MANUAL'),new Option('Material Handler Override','HANDLER'),
       new Option('Workshop · last seen','RETURNED'),...Object.entries(labels).map(([k,v])=>new Option(v,k)));
     sortMode.options[0].textContent='Stage';
     sortMode.options[5].textContent='Container / Kit';
@@ -562,22 +562,22 @@
       const rows=data.items.filter(u=>
         (!stageFilter.value || u.ids.includes(Number(stageFilter.value))) &&
         (!sceneFilter.value || kind(u)===sceneFilter.value) &&
-        (!status || (status==='MANUAL'?u.manual:status==='RETURNED'?u.movement_status==='RETURNED':u.route===status)) &&
+        (!status || (status==='HANDLER'?u.scan_picker_name:status==='MANUAL'?u.manual&&!u.scan_picker_name:status==='RETURNED'?u.movement_status==='RETURNED':u.route===status)) &&
         [code(u),'CONT:'+u.container_id,u.description,u.location_code,u.current_stage,u.current_location_note,names(u),
-         labels[u.route],...u.stops.flatMap(s=>[s.reason,s.delivery_date,s.needed_date])].join(' ').toLowerCase().includes(q));
+         labels[u.route],u.scan_picker_name,...u.stops.flatMap(s=>[s.reason,s.delivery_date,s.needed_date])].join(' ').toLowerCase().includes(q));
       const value=u=>({STAGE:names(u),STATUS:labels[u.route],PICK_BY:u.stops[0]?.delivery_date,
         NEEDED_FOR:u.stops[0]?.needed_date,HOME:u.location_code,IDENTITY:code(u)})[sortMode.value]||'~';
       rows.sort((a,b)=>value(a).localeCompare(value(b),undefined,{numeric:true}) || a.container_id-b.container_id);
       visibleCount.textContent=rows.length+' of '+data.items.length+' material items shown';
       summaryNode.innerHTML=[['Workshop picks',u=>u.route==='WORKSHOP'],['In-park moves',u=>u.route==='PARK'],
-        ['Unscheduled',u=>!u.stops.length],['Manager overrides',u=>u.manual],['Verify location',u=>u.route==='VERIFY']]
+        ['Unscheduled',u=>!u.stops.length],['Manual Override',u=>u.manual&&!u.scan_picker_name],['Material Handler Override',u=>u.scan_picker_name],['Verify location',u=>u.route==='VERIFY']]
         .map(([label,test])=>`<div class="summary-card"><span>${label}</span><strong>${rows.filter(test).length}</strong></div>`).join('');
       materialList.innerHTML=rows.map(u=>{
         const stop=u.stops[0];
         return `<article class="material-row">
           <div class="material-identity"><div class="identity">${code(u)} · ${kind(u)}</div>
           <div class="label">${esc(u.description)}</div><div class="home">${esc(u.location_code||'Home not recorded')}</div></div>
-          <div class="material-status"><strong>${esc(labels[u.route])}</strong>${u.route_note?'<div>'+esc(u.route_note)+'</div>':''}${u.manual?'<div class="badge">Manager override</div>':''}</div>
+          <div class="material-status"><strong>${esc(labels[u.route])}</strong>${u.route_note?'<div>'+esc(u.route_note)+'</div>':''}${u.manual?'<div class="badge">'+(u.scan_picker_name?'Material Handler Override · '+esc(u.scan_picker_name):'Manual Override')+'</div>':''}</div>
           <div class="material-stage"><strong>${esc(stage(stop?.stage_id)||'No planned destination')}</strong>
           <div class="muted">Linked · ${esc(u.linked_stage_ids?.map(stage).join(', ')||'None')}</div></div>
           <div class="material-timing"><strong>Pick By</strong><div>${esc(stop?.delivery_date||'Not scheduled')}</div>

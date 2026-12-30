@@ -1,11 +1,45 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Return containers to shop</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pickup List</title>
 <style>
 :root{font-family:system-ui,sans-serif;color:#172b40;background:#f4f7fa}body{max-width:1000px;margin:auto;padding:18px}h1{font-size:1.6rem}a{color:#105ca0}button,.button{background:#1768b3;color:white;border:1px solid #104c85;border-radius:5px;padding:10px 14px;font:inherit;cursor:pointer;text-decoration:none;display:inline-block}button:hover,.button:hover{background:#104c85}button:disabled{opacity:.55;cursor:wait}input,select{font:inherit;padding:8px;max-width:100%;box-sizing:border-box}label{display:block;margin:12px 0}form{background:white;padding:16px;border:1px solid #bbc9d6;border-radius:6px}table{border-collapse:collapse;width:100%;background:white;margin-top:16px}th,td{text-align:left;border-bottom:1px solid #ccd6df;padding:10px;overflow-wrap:anywhere}#status{min-height:1.5em}nav{display:flex;gap:12px;flex-wrap:wrap}.secondary{background:#e6e9ed;color:#172b40;border-color:#8a9baa}.secondary:hover{background:#c7d6e5}caption{text-align:left;font-weight:bold;padding:8px 0}@media print{form,nav,button,.actions,.controls{display:none!important}body{padding:0;background:white}th,td{padding:8px}thead{display:table-header-group}}
+
+[hidden]{display:none!important}
+#operation{display:flex;gap:8px;flex-wrap:wrap}
+#operation button{min-height:48px;font-weight:650}
+#operation [aria-pressed=true]{background:#12568e;color:white;border-color:#12568e}
+#operation [aria-pressed=false]{background:white;color:#18334c;border-color:#96adbf}
+nav{align-items:center}
+#instructions{padding:12px 16px;background:#e4f1fb;border-left:4px solid #1768b3;line-height:1.6}
+#instructions p{margin:0}
+#td-ready caption,#td-loaded caption{font-size:1.15rem;color:#095942}
+#td-loaded caption{color:#164d7c}
+.unit-label{font-weight:bold;display:block;margin-bottom:4px}
+#td-ready td:last-child{font-weight:bold}
+#reload{min-height:46px}
+@media screen and (max-width:600px){
+ body{padding:10px}nav{gap:10px}
+ #td-lists table,#td-lists caption,#td-lists tbody,#td-lists tr,#td-lists td{display:block}
+ #td-lists thead{display:none}
+ #td-lists tr{padding:8px 0;border-bottom:2px solid #c0d3de}
+ #td-lists td{border:0;padding:5px 12px}
+ #td-lists td::before{content:attr(data-label);display:block;color:#526a7c;font-size:.85rem;font-weight:500}
+ #td-lists caption{padding-left:12px}
+}
+@media print{tr{break-inside:avoid}#operation{display:none}#instructions{padding:0;border:none;background:white}}
 </style></head><body>
-<h1>Return containers to shop</h1>
-<nav><a href="../">Setup</a><a href="../record-location/">Record Location / Shop Arrival</a><button type="button" id="print">Print pickup list</button></nav>
-<p>Collect the containers below from their park locations. At the shop, scan each container and use Record Location → Returned to Home Location.</p>
+<h1 id="heading">Pickup List</h1>
+<nav><a href="../">Setup</a><a id="scanner" href="../record-location/">Record Location</a><button type="button" id="print" disabled>Print pickup list</button></nav>
+<p id="operation" class="controls" aria-label="Pickup workflow">
+<button id="setup-tab" type="button">Setup · Empty returns</button>
+<button id="td-tab" type="button">Takedown · Packed returns</button>
+</p>
+<div id="instructions">
+<p id="setup-guide" hidden>Collect empty containers at their listed locations. At the shop, scan each empty container in Setup and select Returned to Home Location.</p>
+<div id="td-guide" hidden>
+<p><strong>Park pickup</strong> · Collect released containers and kits at the listed pickup spots. Take them to Food Collection.</p>
+<p><strong>Trailer Loading</strong> · In Record Location, select Trailer Loading. Scan each unit as it goes onto the return trailer.</p>
+<p><strong>Workshop Receiving</strong> · Select Workshop Receiving. Scan once as each unit comes off the trailer. Put it away at the Home location shown. No second scan is needed.</p>
+</div></div>
 <label class="controls">Season <input id="year" type="number" min="2020" max="2100" required> <button id="reload" type="button" class="secondary">Reload list</button></label>
 <form id="request" hidden>
 <h2>Setup Complete Return to Shop</h2><p id="identity"></p>
@@ -16,7 +50,11 @@
 <button id="save" type="submit">Setup Complete Return to Shop</button>
 </form>
 <p id="status" role="status" aria-live="polite"></p>
-<table><caption id="caption">Containers awaiting pickup</caption><thead><tr><th>Stage</th><th>Container</th><th>Pickup location</th><th class="actions">Actions</th></tr></thead><tbody id="rows"></tbody></table>
+<section id="td-lists" hidden>
+<table id="td-ready"><caption></caption><thead><tr><th>Release Stage</th><th>Container or kit</th><th>Pickup location</th></tr></thead><tbody></tbody></table>
+<table id="td-loaded"><caption></caption><thead><tr><th>Container or kit</th><th>Next step</th></tr></thead><tbody></tbody></table>
+</section>
+<table id="setup-list" hidden><caption id="caption">Containers awaiting pickup</caption><thead><tr><th>Stage</th><th>Container</th><th>Pickup location</th><th class="actions">Actions</th></tr></thead><tbody id="rows"></tbody></table>
 <script>
 'use strict';
 const $=id=>document.getElementById(id), params=new URLSearchParams(location.search);
@@ -26,9 +64,54 @@ const training=params.get('training')==='1';let pending=null,busy=false;
 $('year').value=params.get('season_year')||Number(new Intl.DateTimeFormat('en-US', {timeZone: 'America/Chicago', year: 'numeric'}).format(new Date()));
 async function api(path,options={}){const r=await fetch('../api/setup/'+path,{cache:'no-store',...options});const data=await r.json();if(!r.ok)throw Error(data.error||'Request failed');return data;}
 function cell(row,text){const td=document.createElement('td');td.textContent=text;row.append(td);return td;}
+// Match the Pick List season boundary. A Setup asset link always stays in Setup.
+const localDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Chicago'}).format(new Date());
+const operation=params.get('operation');
+let takedown=!containerId && (operation==='TAKEDOWN' ||
+  (!operation && localDay>=$('year').value+'-12-26'));
+let generation=0;
+
+function drawReturns(year,units){
+ const ready=$('td-ready'), loaded=$('td-loaded');
+ for(const table of [ready,loaded])table.tBodies[0].replaceChildren();
+ for(const unit of units){
+   const table=unit.loaded?loaded:ready;
+   const row=table.tBodies[0].insertRow();
+   if(!unit.loaded)cell(row,unit.stage_name||'—');
+   const name=cell(row,'');
+   const label=document.createElement('span');
+   label.className='unit-label';
+   label.textContent='C'+String(unit.container_id).padStart(3,'0')+' · '+(unit.kit?'Kit':'Container');
+   name.append(label,document.createTextNode(unit.description||''));
+   cell(row,unit.loaded?'Workshop Receiving':unit.pickup_spot);
+   for(const td of row.cells)td.dataset.label=table.tHead.rows[0].cells[td.cellIndex].textContent;
+ }
+ ready.caption.textContent=year+' · Ready for pickup · '+ready.tBodies[0].rows.length+' park-wide';
+ loaded.caption.textContent=year+' · On return trailer · '+loaded.tBodies[0].rows.length+' awaiting Workshop receipt';
+ $('td-lists').hidden=false;
+}
+
 async function load(){
+ const request=++generation;
+ $('setup-list').hidden=$('td-lists').hidden=$('request').hidden=true;
+ $('print').disabled=true;
+ $('td-tab').setAttribute('aria-pressed',String(takedown));
+ $('setup-tab').setAttribute('aria-pressed',String(!takedown));
+ $('heading').textContent=takedown?'Takedown Pickup List':'Setup Pickup List';
+ $('td-guide').hidden=!takedown;
+ $('setup-guide').hidden=takedown;
+ $('scanner').textContent=takedown?'Record Location':'Record Location / Shop Arrival';
  const year=Number($('year').value);if(!Number.isInteger(year)||year<2020||year>2100)throw Error('Choose a valid season');
- const data=await api('container-pickups?season_year='+year);
+ $('scanner').href='../record-location/?season_year='+year+(training?'&training=1':'');
+ const data=await api('container-pickups?season_year='+year+(takedown?'&operation=TAKEDOWN':''));
+ if(request!==generation)return;
+ if(takedown){
+   drawReturns(year,data.units);
+   $('print').disabled=false;
+   return;
+ }
+ $('setup-list').hidden=false;
+ $('print').disabled=false;
  const selected=$('stage').value;$('stage').replaceChildren(new Option('Choose physical Stage',''));
  for(const s of data.stages)$('stage').add(new Option(s.stage_key+' — '+s.stage_name,s.stage_id));$('stage').value=selected;
  $('rows').replaceChildren();
@@ -37,12 +120,13 @@ async function load(){
  const cancel=document.createElement('button');cancel.textContent='Cancel request';cancel.className='secondary';cancel.type='button';cancel.onclick=()=>{if(confirm('Remove CONT:'+c.container_id+' from the pickup list? This does not change its location.'))submit('CANCEL',c.container_id);};actions.append(cancel);$('rows').append(row);}
  $('caption').textContent=year+' — '+data.containers.length+' containers awaiting pickup';
  if(containerId){const state=(await api('movements/state?season_year='+year+'&asset_type=CONTAINER&asset_id='+containerId)).state;
+ if(request!==generation)return;
  $('identity').textContent='CONT:'+containerId+' — '+(state.label||'Container');
  if(!$('location').value)$('location').value=state.current_location_note||'';
  if(!$('stage').value)$('stage').value=state.current_stage_id||'';
  $('request').hidden=false;}
 }
-async function submit(action,id){if(busy)return;busy=true;$('save').disabled=true;
+async function submit(action,id){if(busy||takedown)return;busy=true;$('save').disabled=true;
  try{if(training)throw Error('Training — nothing recorded');
  const values={season_year:Number($('year').value),container_id:id,action,stage_id:action==='REQUEST'?Number($('stage').value):null,location_note:action==='REQUEST'?$('location').value.trim():null,empty_confirmed:action==='REQUEST'&&$('empty').checked};
  const fingerprint=JSON.stringify(values);if(!pending||pending.fingerprint!==fingerprint)pending={fingerprint,payload:{...values,client_event_id:crypto.randomUUID()}};
@@ -50,6 +134,23 @@ async function submit(action,id){if(busy)return;busy=true;$('save').disabled=tru
  $('status').textContent=action==='REQUEST'?'Pickup requested. Container remains at its park location.':'Pickup request cancelled.';await load();
  }catch(e){$('status').textContent=e.message;}finally{busy=false;$('save').disabled=false;}}
 $('request').onsubmit=e=>{e.preventDefault();submit('REQUEST',containerId);};
-$('reload').onclick=()=>load().catch(e=>$('status').textContent=e.message);$('print').onclick=()=>window.print();
-load().catch(e=>$('status').textContent=e.message);
+function refresh(){
+ $('status').textContent='';
+ const next=generation+1;
+ load().catch(e=>{if(next===generation)$('status').textContent=e.message;});
+}
+function switchList(value){
+ if(busy||takedown===value)return;
+ takedown=value;
+ refresh();
+}
+$('td-tab').onclick=()=>switchList(true);
+$('setup-tab').onclick=()=>switchList(false);
+$('year').onchange=refresh;
+$('reload').onclick=refresh;
+$('print').onclick=()=>window.print();
+// Refresh the read-only Takedown list after returning from the scanner.
+window.addEventListener('pageshow',e=>{if(e.persisted&&takedown)refresh();});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&takedown)refresh();});
+refresh();
 </script></body></html>

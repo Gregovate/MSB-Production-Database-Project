@@ -1,0 +1,292 @@
+"""#423 Workshop receiving uses physical labels and never clears contents."""
+import os
+from pathlib import Path
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from flask import Flask
+import setup_api
+import setup_movement_api as api
+
+
+def test_receipt_guard(monkeypatch):
+    access = dict(can_move_setup_assets=True)
+    saved = []
+    monkeypatch.setattr(setup_api, 'require_reader', lambda: (None, 'crew@example.org', access))
+    monkeypatch.setattr(api, 'repo', lambda: SimpleNamespace(
+        save_loader_scan=lambda *args: saved.append(args) or dict(revision=4),
+        receive_workshop=lambda *args, **kwargs: saved.append(args) or dict(received=True)))
+    app = Flask(__name__)
+    app.register_blueprint(api.setup_movement_api)
+    client = app.test_client()
+    path = '/api/setup/movements/workshop/80'
+    data = dict(season_year=2026, capture_method='HID_SCAN', device_id='tablet',
+                client_event_id=str(uuid4()), revision=3, home='A', exception='')
+
+    def post(**changes):
+        return client.post(path, json={**data, **changes}, headers={'X-MSB-Setup-Command':'1'})
+
+    assert client.post(path,json=data).status_code >= 400
+    assert post(unloaded_display_ids=[4]).status_code >= 400
+    assert post(capture_method='MANUAL_ENTRY').status_code >= 400
+    assert post(exception='Unrecorded load').status_code >= 400
+    access['can_move_setup_assets'] = False
+    assert post().status_code >= 400
+    assert not saved
+    access.update(can_move_setup_assets=True, can_manage_setup=True)
+    assert post(exception='Unrecorded load').status_code == 200
+    path = '/api/setup/movements/trailer/80'
+    assert post(exception='Bypass release').status_code >= 400
+    assert post().status_code == 200
+    assert len(saved)==2
+    for invalid in ([],[1,1],[True],['1'],None):
+        assert post(verified_display_ids=invalid).status_code >= 400
+    access['can_manage_setup']=False
+    assert post(verified_display_ids=[7,8]).status_code == 200
+    path = '/api/setup/movements/workshop/80'
+    assert post(verified_display_ids=[7,8]).status_code >= 400
+    assert saved[0][:3] == (2026,80,'crew@example.org')
+    path = '/api/setup/movements/trailer/80/scan'
+    data = dict(season_year=2026,revision=3,display_id=670,action='SCAN',capture_method='HID_SCAN')
+    assert post(action='READY').status_code >= 400
+    assert post(display_id=True).status_code >= 400
+    assert post(capture_method='MANUAL_ENTRY').status_code >= 400
+    assert post(seen=[670]).status_code >= 400
+    assert post().status_code == 200
+    assert saved[-1] == (2026,80,'crew@example.org',3,670,'SCAN')
+    access['can_move_setup_assets']=False
+    assert post(action='REMOVE').status_code >= 400
+
+
+def test_workshop_scanner():
+    pw = pytest.importorskip('playwright.sync_api')
+    root = Path(__file__).parent
+    posted, errors, loads = [], [], []
+
+    holds = [dict(id=670,container=12)]
+    progress = []
+    partial = dict(container_id=80, seen=[7], scheduled_stages=[2], expected=[
+        dict(id=7, stages=[dict(stage_id=1, stage_name='Packed Stage')]),
+        dict(id=8, stages=[dict(stage_id=2, stage_name='Next Stage')]),
+        dict(id=9, stages=[dict(stage_id=3, stage_name='Unscheduled Stage')])])
+    revision = 4
+    def respond(route):
+        nonlocal revision
+        url = route.request.url.split('?')[0]
+        if url.endswith('/record-location/'):
+            return route.fulfill(path=root/'record_location.html')
+        if '/assets/' in url:
+            return route.fulfill(path=root/url.split('/')[-1])
+        if url.endswith('/access'):
+            return route.fulfill(json={'access': dict(can_move_setup_assets=True, authenticated_email='test@example.org')})
+        if '/expected/' in url:
+            return route.fulfill(json=dict(unit=dict(description='Packed unit',kit=False,expected=[])))
+        if url.endswith('/state'):
+            return route.fulfill(json=dict(state=dict(home_location_code='A-12',current_location_note='Workshop receiving',packing=partial)))
+        if '/trailer/' in url:
+            cid = int(url.split('/trailer/')[1].split('/')[0])
+            if url.endswith('/scan'):
+                data = route.request.post_data_json
+                assert data['revision']==revision and cid==3
+                if holds and data['display_id']==670:
+                    assert data['action']=='SCAN' and 'source_id' not in data
+                    holds.clear()
+                revision += 1
+                if data['action']=='REMOVE':
+                    progress.remove(data['display_id'])
+                elif data['display_id'] not in progress:
+                    progress.append(data['display_id'])
+            elif route.request.method == 'POST':
+                if cid == 3:
+                    assert route.request.post_data_json['verified_display_ids']==[670,729]
+                loads.append(cid)
+            return route.fulfill(json=dict(manager=True,unit=dict(container_id=cid,description='Kit',
+                packing=dict(partial,container_id=cid) if cid==3 else None,ready=cid not in [3,81],received=cid==79,can_verify=cid==3,
+                expected=[dict(id=670,name='East'),dict(id=729,name='West')],trailer_loaded=cid in loads,revision=revision,seen=progress,holds=holds,accurate=sorted(progress)==[670,729],home='A-12')))
+        if '/workshop/' in url:
+            cid = int(url.split('/')[-1])
+            if route.request.method == 'POST':
+                posted.append((cid,route.request.post_data_json))
+            return route.fulfill(json=dict(manager=False,unit=dict(container_id=cid,description='Kit',
+                packing=dict(partial,container_id=cid) if cid==81 else None,ready=cid!=81,received=any(i==cid for i,_ in posted),revision=4,
+                home={80:'A-12',82:'B-04'}.get(cid))))
+        assert route.request.method != 'POST'
+        route.fulfill(json={})
+
+    with pw.sync_playwright() as engine:
+        exe = os.getenv('MSB_TEST_CHROMIUM') or engine.chromium.executable_path
+        if not Path(exe).exists():
+            pytest.skip('Chromium unavailable')
+        browser = engine.chromium.launch(executable_path=exe)
+        p = browser.new_page(service_workers='block',viewport=dict(width=820,height=1024))
+        p.set_default_timeout(3000)
+        p.on('pageerror',lambda e: errors.append(str(e)))
+        p.route('**/*',respond)
+        p.goto('https://test.invalid/setup/record-location/?season_year=2026')
+        p.click('#movement-scanner-toggle')
+        p.click('#choose-mode button[value=load]')
+        p.wait_for_selector('#running-mode')
+        assert p.is_disabled('#movement-mode')
+
+        def scan(code):
+            p.keyboard.type(code)
+            p.keyboard.press('Enter')
+
+        scan('DISP:2')
+        scan('CONT:80')
+        def expect_home(label):
+            p.wait_for_selector('#workshop-home:visible')
+            p.wait_for_function("() => !document.getElementById('container-tool').open")
+            assert label in p.inner_text('#workshop-home')
+            assert p.is_hidden('#container-tool')
+            assert p.is_disabled('#movement-mode')
+
+        expect_home('Loaded on return trailer')
+        scan('CONT:80')
+        expect_home('Already loaded')
+        for cid,message in [(81,'Hold for packing release'),(79,'Already received at Workshop')]:
+            scan('CONT:'+str(cid))
+            p.wait_for_selector('#container-tool:has-text("'+message+'")')
+            assert not p.locator('[data-receive]').count()
+            p.click('[data-close]')
+            p.wait_for_selector('#movement-feedback:has-text("scan a Container")')
+        scan('CONT:3')
+        p.wait_for_selector('#container-tool [data-stops]:has-text("1 of 3 packed")')
+        p.click('[data-verify]')
+        assert 'Previously scanned on C012' in p.inner_text('[data-wrong]')
+        scan('DISP:670')
+        p.wait_for_selector('[data-count]:has-text("1 of 2")')
+        assert 'C012' not in p.inner_text('[data-wrong]')
+        assert 'Earlier placement cleared' in p.inner_text('#container-tool [role=alert]')
+        scan('DISP:999')
+        p.wait_for_selector('[data-removed]')
+        p.click('[data-close]')
+        p.wait_for_selector('#movement-feedback:has-text("scan a Container")')
+        assert loads==[80] and not posted
+        scan('CONT:3')
+        p.click('[data-verify]')
+        p.wait_for_selector('[data-count]:has-text("1 of 2")')
+        p.wait_for_selector('[data-removed="999"]')
+        # A gloved tap on the title or list must not require refocusing the input.
+        p.click('#tool-heading')
+        scan('DISP:670')
+        assert '1 of 2' in p.inner_text('#container-tool [data-count]')
+        p.click('#container-tool .td-manifest div:first-child')
+        scan('DISP:670')
+        p.wait_for_selector('#container-tool [role=alert]:has-text("Duplicate")')
+        assert p.is_disabled('[data-load-verified]')
+        scan('DISP:999')
+        p.locator('#container-tool [data-close]').focus()
+        p.keyboard.type('https://test.invalid/scan/DISP/729')
+        p.keyboard.press('Tab')
+        p.wait_for_selector('[data-count]:has-text("2 of 2")')
+        assert p.is_disabled('[data-load-verified]')
+        p.click('[data-removed]')
+        p.wait_for_selector('[data-load-verified]:enabled')
+        p.focus('[data-load-verified]')
+        scan('DISP:729')
+        p.wait_for_selector('#container-tool [role=alert]:has-text("Duplicate")')
+        assert loads==[80]
+        p.click('[data-load-verified]')
+        expect_home('Loaded on return trailer')
+        scan('CONT:3')
+        expect_home('Already loaded')
+        assert loads==[80,3] and not posted
+        p.click('#movement-scanner-toggle')
+        p.click('#movement-scanner-toggle')
+        p.click('#choose-mode button[value=receive]')
+        p.wait_for_selector('#running-mode')
+        assert p.is_disabled('#movement-mode')
+        scan('CONT:80')
+        expect_home('A-12')
+        assert len(posted)==1
+        scan('CONT:82')
+        expect_home('B-04')
+        assert 'A-12' not in p.inner_text('#workshop-home')
+        scan('CONT:80')
+        expect_home('Already received')
+        assert 'A-12' in p.inner_text('#workshop-home')
+        assert len(posted)==2
+        scan('CONT:83')
+        expect_home('Home missing')
+        scan('CONT:81')
+        p.wait_for_selector('#container-tool p:has-text("Manager review required")')
+        assert p.is_hidden('#workshop-home')
+        assert 'Next stop · Next Stage' in p.inner_text('#container-tool [data-stops]')
+        assert not p.locator('[data-receive]').count()
+        p.click('[data-close]')
+        p.wait_for_selector('#movement-feedback:has-text("scan a Container")')
+        p.click('#movement-scanner-toggle')
+        p.click('#movement-scanner-toggle')
+        p.click('#choose-mode button[value=inquiry]')
+        p.wait_for_selector('#running-mode')
+        assert p.is_disabled('#movement-mode')
+        scan('CONT:80')
+        p.wait_for_selector('#container-tool:has-text("Last recorded · Workshop receiving")')
+        assert 'Not ready for pickup' in p.inner_text('#container-tool [data-stops]')
+        assert 'Assigned Home · A-12' in p.inner_text('#container-tool')
+        assert [i for i,_ in posted]==[80,82,83]
+        assert all(row['capture_method']=='HID_SCAN' and 'placement' not in row
+                   and 'unloaded_display_ids' not in row for _,row in posted)
+        assert not errors
+        browser.close()
+
+
+def test_transfer_guards():
+    """Exercise the write boundary directly, including out-of-order and stale scans."""
+    from unittest.mock import MagicMock
+    from setup_movement_repository import SetupMovementRepository, SetupMovementConflictError
+    repo = SetupMovementRepository('fixture')
+    conn = MagicMock()
+    repo.write_connect = MagicMock()
+    repo.write_connect.return_value.__enter__.return_value = conn
+    unit = dict(ready=False,received=False,trailer_loaded=False,revision=5,home='A')
+    repo._receiving_unit = MagicMock(return_value=unit)
+    def load():
+        return repo.receive_workshop(2026,80,'crew@example.org',uuid4(),'HID_SCAN','tablet',5,'A','',loading=True)
+
+    with pytest.raises(SetupMovementConflictError):
+        load()
+    unit.update(ready=True,trailer_loaded=True)
+    assert load()['trailer_loaded']
+    unit.update(received=True)
+    with pytest.raises(SetupMovementConflictError):
+        load()
+    unit.update(received=False,revision=6)
+    with pytest.raises(SetupMovementConflictError):
+        load()
+    conn.commit.assert_not_called()
+
+
+def test_loader_verification_requires_current_exact_manifest():
+    """Bypassing the browser cannot waive conflicts or supply partial scans."""
+    from unittest.mock import MagicMock
+    from setup_movement_repository import SetupMovementRepository, SetupMovementConflictError
+    repo = SetupMovementRepository('fixture')
+    conn = MagicMock()
+    repo.write_connect = MagicMock()
+    repo.write_connect.return_value.__enter__.return_value = conn
+    unit = dict(ready=False,received=False,trailer_loaded=False,revision=0,home='A',
+                expected=[dict(id=7),dict(id=8)],seen=[7,8],accurate=True,can_verify=True)
+    repo._receiving_unit = MagicMock(return_value=unit)
+    def load(ids):
+        return repo.receive_workshop(2026,3,'loader@example.org',uuid4(),'HID_SCAN','tablet',
+                                     0,'A','',loading=True,verified_ids=ids)
+    for ids in ([],[7],[7,7],[7,9],[7,8,9]):
+        with pytest.raises(SetupMovementConflictError):
+            load(ids)
+    unit['accurate']=False
+    with pytest.raises(SetupMovementConflictError):
+        load([7,8])
+    unit['accurate']=True
+    unit['can_verify']=False
+    with pytest.raises(SetupMovementConflictError):
+        load([7,8])
+    conn.commit.assert_not_called()
+    unit['can_verify']=True
+    repo._receiving_unit.side_effect=[unit,dict(unit,ready=True,verified_load=True,trailer_loaded=True)]
+    repo._one=MagicMock(return_value=dict(duplicate_event=False))
+    assert load([8,7])['trailer_loaded']
+    assert conn.cursor.return_value.__enter__.return_value.execute.call_args.args[1][-1]=='TAKEDOWN | TRAILER_LOAD | 0 | VERIFIED | 7,8'
+    conn.commit.assert_called_once()

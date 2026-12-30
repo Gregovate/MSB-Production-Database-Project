@@ -66,13 +66,14 @@ def test_changed_live_review_assets_use_fresh_cache_keys() -> None:
     # because global search visibility now excludes non-searchable views such as Help.
     for asset in (
         "setup_resource_review.css?v=2026-09-11.2",
-        "setup_resource_review.js?v=2026-09-11.2",
+        "setup_resource_review.js?v=2026-12-30.146.6",
         "setup_live_review_fixes.css?v=2026-09-08.3",
         "setup_live_review_fixes.js?v=2026-11-12.122.2",
     ):
         assert asset in html
 
     assert "setup_resource_review.css?v=2026-09-08.1" not in html
+    assert "setup_resource_review.js?v=2026-09-11.2" not in html
     assert "setup_resource_review.js?v=2026-09-08.1" not in html
     assert "setup_live_review_fixes.js?v=2026-09-08.2" not in html
     assert "setup_live_review_fixes.css?v=2026-09-08.1" not in html

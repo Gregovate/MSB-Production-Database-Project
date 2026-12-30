@@ -432,20 +432,20 @@ def test_release_identity_and_offline_shells_are_synchronized():
     location_sw = read("setup_record_location_sw.js")
     location_html = read("record_location.html")
 
-    assert 'PRODUCTION_VERSION = "V0.3.145-captain-work"' in backend
-    assert "const CLIENT_BUILD = 'V0.3.145-captain-work';" in guard
-    assert "msb-setup-pick-mode-v26-takedown-routes" in pick_sw
+    assert 'PRODUCTION_VERSION = "V0.3.146-workshop-receiving"' in backend
+    assert "const CLIENT_BUILD = 'V0.3.146-workshop-receiving';" in guard
+    assert "msb-setup-pick-mode-v30-confirm-workshop" in pick_sw
     assert "setup_pick_mode.css?v=2026-10-01.5" in pick_sw
     assert "setup_pick_mode.css?v=2026-10-01.5" in pick_html
-    assert "setup_pick_list.js?v=2026-11-11.111" in pick_sw
-    assert "setup_pick_list.js?v=2026-11-11.111" in pick_html
-    assert "setup_pick_mode.js?v=2026-12-29.425" in pick_sw
-    assert "setup_pick_mode.js?v=2026-12-29.425" in pick_html
-    assert "msb-setup-record-location-v25-park-staging" in location_sw
-    assert "setup_record_location.css?v=2026-12-29.144" in location_sw
-    assert "setup_record_location.css?v=2026-12-29.144" in location_html
-    assert "setup_record_location.js?v=2026-12-29.144" in location_sw
-    assert "setup_record_location.js?v=2026-12-29.144" in location_html
+    assert "setup_pick_list.js?v=2026-12-30.428" in pick_sw
+    assert "setup_pick_list.js?v=2026-12-30.428" in pick_html
+    assert "setup_pick_mode.js?v=2026-12-30.429" in pick_sw
+    assert "setup_pick_mode.js?v=2026-12-30.429" in pick_html
+    assert "msb-setup-record-location-v41-park-review" in location_sw
+    assert "setup_record_location.css?v=2026-12-30.146.1" in location_sw
+    assert "setup_record_location.css?v=2026-12-30.146.1" in location_html
+    assert "setup_record_location.js?v=2026-12-30.146.13" in location_sw
+    assert "setup_record_location.js?v=2026-12-30.146.13" in location_html
 
 
 def test_movement_state_upserts_use_named_constraints_to_avoid_plpgsql_output_ambiguity():

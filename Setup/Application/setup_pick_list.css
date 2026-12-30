@@ -161,3 +161,12 @@ button,select{font:inherit;padding:.55rem .7rem}
 
 /* Setup delays have no meaning on the Takedown route list. */
 .controls .delayed-filter[hidden]{display:none}
+
+/* Verification stays on printed lists even when the screen section is closed. */
+@media screen{
+  #td-toggle-verify[aria-expanded="false"] + #td-verify-list{display:none}
+  #td-toggle-verify,button.summary-card{cursor:pointer;min-height:44px}
+  button.summary-card{text-align:left}
+  button.summary-card[aria-pressed="true"]{background:#15588c;color:white}
+  .pick-mode-active #pick-mode-panel .pick-mode-toolbar-actions{flex-wrap:wrap}
+}

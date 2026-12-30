@@ -817,28 +817,71 @@
   };
   const manage = document.getElementById('td-manage');
   manage.onclick = () => {location.href='../material-status/?operation=TAKEDOWN&season_year='+seasonSelect.value;};
-  const groups = {WORKSHOP:'Workshop picks',PARK:'In-park moves',VERIFY:'Verify location',
-    HOLD:'No empty delivery · Display or trailer power',SHARED:'Shared stops · review order',IN_TRANSIT:'In transit',IN_PLACE:'At required Stage'};
+  const groups = {WORKSHOP:'Workshop picks',IN_TRANSIT:'In transit',PARK:'In-park moves',VERIFY:'Verify location',
+    HOLD:'No empty delivery · Display or trailer power',SHARED:'Shared stops · review order',IN_PLACE:'At required Stage'};
+  // Route shortcuts share the existing Status filter. Keep the scanner running
+  // and return to the list header even when the operator was many rows down.
+  let verifyOpen=false;
+  const transitButton=document.getElementById('td-view-transit');
+  function showRoute(route) {
+    pickStatusFilter.value=route;
+    renderTD();
+    const panel=document.getElementById('pick-mode-panel');
+    (panel.hidden ? summary : panel).scrollIntoView({block:'start'});
+  }
+  if (td) {
+    pickList.addEventListener('click',event=>{
+      const toggle=event.target.closest('#td-toggle-verify');
+      if (!toggle) return;
+      verifyOpen=!verifyOpen;
+      toggle.setAttribute('aria-expanded',String(verifyOpen));
+      toggle.textContent=verifyOpen ? 'Hide list' : 'Show list';
+    });
+    summary.addEventListener('click',event=>{
+      const card=event.target.closest('button[data-route]');
+      if (card) showRoute(card.dataset.route);
+    });
+    transitButton.onclick=()=>showRoute(pickStatusFilter.value==='IN_TRANSIT' ? '' : 'IN_TRANSIT');
+  }
   function renderTD() {
     const all=readiness.items.filter(u=>!dateFilter.value || u.stops.some(s=>(s.needed_date||s.delivery_date)===dateFilter.value));
     const rows=all.filter(u=>!pickStatusFilter.value || u.route===pickStatusFilter.value);
     const stage=id=>readiness.stages.find(s=>s.stage_id===id)?.stage_name || 'Check Stage';
     statusLine.textContent='Takedown · '+seasonSelect.value+' show · '+rows.length+' physical units';
-    document.querySelector('.section-heading .eyebrow').textContent='Takedown Scheduling Board + Manager requests';
+    // Count each unit once, even if scheduled work is added after an override.
+    const source = u => u.scan_picker_name ? 'Material Handler Override' : u.manual ? 'Manual Override' : 'Scheduled Demand';
+    document.querySelector('.section-heading .eyebrow').textContent='Takedown · Pick List sources';
+    const sources=document.getElementById('td-sources');
+    sources.hidden=false;
+    sources.textContent =
+      ['Scheduled Demand','Manual Override','Material Handler Override']
+        .map(name=>name+' · '+rows.filter(u=>source(u)===name).length).join('   |   ');
     document.querySelector('.section-heading h2').textContent='Physical items to pull / stage';
-    summary.innerHTML=Object.entries(groups).map(([key,title])=>
-      `<div class="summary-card"><strong>${all.filter(u=>u.route===key).length}</strong><span>${title}</span></div>`).join('');
+    transitButton.hidden=false;
+    transitButton.textContent=pickStatusFilter.value==='IN_TRANSIT' ? 'Show all' : 'View in transit';
+    summary.innerHTML=Object.entries({'':'All material',...groups}).map(([key,title])=>{
+      const count=key ? all.filter(u=>u.route===key).length : all.length;
+      const selected=key===pickStatusFilter.value;
+      return `<button type="button" class="summary-card" data-route="${key}" aria-pressed="${selected}">
+        <strong>${count}</strong><span>${esc(title)} ${selected?'✓':'›'}</span></button>`;
+    }).join('');
     pickList.innerHTML=Object.entries(groups).map(([key,title])=>{
       const units=rows.filter(u=>u.route===key);
       if (!units.length) return '';
-      return `<h2>${title} · ${units.length}</h2><div class="pick-table-wrap"><table class="pick-table">
+      const verify=key==='VERIFY';
+      const toggle=verify && !pickStatusFilter.value ?
+        `<button type="button" class="no-print" id="td-toggle-verify" aria-controls="td-verify-list"
+          aria-expanded="${verifyOpen}">${verifyOpen?'Hide list':'Show list'}</button>` : '';
+      const hint=verify ? '<p>Current location unconfirmed. Check where the unit is before moving it.</p>' : '';
+      return `<h2>${title} · ${units.length}</h2>${hint}${toggle}
+        <div ${verify?'id="td-verify-list"':''} class="pick-table-wrap"><table class="pick-table">
         <thead><tr><th>Container / Kit</th><th>Home Location</th><th>Destination</th><th>Pick By</th><th>Needed For</th><th>QR Code</th></tr></thead>`+units.map(u=>{
         const from=u.route==='WORKSHOP' ? 'Workshop' : u.current_stage || u.current_location_note || u.movement_status || 'Unknown';
         const next=u.stops[0];
         const qr=qrPayload({physical_type:'CONTAINER',physical_id:u.container_id});
         return `<tbody class="pick-record"><tr class="pick-row"><td class="pick-identity-cell">
           <div class="identity">C${String(u.container_id).padStart(3,'0')}</div><div class="item-label">${esc(u.description)}</div>
-          <div class="pick-state"><strong>${esc(title)}</strong> · ${u.manual?'Manager override':'Scheduled'}</div>
+          <div class="pick-state"><strong>${esc(title)}</strong> · ${source(u)}${u.scan_picker_name?' · '+esc(u.scan_picker_name):''}</div>
           ${u.route_note?'<div>'+esc(u.route_note)+'</div>':''}</td>
           <td><strong>${esc(u.location_code||'Unknown')}</strong><div>Last known · ${esc(from)}${u.last_movement_at?' · '+esc(formatObservedAt(u.last_movement_at)):''}</div></td>
           <td>${key==='SHARED'?[...new Set(u.stops.map(s=>s.stage_id))].map(id=>esc(stage(id))).join('<br>'):esc(stage(next.stage_id))}</td>
@@ -851,6 +894,8 @@
     renderQrCodes();
 
     generatedAt.textContent=navigator.onLine?'':'Offline · cached planning data';
+    // Refresh the active scanner from the same rows, including newly added units.
+    document.dispatchEvent(new CustomEvent('msb-pick-list-rendered'));
   }
   async function loadTD(year) {
     const response=await fetch('../api/setup/scheduling-board/takedown/materials?season_year='+year,{cache:'no-store'});

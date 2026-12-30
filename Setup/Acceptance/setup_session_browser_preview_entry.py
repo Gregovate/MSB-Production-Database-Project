@@ -8,6 +8,9 @@ reviewed against a disposable current-production PostgreSQL clone.
 from __future__ import annotations
 
 import os
+import re
+
+from werkzeug.wrappers import Response
 import sys
 from collections.abc import Callable
 
@@ -46,6 +49,43 @@ class PreviewDirectusIntakeClient:
 intake_api.directus_client = lambda: PreviewDirectusIntakeClient()
 
 
+# Only this disposable listener decorates documents, including the mounted
+# FieldWiring application. No URL guessing, account flag or production asset.
+PREVIEW_NOTICE = "TEST DATABASE — CHANGES WILL BE DISCARDED"
+PREVIEW_BANNER = """
+<style>
+#msb-preview-warning, dialog[open]::before {
+  display:block!important; background:#ff921f!important; color:#161007!important;
+  text-align:center; font:800 15px/1.25 system-ui,sans-serif!important;
+  padding:7px 4px; box-sizing:border-box; pointer-events:none;
+}
+#msb-preview-warning { position:fixed; bottom:0; left:0; right:0; z-index:2147483647; }
+body { padding-bottom:60px!important; }
+html { scroll-padding-bottom:60px; }
+dialog[open]::before { content:"NOTICE"; position:sticky; top:0; z-index:1000; grid-column:1/-1; }
+@media print { #msb-preview-warning { position:static; } }
+</style>
+<div id="msb-preview-warning" role="note">NOTICE</div>
+""".replace("NOTICE", PREVIEW_NOTICE)
+
+
+def preview_response(wrapped, environ, start_response):
+    """Mark HTML and browser tabs without changing API, download or asset bodies."""
+    response = Response.from_app(wrapped, environ)
+    if (response.mimetype == "text/html" and environ["REQUEST_METHOD"] != "HEAD"
+            and "attachment" not in response.headers.get("Content-Disposition", "")
+            and not response.headers.get("Content-Encoding")):
+        html = response.get_data(as_text=True)
+        html = re.sub(r"(<title[^>]*>)", r"\1[TEST DATABASE] ", html, count=1, flags=re.I)
+        body = re.search(r"<body\b[^>]*>", html, re.I)
+        boundary = body.end() if body else 0
+        response.set_data(html[:boundary] + PREVIEW_BANNER + html[boundary:])
+        response.headers.pop("ETag", None)
+        response.headers.pop("Last-Modified", None)
+        response.headers["Cache-Control"] = "no-store"
+    return response(environ, start_response)
+
+
 class PreviewIdentityMiddleware:
     """Inject one reviewed Cloudflare identity only inside the preview process."""
 
@@ -54,7 +94,7 @@ class PreviewIdentityMiddleware:
 
     def __call__(self, environ: dict, start_response: Callable):
         environ["HTTP_CF_ACCESS_AUTHENTICATED_USER_EMAIL"] = OPERATOR_EMAIL
-        return self.wrapped(environ, start_response)
+        return preview_response(self.wrapped, environ, start_response)
 
 
 # Both applications stay on the one disposable Setup preview listener so the

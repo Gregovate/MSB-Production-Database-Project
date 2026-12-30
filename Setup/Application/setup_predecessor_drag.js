@@ -1,6 +1,6 @@
 /* Fast governed predecessor entry for Setup Issue #151.
  *
- * Hold Shift before pressing the left mouse button on a Catalog task. The
+ * Hold Ctrl or Shift before pressing the left mouse button on a Catalog task. The
  * dragged task is the dependent task; the task released over becomes the
  * prerequisite. Shift mode uses pointer events instead of native HTML5 drag so
  * Windows/browser modifier behavior cannot interfere with the gesture.
@@ -45,7 +45,7 @@
     const hint = document.createElement('div');
     hint.id = 'next-predecessor-drag-hint';
     hint.className = 'hint next-predecessor-drag-hint manager-only';
-    hint.innerHTML = '<strong>Fast prerequisite entry:</strong> Hold <kbd>Shift</kbd> before pressing the left mouse button, then drag the later/dependent task onto the task that must happen first. Normal drag still moves/reorders tasks.';
+    hint.innerHTML = '<strong>Fast prerequisite entry:</strong> Hold <kbd>Ctrl</kbd> or <kbd>Shift</kbd> before pressing the left mouse button, then drag the later/dependent task onto the task that must happen first. Normal drag still moves/reorders tasks.';
     list.insertAdjacentElement('beforebegin', hint);
   }
 
@@ -89,7 +89,9 @@
     }
 
     const row = rowAtPoint(clientX, clientY);
-    const targetTaskId = Number(row?.dataset.taskId || 0);
+    // Never mix IDs between the two catalogs, even when the numbers match.
+    if (!row || row.closest('.view') !== state.sourceRow.closest('.view')) return;
+    const targetTaskId = Number(row.dataset.tdRow || row.dataset.taskId || 0);
     if (!row || !targetTaskId || targetTaskId === state.sourceTaskId) return;
 
     state.targetTaskId = targetTaskId;
@@ -98,15 +100,16 @@
   }
 
   document.addEventListener('pointerdown', (event) => {
-    if (state.active || event.button !== 0 || !event.shiftKey || !appState.access?.can_manage_setup) return;
+    if (state.active || event.button !== 0 || (!event.shiftKey && !event.ctrlKey) || !appState.access?.can_manage_setup) return;
 
     const target = event.target instanceof Element ? event.target : null;
     if (!target || target.closest('button, input, select, textarea, a')) return;
 
     const row = target.closest('.next-task-row');
-    const taskId = Number(row?.dataset.taskId || 0);
+    const taskId = Number(row?.dataset.tdRow || row?.dataset.taskId || 0);
     if (!row || !taskId) return;
 
+    if (row.dataset.tdRow && row.draggable !== true) return;
     state.active = true;
     state.pointerId = event.pointerId;
     state.sourceTaskId = taskId;
@@ -124,6 +127,11 @@
 
     event.preventDefault();
     event.stopImmediatePropagation();
+    if (row.dataset.tdRow) {
+      row.closest('[data-list]').parentElement.querySelector('[data-order-status]').textContent =
+        'Release over the task that must happen first.';
+      return;
+    }
     setAlert(`Dependency mode: ${taskName(taskId)} is the dependent task. Release over the task that must happen first.`, 'ok');
   }, true);
 
@@ -143,7 +151,12 @@
     updatePointerTarget(event.clientX, event.clientY);
     const dependentTaskId = Number(state.sourceTaskId || 0);
     const prerequisiteTaskId = Number(state.targetTaskId || 0);
+    const source = state.sourceRow;
     resetState();
+    if (source?.dataset.tdRow) {
+      source.dispatchEvent(new CustomEvent('td-prerequisite', {bubbles:true, detail:{dependentTaskId,prerequisiteTaskId}}));
+      return;
+    }
 
     if (!dependentTaskId || !prerequisiteTaskId) {
       setAlert('Dependency drag canceled. Release the dependent task over another Setup task.', 'error');

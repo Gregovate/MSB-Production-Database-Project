@@ -47,6 +47,20 @@ class SetupMovementRepository:
             raise SetupMovementRepositoryError(message)
         return dict(row)
 
+    def scan_pick(self, email, year, cid, stage=None, event=None, device=None, *, verify=False):
+        """Never queue a permission-sensitive addition. Commit only a verified pick."""
+        connect = self.write_connect if event else self.connect
+        with connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT ops.takedown_scan_pick(%s,%s,%s,%s,%s::uuid,%s,%s)",
+                        (email,year,cid,stage,str(event) if event else None,device,verify))
+            result = cur.fetchone()[0]
+            if event:
+                if (not result or result.get("asset_id") != cid or result.get("asset_type") != "CONTAINER"
+                        or result.get("movement_action") != "PICKED" or not result.get("setup_movement_event_id")):
+                    raise SetupMovementConflictError("Workshop pick not confirmed. Refresh and scan again.")
+                conn.commit()
+            return result
+
     def record_event(
         self,
         *,
@@ -131,6 +145,47 @@ class SetupMovementRepository:
             """, (container_id,))
             row = cur.fetchone()
             return dict(row) if row else None
+
+    @staticmethod
+    def _packing_progress(cur, year, cid):
+        """Read active checks only. An outbound empty has no packing warning."""
+        cur.execute("""
+            SELECT k.container_id,k.kit,k.state,k.expected,k.seen,k.holds,k.accurate,
+                   k.issue IS NOT NULL AS blocked,location.recorded_stage_id,
+                   ARRAY(SELECT DISTINCT t.stage_id
+                     FROM ops.takedown_required r JOIN ref.takedown_task t USING(task_id)
+                     JOIN ops.takedown_plan p USING(setup_session_id,task_id)
+                     WHERE r.setup_session_id=k.setup_session_id AND r.container_id=k.container_id
+                       AND p.scheduled) AS scheduled_stages,
+                   ARRAY(SELECT jsonb_build_object('id',d.display_id,'stage_id',d.stage_id,
+                                                   'stage_name',d.stage_name)
+                     FROM ops.takedown_display_stages d
+                     WHERE d.setup_session_id=k.setup_session_id
+                       AND d.display_id=ANY(k.expected_ids)) AS assignments
+            FROM ops.takedown_pack_status k JOIN ops.setup_session s USING(setup_session_id)
+            LEFT JOIN ops.takedown_recorded_stage location
+              ON location.setup_session_id=k.setup_session_id AND location.container_id=k.container_id
+            WHERE s.season_year=%s AND k.container_id=%s AND k.revision>0
+              AND s.session_status NOT IN ('COMPLETE','HISTORICAL_VERIFICATION')
+              AND NOT (k.state='READY' AND k.accurate AND k.pickup_spot IS NOT NULL)
+              AND NOT EXISTS (
+                SELECT FROM ops.setup_movement_event e
+                WHERE e.setup_session_id=k.setup_session_id AND e.container_id=k.container_id
+                  AND e.event_type='CONTAINER_MOVE'
+                  AND split_part(e.notes,' | ',1)='TAKEDOWN'
+                  AND split_part(e.notes,' | ',2) IN ('TRAILER_LOAD','WORKSHOP_RECEIPT')
+                  AND split_part(e.notes,' | ',3)=k.revision::text)
+        """, (year, cid))
+        row = cur.fetchone()
+        if not row:
+            return None
+        progress = dict(row)
+        assignments = {}
+        for item in progress.pop("assignments"):
+            assignments.setdefault(item["id"], []).append(item)
+        for display in progress["expected"]:
+            display["stages"] = assignments.get(display["id"], [])
+        return progress
 
     def container_contents(
         self,
@@ -223,6 +278,8 @@ class SetupMovementRepository:
             )
             rows = [dict(row) for row in cur.fetchall()]
 
+            packing = self._packing_progress(cur, season_year, container_id)
+
         groups: dict[str, dict[str, Any]] = {}
         detached_count = 0
         remaining_count = 0
@@ -293,6 +350,8 @@ class SetupMovementRepository:
             ]
 
         result = dict(container)
+        if packing:
+            result["packing"] = packing
         result["groups"] = ordered_groups
         result["displays"] = [dict(row) for row in rows if row["position_mode"] == "WITH_CONTAINER"]
         result["reconciliation_allowed"] = not (
@@ -576,6 +635,10 @@ class SetupMovementRepository:
                 )
             row = cur.fetchone()
             result = dict(row) if row is not None else None
+            if result is not None and asset_type == "CONTAINER":
+                packing = self._packing_progress(cur, season_year, asset_id)
+                if packing:
+                    result["packing"] = packing
             if result is not None and asset_type == "DISPLAY":
                 # LOR assignments are suggestions, never physical placement evidence.
                 cur.execute(
@@ -610,6 +673,41 @@ class SetupMovementRepository:
             cur.execute("SELECT stage_id,stage_key,stage_name FROM ref.stage ORDER BY stage_key,stage_id")
             return {"containers": rows, "stages": [dict(row) for row in cur.fetchall()]}
 
+    def takedown_pickups(self, season_year: int) -> list[dict[str, Any]]:
+        """Read one physical unit per current check, independent of crew and Stage filters."""
+        with self.connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+            # Use the actual release event to identify the Stage on a shared unit.
+            # A load without a prior Captain release can also be awaiting receipt.
+            cur.execute("""
+                WITH transfers AS (
+                    SELECT e.setup_session_id,e.container_id,split_part(e.notes,' | ',3) AS revision,
+                           bool_or(split_part(e.notes,' | ',2)='TRAILER_LOAD') AS loaded,
+                           bool_or(split_part(e.notes,' | ',2)='WORKSHOP_RECEIPT') AS received
+                    FROM ops.setup_movement_event e
+                    JOIN ops.setup_session s USING(setup_session_id)
+                    WHERE s.season_year=%s AND e.event_type='CONTAINER_MOVE'
+                      AND split_part(e.notes,' | ',1)='TAKEDOWN'
+                      AND split_part(e.notes,' | ',2) IN ('TRAILER_LOAD','WORKSHOP_RECEIPT')
+                    GROUP BY e.setup_session_id,e.container_id,split_part(e.notes,' | ',3)
+                )
+                SELECT k.container_id,k.description,k.kit,k.pickup_spot,st.stage_name,
+                       coalesce(x.loaded,false) AS loaded
+                FROM ops.takedown_pack_status k
+                JOIN ops.setup_session s USING(setup_session_id)
+                LEFT JOIN ops.takedown_check_event a
+                  ON a.setup_session_id=k.setup_session_id AND a.container_id=k.container_id
+                 AND a.revision=k.revision AND a.event_type='READY'
+                LEFT JOIN ref.takedown_task t ON t.task_id=a.task_id
+                LEFT JOIN ref.stage st ON st.stage_id=t.stage_id
+                LEFT JOIN transfers x ON x.setup_session_id=k.setup_session_id
+                 AND x.container_id=k.container_id AND x.revision=k.revision::text
+                WHERE s.season_year=%s AND s.session_status NOT IN ('COMPLETE','HISTORICAL_VERIFICATION')
+                  AND NOT coalesce(x.received,false)
+                  AND (x.loaded OR (k.state='READY' AND k.accurate AND k.pickup_spot IS NOT NULL))
+                ORDER BY k.pickup_spot,st.stage_name,k.container_id
+            """, (season_year,season_year))
+            return [dict(row) for row in cur.fetchall()]
+
     def record_pickup(self, *, email, season_year, client_event_id, container_id, action, stage_id, location_note, empty_confirmed):
         with self.write_connect() as conn, conn.cursor() as cur:
             cur.execute("SELECT ops.record_setup_container_pickup(%s,%s,%s::uuid,%s,%s,%s,%s,%s)",
@@ -617,3 +715,129 @@ class SetupMovementRepository:
             event_id = cur.fetchone()[0]
             conn.commit()
             return event_id
+
+    @staticmethod
+    def _receiving_unit(cur, year, cid):
+        """Use the current packing revision so a later release can be received again."""
+        cur.execute("""
+            SELECT c.container_id,c.description,c.container_type_id=2 AS kit,
+                   nullif(btrim(c.location_code),'') AS home,
+                   coalesce(k.revision,0) AS revision,
+                   manifest.expected,coalesce(k.seen,'{}'::integer[]) AS seen,
+                   coalesce(k.holds,'[]'::jsonb) AS holds,coalesce(k.accurate,false) AS accurate,
+                   (c.container_type_id IS DISTINCT FROM 2 AND cardinality(manifest.ids)>0
+                    AND k.issue IS NULL AND (coalesce(k.state,'NEW') IN ('NEW','OPEN')
+                      OR (k.state='CHECKED' AND k.accurate))) AS can_verify,
+                   EXISTS (SELECT 1 FROM ops.setup_movement_event e
+                     WHERE e.setup_session_id=s.setup_session_id AND e.container_id=c.container_id
+                     AND e.event_type='CONTAINER_MOVE'
+                     AND e.notes='TAKEDOWN | TRAILER_LOAD | ' || coalesce(k.revision,0)::text ||
+                       ' | VERIFIED | ' || array_to_string(manifest.ids,',')) AS verified_load,
+                   coalesce(k.state='READY' AND k.accurate AND k.pickup_spot IS NOT NULL,false) AS ready,
+                   EXISTS (SELECT 1 FROM ops.setup_movement_event e
+                     WHERE e.setup_session_id=s.setup_session_id AND e.container_id=c.container_id
+                     AND e.event_type='CONTAINER_MOVE'
+                     AND split_part(e.notes,' | ',1)='TAKEDOWN'
+                     AND split_part(e.notes,' | ',2)='TRAILER_LOAD'
+                     AND split_part(e.notes,' | ',3)=coalesce(k.revision,0)::text) AS trailer_loaded,
+                   EXISTS (SELECT 1 FROM ops.setup_movement_event e
+                     WHERE e.setup_session_id=s.setup_session_id AND e.container_id=c.container_id
+                     AND e.event_type='CONTAINER_MOVE'
+                     AND split_part(e.notes,' | ',1)='TAKEDOWN'
+                     AND split_part(e.notes,' | ',2)='WORKSHOP_RECEIPT'
+                     AND split_part(e.notes,' | ',3)=coalesce(k.revision,0)::text) AS received
+            FROM ops.setup_session s CROSS JOIN ref.container c
+            LEFT JOIN ops.takedown_pack_status k USING(setup_session_id,container_id)
+            -- Unscheduled units may have no packing row. Use the same active manifest as Pack.
+            CROSS JOIN LATERAL (
+                SELECT coalesce(array_agg(d.display_id::integer ORDER BY d.display_id),'{}'::integer[]) AS ids,
+                       coalesce(jsonb_agg(jsonb_build_object('id',d.display_id,'name',d.display_name)
+                                         ORDER BY d.display_id),'[]'::jsonb) AS expected
+                FROM ref.display d JOIN ref.display_status st USING(display_status_id)
+                WHERE d.container_id=c.container_id AND upper(st.display_status_name)='ACTIVE'
+            ) manifest
+            WHERE s.season_year=%s AND c.container_id=%s
+              AND s.session_status NOT IN ('COMPLETE','HISTORICAL_VERIFICATION')
+        """, (year,cid))
+        row = cur.fetchone()
+        if not row:
+            raise SetupMovementConflictError("Unknown Container or closed season.")
+        unit = dict(row)
+        # The actual loaded manifest is separate evidence from a Captain's park release.
+        unit['ready'] = unit['ready'] or (unit['verified_load'] and not unit['holds'])
+        return unit
+
+    def receiving_unit(self, year, cid):
+        with self.connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+            unit = self._receiving_unit(cur, year, cid)
+            if not (unit["ready"] or unit["received"] or unit["trailer_loaded"]):
+                unit["packing"] = self._packing_progress(cur, year, cid)
+            return unit
+
+    def save_loader_scan(self, year, cid, email, revision, display_id, action):
+        """Save one observation, never a location change or release."""
+        with self.write_connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+            if action == "SCAN":
+                from psycopg2.extras import Json
+                data = dict(container_id=cid, check_revision=revision, display_id=display_id, action=action)
+                cur.execute("SELECT ops.takedown_scan_display(%s,%s,%s::jsonb,false)", (email, year, Json(data)))
+            else:
+                cur.execute("SELECT ops.takedown_loader_scan(%s,%s,%s,%s,%s,%s)",
+                            (email, year, cid, revision, display_id, action))
+            unit = self._receiving_unit(cur, year, cid)
+            conn.commit()
+            return unit
+
+    def receive_workshop(self, year, cid, email, event_id, method, device, revision, home, exception, *, loading=False, verified_ids=None):
+        """Serialize double scans across tablets. #88 records location only, never an unload."""
+        with self.write_connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+            # A competing scan may affect a different container in the same season.
+            cur.execute("SELECT pg_advisory_xact_lock(%s::integer,0)", (-year,))
+            cur.execute("SELECT pg_advisory_xact_lock(%s::integer,%s::integer)", (-year,cid))
+            unit = self._receiving_unit(cur, year, cid)
+            if revision != unit['revision'] or home != unit['home']:
+                raise SetupMovementConflictError("Packing or Home changed. Scan again.")
+            if verified_ids is not None:
+                expected = [d['id'] for d in unit['expected']]
+                if (not loading or not unit['can_verify'] or not expected
+                        or not unit["accurate"] or sorted(unit["seen"]) != expected
+                        or sorted(verified_ids) != expected):
+                    raise SetupMovementConflictError("Display list changed or incomplete. Verify again.")
+            if loading:
+                if unit['received']:
+                    raise SetupMovementConflictError("Already received at Workshop. Check the unit.")
+                if (not unit['ready'] and verified_ids is None) or exception:
+                    raise SetupMovementConflictError("A current packing release is required for loading.")
+                if unit['trailer_loaded']:
+                    return unit
+            elif unit['received']:
+                return unit
+            if not loading and not unit['ready'] and not exception:
+                raise SetupMovementConflictError("Manager review required for missing packing release.")
+            # A load is a physical observation, not a trailer departure or inferred receipt.
+            if loading:
+                destination = "Return trailer"
+                evidence = "Loaded" if verified_ids is None else "VERIFIED | " + ",".join(map(str,expected))
+                note = f"TAKEDOWN | TRAILER_LOAD | {revision} | {evidence}"
+            else:
+                destination = "Workshop receiving"
+                marker = f"TAKEDOWN | WORKSHOP_RECEIPT | {revision} | "
+                note = marker + ("Exception: " + exception if exception else "Received")
+            cur.execute("""
+                SELECT * FROM ops.record_setup_movement_event(
+                    %s,%s,%s::uuid,'CONTAINER',%s,'CONTAINER_MOVE',clock_timestamp(),
+                    %s,%s,%s,false,NULL,NULL,NULL,NULL,%s,%s,
+                    ARRAY[]::bigint[],NULL,NULL,'UNASSESSED',NULL)
+            """, (email,year,str(event_id),cid,device,email,method,destination,note))
+            result = self._one(cur, "No transfer recorded")
+            if result.get('duplicate_event'):
+                raise SetupMovementConflictError("Event already used. Rescan to check receipt.")
+            saved = self._receiving_unit(cur, year, cid)
+            if verified_ids is not None and not (saved['verified_load'] and saved['can_verify']):
+                raise SetupMovementConflictError("Packing changed during verification. Scan again.")
+            if loading and not saved['ready']:
+                raise SetupMovementConflictError("Release changed. Check packing again.")
+            if not saved['trailer_loaded' if loading else 'received'] or saved['revision'] != revision or saved['home'] != home:
+                raise SetupMovementConflictError("Transfer changed during save. Scan again.")
+            conn.commit()
+            return saved

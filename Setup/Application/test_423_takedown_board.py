@@ -59,17 +59,25 @@ def test_board_browser():
             elif action=='BEGIN_CHECK':
                 unit['state']='OPEN'
             elif action=='SCAN':
-                assert data['display_id'] in (22,23)
+                assert data['display_id'] in (22,23,339)
+                if data['display_id']==339:
+                    unit['unexpected']=[dict(id=339,name='SledPanel',home=12)]
                 if data['display_id'] not in unit['seen']:
                     unit['seen'].append(data['display_id'])
-                unit.update(accurate=len(unit['seen'])==2)
+                unit.update(accurate=set(unit['seen'])=={22,23})
+            elif action=='REMOVE':
+                assert data['display_id']==339 and data.get('notes') is None
+                unit['seen'].remove(339)
+                unit['unexpected']=[]
             elif action=='END_CHECK':
                 unit['state']='CHECKED'
             elif action=='READY':
-                assert data['notes']=='North end'
+                assert data['notes']==stage['stage_name']+' · North end'
                 unit.update(ready=True,state='READY',pickup_spot=data['notes'])
             takedown_completion(t)
             return r.fulfill(json={'saved':True})
+        if path in ('resources','resource-catalog'):
+            return r.fulfill(json={'resources':[dict(setup_resource_id=10,resource_name='Boom lift',resource_type='Lift',active_flag=True)]})
         if path == "takedown":
             if r.request.method == "POST":
                 data = r.request.post_data_json
@@ -84,6 +92,18 @@ def test_board_browser():
                     for i,phase in enumerate(["CORDS","PANELS"],1):
                         tasks.append(dict(**stage,task_id=i,phase=phase,active=True,task_name=phase.title(),
                                           revision=1,plan_revision=0))
+                elif data["action"] == "EDIT":
+                    t=next(t for t in tasks if t["task_id"]==data["task_id"])
+                    t.update(resources=[dict(r, resource_name="Boom lift") for r in data["resources"]],equipment=data["equipment"])
+                elif data["action"] == "PREREQUISITES":
+                    t=next(t for t in tasks if t["task_id"]==data["task_id"])
+                    assert data["revision"]==t["revision"]
+                    t["revision"]+=1
+                    t["prerequisites"]=[dict(d,stage_name=stage["stage_name"],
+                        task_name=next(x["task_name"] for x in tasks if x["task_id"]==d["id"])) for d in data["prerequisites"]]
+                elif data["action"] == "CATALOG_ORDER":
+                    assert data["previous"]==[t["task_id"] for t in tasks]
+                    tasks.sort(key=lambda t:data["rows"].index(t["task_id"]))
                 elif data["action"] == "REORDER":
                     for pos,item in enumerate(data['rows'],1):
                         next(t for t in tasks if t['task_id']==item['id'])['shift_position']=pos
@@ -99,7 +119,7 @@ def test_board_browser():
             return r.fulfill(json={"board":dict(session=session,stages=[stage],captains=[dict(person_id=4,display_name="Captain One")],tasks=tasks)})
         if r.request.method != "GET":
             return r.abort()
-        return r.fulfill(json=dict(version="V0.3.145-captain-work",access=dict(can_read_setup=True,
+        return r.fulfill(json=dict(version="V0.3.146-workshop-receiving",access=dict(can_read_setup=True,
             can_manage_setup=True,captain_person_id=4,authenticated_email="one@example.invalid"),seasons=[session],tasks=[],stages=[stage],
             board=dict(session=session,crews=[],tasks=[],work_days=[],dependencies=[],assignments=[],captain_candidates=[])))
     with pw.sync_playwright() as engine:
@@ -121,6 +141,53 @@ def test_board_browser():
             p.click("dialog[open] [type=submit]")
             p.wait_for_selector("dialog[open]",state="detached")
         assert p.locator('#td-catalog-view .library-stage .next-scope-group .library-task').count()==4
+        p.click('#td-catalog-view [data-td="EDIT"][data-key="2"]')
+        p.wait_for_selector('#td-resource-save:enabled')
+        p.click('#td-resource-catalog-toggle')
+        p.wait_for_selector('dialog[open] #setup-resource-catalog-select option[value="10"]',state='attached')
+        p.click('dialog[open] #setup-resource-catalog-close')
+        p.wait_for_selector('#td-resource-save:enabled')
+        p.fill('#td-resource-search','boom')
+        p.select_option('#td-resource-select','10')
+        p.fill('#td-resource-quantity','2')
+        p.select_option('#td-resource-requirement','PREFERRED')
+        p.fill('#td-resource-notes','West access')
+        p.click('#td-resource-save')
+        p.fill('dialog[open] [name=equipment]','Retain old notes')
+        p.click('dialog[open] [type=submit]')
+        p.wait_for_selector('dialog[open]',state='detached')
+        assert writes[-1]['resources']==[dict(setup_resource_id=10,quantity_required=2,
+                                               requirement_type='PREFERRED',notes='West access')]
+        assert 'Boom lift × 2 (preferred) · West access' in p.inner_text('#td-catalog-view')
+        p.click('#td-catalog-view [data-td="EDIT"][data-key="2"]')
+        p.wait_for_selector('#td-resource-save:enabled')
+        assert p.input_value('#td-resource-quantity')=='2'
+        p.keyboard.press('Escape')
+        hint=p.inner_text('#td-catalog-view [data-td-shortcuts]')
+        assert 'Ctrl + drag' in hint and 'Shift + drag' in hint and 'must happen first' in hint
+        # The same pointer gesture links the later task without moving either row.
+        for key,first in [('Control',1),('Shift',3)]:
+            p.keyboard.down(key)
+            p.drag_and_drop('[data-td-row="2"] .next-task-main',f'[data-td-row="{first}"] .next-task-main')
+            p.keyboard.up(key)
+            name=next(t['task_name'] for t in tasks if t['task_id']==first)
+            p.wait_for_selector(f'[data-td-row="2"] [data-td-requires]:has-text("{name}")')
+            assert writes[-1]['action']=='PREREQUISITES' and writes[-1]['task_id']==2
+            assert writes[-1]['prerequisites'][-1]['id']==first
+            assert [t['task_id'] for t in tasks]==[3,4,1,2]
+        p.click('#td-catalog-view [data-td="EDIT"][data-key="2"]')
+        assert p.locator('dialog[open] [data-dep-index]').count()==2
+        p.click('dialog[open] [data-dep-index="1"] [data-dep="up"]')
+        p.click('dialog[open] [data-dep-index="0"] [data-dep="remove"]')
+        assert 'Cords' in p.inner_text('dialog[open] [data-dep-index="0"]')
+        p.keyboard.press('Escape')
+        p.drag_and_drop('[data-td-row="2"]','[data-td-row="3"]')
+        p.wait_for_function("document.querySelector('[data-td-row]').dataset.tdRow==='2'")
+        assert writes[-1]['action']=='CATALOG_ORDER' and writes[-1]['rows']==[2,3,4,1]
+        p.click('[data-td-row="2"] [data-td-nudge="1"]')
+        p.wait_for_function("document.querySelector('[data-td-row]').dataset.tdRow==='3'")
+        p.drag_and_drop('[data-td-row="2"]','[data-last]')
+        p.wait_for_function("document.querySelectorAll('[data-td-row]')[3].dataset.tdRow==='2'")
         p.click('[data-td="COLLAPSE"]')
         assert not p.locator('#td-catalog-view .library-stage[open]').count()
         p.click('[data-td="EXPAND"]')
@@ -175,6 +242,7 @@ def test_board_browser():
         p.wait_for_selector('[data-work-day="2027-01-08"] [data-drag="2"]')
         assert len(writes)==before+1 and writes[-1]['task_id']==2
         assert writes[-1]['staff_revision']==0
+        assert 'Unscheduled prerequisite · Cords' in p.inner_text('[data-work-day="2027-01-08"] [data-drag="2"]')
         assert 'Planned crew incl. Captain · 6' in p.inner_text('[data-work-day="2027-01-08"] [data-drag="2"]')
         assert p.input_value('[data-count-for="2"]')=='6'
         assert not tasks[-2].get('scheduled')
@@ -271,12 +339,27 @@ def test_board_browser():
         assert not p.locator('[data-command]').count()
         p.get_by_role('button',name='Cancel',exact=True).click()
         p.click('[data-job="2"] [data-pack=""]')
-        scan('CONT:80')
+        p.click('#td-execution dialog h2')
+        p.keyboard.type('CONT:80')
+        p.keyboard.press('Enter')
         p.wait_for_selector('[data-command="ISSUE"]')
         assert not p.locator('[data-command="END_CHECK"]').count()
-        scan('DISP:22')
+        p.click('#td-execution .td-manifest div:first-child')
+        p.keyboard.type('DISP:22')
+        p.keyboard.press('Tab')
         p.get_by_text('1 of 2 Displays scanned',exact=True).wait_for()
         assert not p.locator('[data-command="END_CHECK"]').count()
+        # The warning precedes even a long manifest. No exception note is needed.
+        scan('DISP:339')
+        remove=p.locator('[data-remove="339"]')
+        remove.wait_for()
+        assert remove.bounding_box()['y'] < p.locator('dialog .td-manifest').bounding_box()['y']
+        assert 'C012' in p.inner_text('dialog [role=alert]:has([data-remove])')
+        assert not p.locator('[data-command="END_CHECK"]').count()
+        remove.click()
+        remove.wait_for(state='detached')
+        assert p.get_by_text('1 of 2 Displays scanned',exact=True).is_visible()
+        assert p.locator('[data-scan]').evaluate('e=>e===document.activeElement')
         p.click('#td-execution [data-close]')
         p.click('[data-job="2"] summary')
         p.click('[data-pack="80"]')
@@ -285,7 +368,9 @@ def test_board_browser():
         p.click('[data-command="END_CHECK"]')
         p.wait_for_selector('[data-command="READY"]')
         assert 'awaiting pickup release' in p.inner_text('[data-job="2"] summary')
-        p.fill('[data-note]','North end')
+        assert p.input_value('[data-pickup-stage]')==stage['stage_name']
+        p.click('dialog[open] summary:has-text("Add pickup details")')
+        p.fill('[data-pickup-detail]','North end')
         p.click('[data-command="READY"]')
         p.wait_for_selector('[data-ready] summary:has-text("1 park-wide")')
         p.click('#td-execution [data-close]')
@@ -293,6 +378,15 @@ def test_board_browser():
         assert not p.locator('[data-job="2"]').count()
         p.check('#td-execution [data-completed]')
         assert 'Complete' in p.inner_text('[data-job="2"] summary')
+        released=next(t for t in tasks if t['task_id']==2)['units'][0]
+        released['trailer_loaded']=True
+        p.click('#td-execution [data-reload]')
+        p.wait_for_selector('[data-ready] summary:has-text("1 awaiting Workshop receipt")')
+        assert '0 park-wide' in p.inner_text('[data-ready]')
+        released['workshop_received']=True
+        p.click('#td-execution [data-reload]')
+        p.wait_for_selector('[data-ready] summary:has-text("1 awaiting Workshop receipt")',state='detached')
+        assert '0 park-wide' in p.inner_text('[data-ready]')
         p.click('#next-qc-work-tab')
         assert not p.is_visible('#td-execution')
         browser.close()

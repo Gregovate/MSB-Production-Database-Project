@@ -1,16 +1,157 @@
+// Pack and Trailer Loading share the same server-side placement evidence.
+function placementWarnings(unit,code){
+  return (unit.holds||[]).map(h=>'<p>DISP:'+Number(h.id)+(h.container?
+    ' · Previously scanned on '+code(Number(h.container))+'. Scan here when physically present to clear the earlier scan automatically.':
+    ' · Removed from a container. Rescan here.')+'</p>').join('');
+}
+
+// #423 Zebra/HID readers send keystrokes. Capture them only in the active
+// scanning dialog, even after a tap on its heading, manifest or buttons.
+// Resolve the input on each key because Pack can redraw it between scans.
+function captureDialogLabel(dialog,selector,accept){
+  function capture(e){
+    if(!dialog.open || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey)return;
+    if(e.target!==document.body && !dialog.contains(e.target))return;
+    const input=dialog.querySelector(selector);
+    if(!input || input.disabled || !input.getClientRects().length)return;
+    const focused=e.target===input;
+    if(!focused && (e.target.isContentEditable || e.target.closest('input,textarea,select,[contenteditable]')))return;
+    if(e.key==='Enter' || e.key==='Tab'){
+      const raw=input.value.trim();
+      if(!raw)return; // Preserve ordinary keyboard navigation and button activation.
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      input.value='';
+      accept(raw);
+      return;
+    }
+    // Let the browser edit a focused input normally. Otherwise route the
+    // first character explicitly so the leading D, C or URL prefix survives.
+    if(focused || e.key.length!==1 || e.key===' ')return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    input.value+=e.key;
+    input.focus({preventScroll:true});
+    input.setSelectionRange(input.value.length,input.value.length);
+  }
+  document.addEventListener('keydown',capture,true);
+  dialog.addEventListener('close',()=>document.removeEventListener('keydown',capture,true),{once:true});
+}
+
+// A missing display is counted once. Neither a name prefix nor a second
+// scheduled task proves where an unmapped display should be collected.
+function packingStops(unit,task,tasks,confirmed,esc,code){
+  const scheduled=new Set(unit.scheduled_stages || tasks.filter(t=>t.scheduled &&
+    t.units?.some(u=>u.container_id===unit.container_id)).map(t=>t.stage_id));
+  const groups=new Map(),unknown=[];
+  for(const d of unit.expected){
+    if(d.stages?.length!==1){
+      if(!confirmed(d.id))unknown.push('DISP:'+d.id);
+      continue;
+    }
+    const s=d.stages[0];
+    if(!groups.has(s.stage_id))groups.set(s.stage_id,{
+      name:s.stage_name,here:s.stage_id===task?.stage_id,
+      recorded:unit.recorded_stage_id!=null && s.stage_id===unit.recorded_stage_id,
+      scheduled:scheduled.has(s.stage_id),done:0,total:0
+    });
+    const group=groups.get(s.stage_id);
+    group.total++;
+    if(confirmed(d.id))group.done++;
+  }
+  const rows=[...groups.values()].sort((a,b)=>Number(a.done===a.total)-Number(b.done===b.total)||Number(b.recorded)-Number(a.recorded)||Number(b.here)-Number(a.here)||a.name.localeCompare(b.name));
+  const pending=rows.filter(g=>g.done<g.total);
+  const other=pending.filter(g=>!g.here);
+  const here=pending.find(g=>g.here);
+  const recorded=pending.find(g=>g.recorded);
+  const available=other.filter(g=>g.scheduled);
+  const remaining=unit.expected.filter(d=>!confirmed(d.id)).length;
+  const wrong=unit.seen.some(id=>!unit.expected.some(d=>d.id===id));
+  let title,detail;
+  if(wrong||unit.issue||unit.blocked){
+    title='Hold · resolve the packing problem';
+    detail='Resume Pack and clear the warning or contact the Captain.';
+  }else if(!remaining){
+    title=unit.accurate?'No more packing stops':'Hold · check the manifest';
+    detail=unit.accurate?'Tap End check, then have the Captain release for pickup.':'Ask the Captain before moving this container.';
+  }else if(task&&recorded&&!recorded.here){
+    title=(recorded.total-recorded.done)+' left at '+recorded.name;
+    detail='Keep scanning displays packed here. Saved scans stay with the container.';
+  }else if(here){
+    title=other.length?'More stops after this Stage':unknown.length?'Finish this Stage first':'No other stops · finish here';
+    detail=(here.total-here.done)+' still needed at '+here.name+'.'+
+      (unit.recorded_stage_id!=null&&!here.recorded?' Record the next location in Takedown before resuming there.':' Resume Pack here.');
+  }else if(!task&&recorded){
+    title='Packing incomplete · '+pending.length+(pending.length===1?' location remaining':' locations remaining');
+    detail=recorded.scheduled?'If the container is still at '+recorded.name+', resume Pack there.':
+      'The last recorded Stage is unscheduled. Check with the Captain before packing.';
+  }else if(available.length){
+    title=available.length===1?'Next stop · '+available[0].name:'Packing incomplete · '+pending.length+' locations remaining';
+    detail='At the next Stage, record '+code(unit.container_id)+' in Takedown. Switch back to Pack and rescan the container.';
+  }else if(other.length){
+    title='More stops · none scheduled';
+    detail='Set aside and ask the Captain to schedule the remaining work.';
+  }else{
+    title='Next stop unknown';
+    detail='Ask the Captain to confirm the pickup Stage before moving.';
+  }
+  if(unit.state==='CHECKED'&&unit.accurate)detail='Captain · open Pack to select the pickup Stage and release.';
+  else if(!task&&unit.accurate)detail='Choose an assignment to finish the check or review the release.';
+  // A text label keeps the location recognizable without relying on color.
+  const summary=rows.map(g=>{
+    const status=g.done===g.total?'Complete':(g.total-g.done)+' left · '+
+      (g.here?'Selected assignment':g.scheduled?'Scheduled':'Unscheduled');
+    const line=esc(g.name)+' · '+g.done+'/'+g.total+' · '+status;
+    return g.recorded
+      ? `<div data-recorded-stage style="margin:.35rem 0;padding:.55rem;background:#d9f3ff;color:#102e45;border-left:5px solid #1688b4"><strong>Last recorded Stage</strong><br>${line}</div>`
+      : `<div style="padding:.35rem 0">${line}</div>`;
+  }).join('');
+  const warning=unknown.length?`<p>Stage unclear · ${unknown.join(', ')}. Check with the Captain.</p>`:'';
+  return {title,groups,remaining,html:`<section data-stops style="padding:12px;border:2px solid #6494b0;margin:.6rem 0">
+    <div style="font-weight:bold;padding:8px;background:#ffe1a6;color:#402300;margin-bottom:8px">${esc(code(unit.container_id))} · Not ready for pickup · ${unit.expected.length-remaining} of ${unit.expected.length} packed</div>
+    <strong style="font-size:1.15rem">${esc(title)}</strong><p>${esc(detail)}</p>${summary}${warning}</section>`};
+}
+
 // #423 Shared by Perform Work and Record Location. One ordered queue per check.
 function openPackingScanner(taskId,id,session){
     const {dialog,fields,error,get,getBoard,manager,access,canWrite,esc,code,unitText,
            current,year,tdFieldSave,load,render}=session;
 
-    let scanned=false,queue=[],inFlight;
+    let scanned=false,queue=[],inFlight,unconfirmed=false;
     dialog.classList.add('td-scanning');
     get('[data-close]').textContent='Cancel';
-    get('dialog h2').textContent='Check Packing · '+get('dialog h2').textContent;
+    const heading=get('dialog h2');
+    const assignment=heading.textContent;
+    heading.textContent='Check Packing · '+assignment;
+    // Physical location comes from the latest park observation. A scheduled
+    // task is only the work assignment, even if there is just one choice.
+    function recordedName(u){
+      if(u.recorded_stage_id==null)return '';
+      return (getBoard().stages||[]).find(s=>s.stage_id===u.recorded_stage_id)?.stage_name
+        || getBoard().tasks.find(a=>a.stage_id===u.recorded_stage_id)?.stage_name || '';
+    }
     const scanInput=label=>`<label class="td-scan-prompt">${label}<input data-scan autocomplete="off" autocapitalize="off" inputmode="none" enterkeyhint="done"></label>`;
     // Start at the task when no row was selected. Never infer the unit from a Display.
     const hint='<small>Online scanner · Cancel keeps saved scans and exits without changing release status.</small>';
     const action=(a,name)=>`<button type="button" data-command="${a}">${name}</button>`;
+    // Let the operator release at the assigned Stage with one tap. A shared unit
+    // may have moved between stops, so explicitly choose its actual pickup Stage.
+    function pickupControls(t,stops,u){
+      const stages=[...new Set([t.stage_name,...stops,...(getBoard().stages||[]).map(s=>s.stage_name)].filter(Boolean))];
+      const choose=stops.length>1||!t.stage_name||
+        (u.recorded_stage_id!=null && u.recorded_stage_id!==t.stage_id);
+      return `<label style="display:block;margin-top:1rem"><strong>Pickup Stage</strong>
+        <select data-pickup-stage style="display:block;width:100%;max-width:100%;min-height:56px;font-size:1.1rem;margin:.4rem 0">
+          ${choose?'<option value="">Choose the pickup Stage</option>':''}
+          ${stages.map(name=>`<option value="${esc(name)}">${esc(name)}</option>`).join('')}
+        </select></label>
+        <details><summary style="padding:.8rem 0">Add pickup details (optional)</summary>
+          <label>Landmark or specific spot<input data-pickup-detail maxlength="250"></label>
+        </details>
+        <button type="button" data-command="READY" style="min-height:56px;width:100%;font-size:1.1rem"
+          ${choose?'disabled':''}>Ready for pickup</button>`;
+    }
+    let handoff;
     function paint(){
       const t=getBoard().tasks.find(t=>t.task_id===taskId);
       if(!id){
@@ -21,27 +162,55 @@ function openPackingScanner(taskId,id,session){
       }
       const u=t?.units?.find(u=>u.container_id===id);
       if(!u){fields.textContent='Assignment changed. Refresh.';return;}
+      const recorded=recordedName(u);
+      heading.textContent='Check Packing · '+code(id)+' · Last recorded Stage · '+(recorded||'Unknown');
+      if(u.trailer_loaded && u.state!=='READY'){
+        fields.textContent=code(id)+' · '+u.description+' · Verified on trailer'+
+          (u.workshop_received?' · Received at Workshop':' · Awaiting Workshop receipt');
+        return;
+      }
       const authorized=manager||Boolean(t.captain_person_id && t.captain_person_id===access.captain_person_id);
+      const stops=[...new Set(getBoard().tasks.filter(a=>a.scheduled &&
+        a.units?.some(item=>item.container_id===id)).map(a=>a.stage_name))];
       const editing=canWrite&&scanned&&u.state==='OPEN';
+      const confirmed=d=>u.seen.includes(d)&&!(u.holds||[]).some(h=>h.id===d);
       const wrong=u.seen.filter(d=>!u.expected.some(x=>x.id===d));
+      handoff=editing&&!u.kit?packingStops(u,t,getBoard().tasks,confirmed,esc,code):null;
       fields.innerHTML=`<h3>${code(id)} · ${esc(u.description)} · ${unitText(u)}</h3>
+        <div data-pack-assignment>Scheduled task · ${esc(assignment)}</div>
         ${canWrite && (!scanned||editing&&!u.kit)?scanInput(scanned?'Scan each Display':'Scan '+code(id)+' first'):''}
+        ${wrong.length?`<div role="alert" style="border:2px solid #ed9b31;padding:10px;margin:8px 0">
+          ${wrong.map(d=>{
+            const x=u.unexpected.find(item=>item.id===d);
+            return `<div style="padding:6px 0"><strong>Wrong Display ${d} · ${esc(x?.name||'Unknown')}</strong>
+              <div>${x?.home?'Belongs on '+code(x.home):'Check assignment'}</div>
+              ${editing?`<button type="button" style="min-height:56px;margin-top:6px" data-remove="${d}">Physically removed</button>`:''}</div>`;
+          }).join('')}
+        </div>`:''}
+        ${placementWarnings(u,code)}
         ${hint}
-        ${!u.kit?`<p><strong>${u.expected.filter(d=>u.seen.includes(d.id)).length} of ${u.expected.length} Displays scanned</strong></p>`:''}
+        ${handoff?handoff.html:''}
+        ${handoff&&!u.accurate?`<button type="button" style="min-height:52px" data-pause>Pause · keep scans and review stops</button>`:''}
+        ${!u.kit?`<p><strong>${u.expected.filter(d=>confirmed(d.id)).length} of ${u.expected.length} Displays scanned</strong></p>`:''}
         <div class="td-manifest">
-        ${u.kit?'Captain confirms the entire repacked kit.':u.expected.map(d=>`<div>${u.seen.includes(d.id)?'✓':'Missing'} · Display ${d.id} · ${esc(d.name)}</div>`).join('')||'<strong>Hold · No Display manifest. Manager review required.</strong>'}
+        ${u.kit?'Captain confirms the entire repacked kit.':u.expected.map(d=>`<div>${confirmed(d.id)?'✓':'Missing'} · Display ${d.id} · ${esc(d.name)}</div>`).join('')||'<strong>Hold · No Display manifest. Manager review required.</strong>'}
         </div>
-        ${wrong.map(d=>{const x=u.unexpected.find(item=>item.id===d);return `<p>Wrong Display ${d} · ${esc(x?.name||'Unknown')} · ${x?.home?code(x.home):'Check assignment'}
-          ${editing?`<button type="button" data-remove="${d}">Physically removed</button>`:''}</p>`;}).join('')}
-        ${editing&&!u.kit&&!wrong.length&&!u.issue&&!u.accurate&&u.expected.length&&u.expected.every(x=>u.seen.includes(x.id))?'<p>Check other Containers for duplicate placement. Remove the wrong item and rescan it here.</p>':''}
+        ${editing&&!u.kit&&!wrong.length&&!u.issue&&!u.accurate&&u.expected.length&&u.expected.every(x=>u.seen.includes(x.id))?'<p>Scan the flagged display here once it is physically on this container.</p>':''}
         ${u.issue?'<strong>Hold · '+esc(u.issue)+'</strong>':''}
 
-        ${editing&&u.kit&&authorized&&!u.kit_confirmed?action('KIT','Confirm filled kit'):''}
-        ${editing&&u.kit_confirmed?'Kit confirmed':''}
-        ${canWrite && scanned?`<label>${u.state==='CHECKED'?'Pickup spot for release, or reason to reopen':'Exception, removal or reopening note'}<input data-note maxlength="500"></label>
-        ${editing?(!u.issue?action('ISSUE','Mark exception'):authorized?action('RESOLVE','Resolve exception'):'')+(u.accurate?action('END_CHECK','End check'):''):''}
-        ${authorized&&u.state==='CHECKED'&&u.accurate?action('READY','Ready for pickup'):''}
-        ${authorized&&['READY','CHECKED'].includes(u.state)?action('REOPEN','Reopen check'):''}`:''}`;
+        ${editing&&u.kit&&authorized&&!u.kit_confirmed?`<p>${action('KIT','Confirm filled kit')}</p>`:''}
+        ${u.kit_confirmed?'<p><strong>Kit confirmed</strong></p>':''}
+        ${u.state==='READY'&&u.pickup_spot?`<p><strong>Pickup location</strong> · ${esc(u.pickup_spot)}</p>`:''}
+        ${editing?`<label style="display:block">Exception note<input data-note maxlength="500"></label>
+          ${!u.issue?action('ISSUE','Mark exception'):authorized?action('RESOLVE','Resolve exception'):''}
+          ${u.accurate?action('END_CHECK','End check'):''}`:''}
+        ${canWrite&&scanned&&authorized&&u.state==='CHECKED'&&u.accurate?pickupControls(t,stops,u):''}
+        ${canWrite&&scanned&&authorized&&['READY','CHECKED'].includes(u.state)?
+          `<details><summary style="padding:.9rem 0">Reopen check</summary>
+          <label>Reason to reopen<input data-reopen-reason maxlength="500"></label>
+          ${action('REOPEN','Reopen check')}</details>`:''}`;
+      const stage=get('[data-pickup-stage]');
+      if(stage)stage.onchange=()=>{get('[data-command="READY"]').disabled=!stage.value;};
       get('[data-scan]')?.focus();
     }
     // Serialize keyboard-wedge scans. Never call a queued or failed scan saved.
@@ -57,13 +226,14 @@ function openPackingScanner(taskId,id,session){
           inFlight=entry.display_id||entry.op;
           const t=getBoard().tasks.find(t=>t.task_id===taskId);
           const u=t.units.find(u=>u.container_id===id);
-          const duplicate=entry.op==='SCAN' && u.seen.includes(entry.display_id);
+          const corrected=entry.op==='SCAN' && (u.holds||[]).some(h=>h.id===entry.display_id && h.container);
+          const duplicate=entry.op==='SCAN' && u.seen.includes(entry.display_id) && !(u.holds||[]).some(h=>h.id===entry.display_id);
           error.textContent='Saving…';
           await tdFieldSave(year,t,entry.op,{container_id:id,check_revision:u.revision,display_id:entry.display_id,notes:entry.notes});
           await load();
           if(!current())return;
           scanned=entry.op!=='REOPEN';
-          error.textContent=duplicate?'Duplicate scan · counted once':'Saved';
+          error.textContent=corrected?'Saved · DISP:'+entry.display_id+' checked here. Earlier placement cleared.':duplicate?'Duplicate scan · counted once':'Saved';
         }
         // Keep any partial barcode if a response arrives between wedge keystrokes.
         const partial=get('[data-scan]')?.value || '';
@@ -71,6 +241,7 @@ function openPackingScanner(taskId,id,session){
         if(partial && get('[data-scan]'))get('[data-scan]').value=partial;
         render();
       }catch(err){
+        unconfirmed=true;
         error.textContent=err.message+' · Refresh and verify before continuing. Unconfirmed entries: '+[inFlight,...queue.map(x=>x.display_id||x.op)].join(', ');
         queue=[];
       }finally{session.busy=false;get('[data-close]').disabled=false;}
@@ -78,16 +249,57 @@ function openPackingScanner(taskId,id,session){
     fields.onclick=e=>{
       const b=e.target.closest('button');
       if(!b||session.busy)return;
-      const op=b.dataset.command||'REMOVE';
-      const note=get('[data-note]')?.value.trim();
-      if(['READY','ISSUE','RESOLVE','REMOVE','REOPEN'].includes(op)&&!note){error.textContent='Enter the pickup spot or note first.';return;}
-      void record(op,Number(b.dataset.remove)||null,note);
+      // A move does not reopen the check. REOPEN would erase the prior scans.
+      if(b.hasAttribute('data-pause')){
+        if(unconfirmed || get('[data-scan]')?.value.trim()){
+          error.textContent='Verify unconfirmed scans before moving the container.';
+          return;
+        }
+        // Keep the handoff visible until acknowledged. Pausing makes no
+        // movement or release and leaves the last committed scans intact.
+        session.message=code(id)+' · Saved · '+handoff.title;
+        fields.innerHTML=`<h3>${code(id)} · Paused · saved scans kept</h3>${handoff.html}
+          ${session.moveToStage?'<button type="button" class="primary" style="min-height:56px" data-move-stage>Move to another Stage</button>':''}
+          <button type="button" style="min-height:56px" data-resume>Resume Pack here</button>`;
+        get('[data-close]').textContent='Close';
+        error.textContent='';
+        dialog.scrollTop=0;
+        get('[data-close]').focus({preventScroll:true});
+        return;
+      }
+      if(b.hasAttribute('data-move-stage')){
+        if(!unconfirmed && !queue.length)session.moveToStage?.();
+        return;
+      }
+      if(b.hasAttribute('data-resume')){
+        session.message='';
+        get('[data-close]').textContent='Cancel';
+        paint();
+        return;
+      }
+      // The tap confirms physical removal of this one unexpected display.
+      // Never attach a draft exception note to a removal event.
+      if(b.hasAttribute('data-remove')){
+        void record('REMOVE',Number(b.dataset.remove),null);
+        return;
+      }
+      const op=b.dataset.command;
+      if(!op)return; // Ignore the Stage selection click that just opened this check.
+      let note=get('[data-note]')?.value.trim();
+      if(op==='READY'){
+        const stage=get('[data-pickup-stage]')?.value;
+        if(!stage){error.textContent='Choose the pickup Stage.';return;}
+        // The existing pickup list displays the saved spot without another lookup.
+        note=[stage,get('[data-pickup-detail]')?.value.trim()].filter(Boolean).join(' · ');
+      }
+      if(op==='REOPEN')note=get('[data-reopen-reason]')?.value.trim();
+      if(['ISSUE','RESOLVE','REOPEN'].includes(op)&&!note){
+        error.textContent=op==='REOPEN'?'Enter a reason to reopen.':'Enter a note first.';
+        return;
+      }
+      void record(op,null,note);
     };
-    fields.onkeydown=e=>{
-      if(!['Enter','Tab'].includes(e.key)||!e.target.matches('[data-scan]')||!e.target.value.trim())return;
-      e.preventDefault();
-      const raw=e.target.value.trim();
-      e.target.value='';
+    captureDialogLabel(dialog,'[data-scan]',raw=>{
       const match=raw.match(/^(?:https?:\/\/[^/]+\/scan\/)?(CONT|DISP)[:/](\d+)\/?$/i);
       if(!match){error.textContent='Scan a Container or Display QR label.';return;}
       const n=Number(match[2]);
@@ -107,18 +319,18 @@ function openPackingScanner(taskId,id,session){
         if(session.busy)return;
         id=n;
         const u=getBoard().tasks.find(t=>t.task_id===taskId).units.find(x=>x.container_id===id);
-        if(u.state==='NEW')void record('BEGIN_CHECK',null,null);
+        if(u.state==='NEW' && !u.trailer_loaded)void record('BEGIN_CHECK',null,null);
         else{scanned=true;error.textContent='Unit matched';paint();}
       }else if(match[1].toUpperCase()==='DISP')void record('SCAN',n,null);
       else error.textContent='Scan a Display for '+code(id);
-    };
+    });
     paint();
 
     // Record Location already received the Container label before choosing a task.
     if(session.containerScanned && canWrite){
       const unit=getBoard().tasks.find(t=>t.task_id===taskId)?.units.find(u=>u.container_id===id);
       if(!unit)return;
-      if(unit.state==='NEW')void record('BEGIN_CHECK',null,null);
+      if(unit.state==='NEW' && !unit.trailer_loaded)void record('BEGIN_CHECK',null,null);
       else{scanned=true;paint();}
     }
 }

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>MSB Setup Pick List</title>
-  <link rel="stylesheet" href="assets/setup_pick_list.css?v=2026-10-05.1">
+  <link rel="stylesheet" href="assets/setup_pick_list.css?v=2026-12-30.428">
   <link rel="stylesheet" href="assets/setup_pick_mode.css?v=2026-10-01.5">
 </head>
 <body>
@@ -53,6 +53,7 @@
           <span>Containers picked: <strong id="pick-mode-containers-picked">0</strong></span>
           <span id="pick-mode-training-count" hidden>Training picks: <strong>0</strong></span>
         </div>
+        <button id="td-view-transit" type="button" hidden>View in transit</button>
         <button id="stop-pick-mode" type="button">Stop Scanner</button>
       </div>
     </div>
@@ -75,7 +76,7 @@
   <section id="west-log" hidden>
     <h2>Food Collection · west lot</h2>
     <p>Scan each Container or Kit once after unloading. For manual entry use the printed number, then Record. Stage delivery is still open.</p>
-    <p>Scans on this screen only. Check pending entries before leaving. V0.3.145-captain-work</p>
+    <p>Scans on this screen only. Check pending entries before leaving. V0.3.146-workshop-receiving</p>
     <ol id="west-rows" aria-live="polite"></ol>
   </section>
   <section class="summary" id="summary"></section>
@@ -89,7 +90,7 @@
 
   <section class="panel">
     <div class="section-heading">
-      <div><div class="eyebrow">Live 2026 Setup picks · Generated from the live Scheduling Board</div><h2>Physical items to pull / stage</h2></div>
+      <div><div class="eyebrow">Live 2026 Setup picks · Generated from the live Scheduling Board</div><div id="td-sources" hidden></div><h2>Physical items to pull / stage</h2></div>
       <div id="generated-at" class="muted"></div>
     </div>
     <div id="pick-list"></div>
@@ -99,7 +100,7 @@
   <p>Schedule demand and Manager overrides are planning intent. A workshop scan records an actual PICKED event. A west lot scan records temporary staging only. Record Location is a separate field workflow; appearing here does not record a park location.</p>
 </footer>
 <script src="assets/qrcode.min.js?v=1"></script>
-<script src="assets/setup_pick_list.js?v=2026-11-11.111"></script>
-<script src="assets/setup_pick_mode.js?v=2026-12-29.425"></script>
+<script src="assets/setup_pick_list.js?v=2026-12-30.428"></script>
+<script src="assets/setup_pick_mode.js?v=2026-12-30.429"></script>
 </body>
 </html>
