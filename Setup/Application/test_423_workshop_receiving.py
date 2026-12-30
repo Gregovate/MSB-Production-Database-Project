@@ -55,14 +55,14 @@ def test_workshop_scanner():
             return route.fulfill(json=dict(unit=dict(description='Packed unit',kit=False,expected=[])))
         if url.endswith('/state'):
             return route.fulfill(json=dict(state=dict(home_location_code='A-12',current_location_note='Workshop receiving')))
-        if route.request.method == 'POST':
-            posted.append(route.request.post_data_json)
         if '/workshop/' in url:
             cid = int(url.split('/')[-1])
+            if route.request.method == 'POST':
+                posted.append((cid,route.request.post_data_json))
             return route.fulfill(json=dict(manager=False,unit=dict(container_id=cid,description='Kit',
-                last_id='123',at_receiving=len(posted)==1,stored=len(posted)==2,
-                last_location='A-12' if len(posted)==2 else 'Workshop receiving',
-                ready=cid==80,received=bool(posted) and cid==80,revision=4,home='A-12' if cid==80 else None)))
+                ready=cid!=81,received=any(i==cid for i,_ in posted),revision=4,
+                home={80:'A-12',82:'B-04'}.get(cid))))
+        assert route.request.method != 'POST'
         route.fulfill(json={})
 
     with pw.sync_playwright() as engine:
@@ -85,27 +85,27 @@ def test_workshop_scanner():
 
         scan('DISP:2')
         scan('CONT:80')
-        p.wait_for_selector('[data-receive]')
-        assert 'A-12' in p.inner_text('#container-tool') and not posted
-        p.click('[data-receive]')
-        p.wait_for_selector('#movement-feedback:has-text("scan next")')
-        scan('CONT:80')
-        p.wait_for_selector('#container-tool:has-text("Already received")')
-        p.fill('[data-location]', 'B-34')
-        p.click('[data-receive]')
-        p.wait_for_selector('#container-tool:has-text("does not match Home")')
+        def expect_home(label):
+            p.wait_for_selector('#workshop-home:visible')
+            p.wait_for_function("() => !document.getElementById('container-tool').open")
+            assert label in p.inner_text('#workshop-home')
+            assert p.is_hidden('#container-tool')
+            assert p.is_disabled('#movement-mode')
+
+        expect_home('A-12')
         assert len(posted)==1
-        p.fill('[data-location]', 'a-12')
-        p.click('[data-receive]')
-        p.wait_for_selector('#movement-feedback:has-text("stored at A-12")')
-        assert posted[1]['placement']==dict(location='A-12',last_id='123')
+        scan('CONT:82')
+        expect_home('B-04')
+        assert 'A-12' not in p.inner_text('#workshop-home')
         scan('CONT:80')
-        p.wait_for_selector('#container-tool:has-text("Last recorded · A-12")')
-        assert not p.locator('[data-receive]').count()
-        p.click('[data-close]')
-        p.wait_for_selector('#movement-feedback:has-text("scan a Container")')
+        expect_home('Already received')
+        assert 'A-12' in p.inner_text('#workshop-home')
+        assert len(posted)==2
+        scan('CONT:83')
+        expect_home('Home missing')
         scan('CONT:81')
-        p.wait_for_selector('#container-tool:has-text("Missing — ask Manager")')
+        p.wait_for_selector('#container-tool:has-text("Manager review required")')
+        assert p.is_hidden('#workshop-home')
         assert not p.locator('[data-receive]').count()
         p.click('[data-close]')
         p.wait_for_selector('#movement-feedback:has-text("scan a Container")')
@@ -116,6 +116,8 @@ def test_workshop_scanner():
         scan('CONT:80')
         p.wait_for_selector('#container-tool:has-text("Last recorded · Workshop receiving")')
         assert 'Assigned Home · A-12' in p.inner_text('#container-tool')
-        assert len(posted)==2 and posted[0]['capture_method']=='HID_SCAN'
-        assert 'unloaded_display_ids' not in posted[0] and not errors
+        assert [i for i,_ in posted]==[80,82,83]
+        assert all(row['capture_method']=='HID_SCAN' and 'placement' not in row
+                   and 'unloaded_display_ids' not in row for _,row in posted)
+        assert not errors
         browser.close()

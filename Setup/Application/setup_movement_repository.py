@@ -624,10 +624,6 @@ class SetupMovementRepository:
         cur.execute("""
             SELECT c.container_id,c.description,c.container_type_id=2 AS kit,
                    nullif(btrim(c.location_code),'') AS home,
-                   cs.current_location_note AS last_location, cs.last_movement_at AS observed_at,
-                   cs.last_movement_event_id::text AS last_id,
-                   e.notes = 'TAKEDOWN | PUT_AWAY | ' || coalesce(k.revision,0)::text AS stored,
-                   starts_with(e.notes,'TAKEDOWN | WORKSHOP_RECEIPT | ' || coalesce(k.revision,0)::text || ' | ') AS at_receiving,
                    coalesce(k.revision,0) AS revision,
                    coalesce(k.state='READY' AND k.accurate AND k.pickup_spot IS NOT NULL,false) AS ready,
                    EXISTS (SELECT 1 FROM ops.setup_movement_event e
@@ -638,9 +634,6 @@ class SetupMovementRepository:
                      AND split_part(e.notes,' | ',3)=coalesce(k.revision,0)::text) AS received
             FROM ops.setup_session s CROSS JOIN ref.container c
             LEFT JOIN ops.takedown_pack_status k USING(setup_session_id,container_id)
-            LEFT JOIN ops.setup_container_state cs USING(setup_session_id,container_id)
-            LEFT JOIN ops.setup_movement_event e ON e.setup_movement_event_id=cs.last_movement_event_id
-              AND e.setup_session_id=s.setup_session_id AND e.container_id=c.container_id
             WHERE s.season_year=%s AND c.container_id=%s
               AND s.session_status NOT IN ('COMPLETE','HISTORICAL_VERIFICATION')
         """, (year,cid))
@@ -653,43 +646,29 @@ class SetupMovementRepository:
         with self.connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
             return self._receiving_unit(cur, year, cid)
 
-    def receive_workshop(self, year, cid, email, event_id, method, device, revision, home, exception, placement=None):
+    def receive_workshop(self, year, cid, email, event_id, method, device, revision, home, exception):
         """Serialize double scans across tablets. #88 records location only, never an unload."""
         with self.write_connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute("SELECT pg_advisory_xact_lock(%s::integer,%s::integer)", (-year,cid))
             unit = self._receiving_unit(cur, year, cid)
             if revision != unit['revision'] or home != unit['home']:
                 raise SetupMovementConflictError("Packing or Home changed. Scan again.")
-            # The observed rack is evidence, never permission to edit the assigned Home.
-            if placement is not None:
-                if not home or placement['location'].strip().upper() != home.upper():
-                    raise SetupMovementConflictError("Location does not match Home. Nothing changed.")
-                if unit['stored'] and unit['last_location'] == home:
-                    return unit
-                if not (unit['received'] and unit['at_receiving'] and unit['last_id'] == placement['last_id']):
-                    raise SetupMovementConflictError("Location changed. Review the latest scan.")
-                destination = home
-                note = f"TAKEDOWN | PUT_AWAY | {revision}"
-            else:
-                if unit['received']:
-                    return unit
-                if not unit['ready'] and not exception:
-                    raise SetupMovementConflictError("Manager review required for missing packing release.")
-                destination = "Workshop receiving"
-                marker = f"TAKEDOWN | WORKSHOP_RECEIPT | {revision} | "
-                note = marker + ("Exception: " + exception if exception else "Received")
+            if unit['received']:
+                return unit
+            if not unit['ready'] and not exception:
+                raise SetupMovementConflictError("Manager review required for missing packing release.")
+            marker = f"TAKEDOWN | WORKSHOP_RECEIPT | {revision} | "
+            note = marker + ("Exception: " + exception if exception else "Received")
             cur.execute("""
                 SELECT * FROM ops.record_setup_movement_event(
                     %s,%s,%s::uuid,'CONTAINER',%s,'CONTAINER_MOVE',clock_timestamp(),
-                    %s,%s,%s,false,NULL,NULL,NULL,NULL,%s,%s,
+                    %s,%s,%s,false,NULL,NULL,NULL,NULL,'Workshop receiving',%s,
                     ARRAY[]::bigint[],NULL,NULL,'UNASSESSED',NULL)
-            """, (email,year,str(event_id),cid,device,email,method,destination,note))
+            """, (email,year,str(event_id),cid,device,email,method,note))
             result = self._one(cur, "No Workshop receipt returned")
             if result.get('duplicate_event'):
                 raise SetupMovementConflictError("Event already used. Rescan to check receipt.")
             saved = self._receiving_unit(cur, year, cid)
-            if not saved['stored' if placement else 'at_receiving'] or saved['last_location'] != destination:
-                raise SetupMovementConflictError("Location changed. Rescan before retrying.")
             if not saved['received'] or saved['revision'] != revision or saved['home'] != home:
                 raise SetupMovementConflictError("Receipt changed during save. Scan again.")
             conn.commit()

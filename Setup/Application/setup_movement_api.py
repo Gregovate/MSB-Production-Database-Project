@@ -335,7 +335,7 @@ def api_setup_movement_record() -> tuple[Response, int] | Response:
     asset_type = normalize_asset_type(payload.get("asset_type"))
     asset_id = positive_int(payload.get("asset_id"), "asset_id")
     # Only the dedicated command may issue a loaded receipt.
-    if any(tag in str(payload.get("notes") or "").upper() for tag in ("WORKSHOP_RECEIPT","PUT_AWAY")):
+    if "WORKSHOP_RECEIPT" in str(payload.get("notes") or "").upper():
         raise SetupCommandError("Use Workshop Receiving.")
     td_pick = payload.get("movement_action") == "TAKEDOWN_PICK"
     if td_pick:
@@ -529,13 +529,6 @@ def api_workshop_receiving(cid):
     if request.method == "POST":
         data = json_body()
         keys = {"season_year","client_event_id","capture_method","device_id","revision","home","exception"}
-        placement = data.get("placement")
-        if "placement" in data:
-            keys.add("placement")
-            if (not isinstance(placement, dict) or set(placement) != {"location","last_id"}
-                    or not isinstance(placement["location"], str) or not isinstance(placement["last_id"], str)
-                    or data.get("exception")):
-                raise SetupCommandError("Invalid put-away confirmation.")
         if set(data) != keys or data["capture_method"] not in ("HID_SCAN","CAMERA_SCAN"):
             raise SetupCommandError("Scan a physical Container or Kit for Workshop Receiving.")
         if type(data["revision"]) is not int or not isinstance(data["exception"], str):
@@ -546,7 +539,7 @@ def api_workshop_receiving(cid):
         unit = repo().receive_workshop(
             positive_int(data["season_year"],"season_year"), cid, email,
             required_uuid(data["client_event_id"],"client_event_id"), data["capture_method"],
-            optional_text(data["device_id"]), data["revision"], data["home"], exception, placement)
+            optional_text(data["device_id"]), data["revision"], data["home"], exception)
     else:
         unit = repo().receiving_unit(positive_int(request.args.get("season_year"),"season_year"), cid)
     response = jsonify(unit=unit, manager=manager)

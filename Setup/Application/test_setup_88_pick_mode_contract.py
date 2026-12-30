@@ -442,8 +442,8 @@ def test_release_identity_and_offline_shells_are_synchronized():
     assert "setup_pick_mode.js?v=2026-12-29.425" in pick_sw
     assert "setup_pick_mode.js?v=2026-12-29.425" in pick_html
     assert "msb-setup-record-location-v26-workshop-receiving" in location_sw
-    assert "setup_record_location.css?v=2026-12-29.144" in location_sw
-    assert "setup_record_location.css?v=2026-12-29.144" in location_html
+    assert "setup_record_location.css?v=2026-12-30.146" in location_sw
+    assert "setup_record_location.css?v=2026-12-30.146" in location_html
     assert "setup_record_location.js?v=2026-12-30.146" in location_sw
     assert "setup_record_location.js?v=2026-12-30.146" in location_html
 

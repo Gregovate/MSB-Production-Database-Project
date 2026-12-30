@@ -1473,56 +1473,54 @@
         const endpoint = '../api/setup/movements/workshop/' + id;
         const {unit, manager} = await apiJson(endpoint + '?season_year=' + year);
         if (!current()) return;
+        if (unit.container_id !== id) throw new Error('Container identity mismatch. Scan again.');
         title.textContent += ' · ' + unit.description;
-        const home = unit.home || 'Missing — ask Manager for storage location';
-        fields.innerHTML = '<h2>Home · ' + esc(home) + '</h2><p>' +
-          (unit.received ? 'Already received at Workshop.' :
-           'Record arrival only. Contents stay packed. Put-away is separate.') + '</p>';
-        if (unit.last_location) fields.innerHTML += '<p>Last recorded · ' + esc(unit.last_location) +
-          (unit.observed_at ? ' · ' + esc(new Date(unit.observed_at).toLocaleString()) : '') + '</p>';
-        const storing = unit.received;
-        if (storing) {
-          if (unit.stored || !unit.home || !unit.at_receiving) return;
-          fields.innerHTML += '<label>At the storage spot, type the location printed there ' +
-            '<input data-location autocomplete="off" maxlength="100"></label>';
-        } else if (!unit.ready) {
-          fields.innerHTML += '<p>Missing or unresolved packing release. Manager review required.</p>';
-          if (!manager) return;
-          fields.innerHTML += '<label>Exception reason <input data-exception maxlength="250"></label>';
-        }
-        fields.innerHTML += '<button type="button" class="primary" data-receive>' +
-          (storing ? 'Confirm put-away at Home' : 'Confirm Workshop arrival') + '</button>';
-        const confirm = get('[data-receive]');
+        // The physical scan records arrival. Keep the destination visible for the handler.
+        const showHome = (saved, duplicate) => {
+          const output = el('workshop-home');
+          const status = duplicate ? 'Already received' : 'Received at Workshop';
+          output.innerHTML = '<div>' + esc(code(id)) + ' · ' + esc(saved.description) + '</div>' +
+            '<strong>' + (saved.home ? 'Home · ' + esc(saved.home) : 'Home missing · ask Manager') +
+            '</strong><div>' + status + ' · scan next</div>';
+          output.hidden = false;
+          session.message = code(id) + ' · ' + status + ' · scan next';
+          tool.close();
+        };
+        if (unit.received) return showHome(unit, true);
+        fields.textContent = 'Recording Workshop arrival…';
         const eventId = uuid();
-        confirm.onclick = async () => {
+        const receive = async (exception) => {
           if (session.busy || !current()) return;
-          const exception = get('[data-exception]')?.value.trim() || '';
-          const location = get('[data-location]')?.value.trim().toUpperCase();
-          if (storing && location !== unit.home.toUpperCase()) {
-            error.textContent = 'Location does not match Home. Nothing changed.';
-            return;
-          }
-          const placement = storing ? {location, last_id:unit.last_id} : undefined;
-          if (!storing && !unit.ready && exception.length < 5) {
-            error.textContent = 'Enter a reason for this exception (5–250 characters).';
-            return;
-          }
-          session.busy = close.disabled = confirm.disabled = true;
+          session.busy = close.disabled = true;
           try {
             if (!navigator.onLine || trainingMode || !modeAllowed()) throw new Error('Live receiving unavailable.');
             const result = await apiJson(endpoint, {
               method:'POST', headers:{'Content-Type':'application/json','X-MSB-Setup-Command':'1'},
               body:JSON.stringify({season_year:year, client_event_id:eventId, capture_method:captureMethod,
-                device_id:deviceId(), revision:unit.revision, home:unit.home, exception, placement})
+                device_id:deviceId(), revision:unit.revision, home:unit.home, exception})
             });
-            if (!result.unit?.received || result.unit.container_id !== id || (storing && !result.unit.stored)) throw new Error('Receipt unconfirmed. Rescan.');
-            session.message = code(id) + (storing ? ' stored at ' : ' received · Home ') + home + ' · scan next';
-            tool.close();
+            if (!result.unit?.received || result.unit.container_id !== id) throw new Error('Receipt unconfirmed.');
+            showHome(result.unit, false);
           } catch (err) {
-            error.textContent = err.message + ' Check receipt before retrying.';
+            fields.textContent = 'Arrival unconfirmed. Close and rescan to check the receipt.';
+            error.textContent = err.message;
           } finally {
-            session.busy = close.disabled = confirm.disabled = false;
+            session.busy = close.disabled = false;
           }
+        };
+        if (unit.ready) return await receive('');
+        // Only exceptions require a decision. Never fabricate a packing release.
+        fields.textContent = 'Missing or unresolved packing release. Manager review required.';
+        if (!manager) return;
+        fields.innerHTML += '<label>Exception reason <input data-exception maxlength="250"></label>' +
+          '<button type="button" class="primary" data-receive>Receive with exception</button>';
+        get('[data-receive]').onclick = () => {
+          const reason = get('[data-exception]').value.trim();
+          if (reason.length < 5) {
+            error.textContent = 'Enter a reason for this exception (5–250 characters).';
+            return;
+          }
+          void receive(reason);
         };
         return;
       }
@@ -1799,6 +1797,7 @@
   }
 
   async function handleIdentity(raw, captureMethod) {
+    if (movementMode.value === 'receive') el('workshop-home').hidden = true;
     const identity = parseIdentity(raw);
     if (!identity) {
       setFeedback('blocked', 'INVALID IDENTITY — expected CONT:<id>, DISP:<id>, CTRL:<id>, or a permanent scan URL.');
@@ -2075,11 +2074,12 @@
   }
 
   function setMode(value) {
+    el('workshop-home').hidden = true;
     movementMode.value = value;
     renderScannerLayoutState();
     locationPanel.hidden = isTool();
     el('mode-help').hidden = !isTool();
-    el('mode-help').textContent = value === 'receive' ? 'Online · scan a returning Container or Kit to see Home.' : value === 'pack' ? 'Online packing · scan the Container or Kit first.' : 'Read only · scan a Container or Kit to see its expected contents.';
+    el('mode-help').textContent = value === 'receive' ? 'Scan once at unloading. Each released Container or Kit records arrival automatically and shows Home.' : value === 'pack' ? 'Online packing · scan the Container or Kit first.' : 'Read only · scan a Container or Kit to see its expected contents.';
     el('park-help').hidden = !parkStaging();
     pendingPanel.querySelector('.eyebrow').textContent = parkStaging() ? '3 · Review park location' : '3 · Contents, review and record';
     if (parkStaging()) startGps();
