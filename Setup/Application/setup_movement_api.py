@@ -268,6 +268,32 @@ def api_setup_container_contents() -> Response:
     return jsonify(container=contents)
 
 
+@setup_movement_api.route("/api/setup/movements/takedown-scan-pick/<int:cid>", methods=["GET","POST"])
+def takedown_scan_pick(cid: int):
+    """Preview a missing Workshop request or confirm exactly one scanned pick."""
+    if request.method == "POST":
+        require_setup_command()
+    _, email, _ = require_movement_operator()
+    if request.method == "GET":
+        year = positive_int(request.args.get("season_year"), "season_year")
+        response = jsonify(offer=repo().scan_pick(email, year, cid))
+    else:
+        data = json_body()
+        if (set(data) != {"operation","season_year","stage_id","client_event_id","device_id",
+                          "capture_method","captured_operator_email"}
+                or data["operation"] != "TAKEDOWN" or data["capture_method"] != "HID_SCAN"
+                or type(data["stage_id"]) is not int or type(data["season_year"]) is not int
+                or not isinstance(data["device_id"],str) or not data["device_id"].strip()
+                or str(data["captured_operator_email"]).lower() != email.lower()):
+            raise SetupCommandError("Check the Workshop scan and signed-in operator.")
+        movement = repo().scan_pick(email, data["season_year"], cid,
+            positive_int(data["stage_id"], "stage_id"),
+            required_uuid(data["client_event_id"], "client_event_id"), data["device_id"])
+        response = jsonify(movement=movement)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 def _authorize_takedown_pick(payload, email):
     """Only a current Workshop request or exact retry may enter #88 as PICKED."""
     from setup_scheduling_board_repository import SetupSchedulingBoardRepository

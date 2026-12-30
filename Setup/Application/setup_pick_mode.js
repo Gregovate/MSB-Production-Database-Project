@@ -327,6 +327,82 @@
     }
   }
 
+  // Never queue an override. A fresh server decision is required at both taps.
+  let scanOfferPending = false;
+  function chooseScanPick(offer) {
+    return new Promise(resolve => {
+      const dialog = document.createElement('dialog');
+      dialog.style.cssText = 'width:min(460px,88vw);padding:18px;border-radius:12px;background:#112036;color:white;border:1px solid #90caff';
+      let choice = null;
+      function line(tag, text) {
+        const el = document.createElement(tag);
+        el.textContent = text;
+        dialog.append(el);
+        return el;
+      }
+      line('h2','Add C' + String(offer.container_id).padStart(3,'0') + ' to the Pick List?');
+      line('p',offer.description);
+      line('p','Confirm only if you are loading this unit for the park now. This records the pick.');
+      function button(label, id) {
+        const b = line('button',label);
+        b.type = 'button';
+        b.style.cssText = 'width:100%;min-height:58px;margin:6px 0;font-size:18px;color:white;background:' + (id ? '#15643d' : '#49566a');
+        b.onclick = () => { choice = id; dialog.close(); };
+        return b;
+      }
+      for (const stage of offer.stages) button('Add & Pick · ' + stage.stage_name,stage.stage_id);
+      const cancel = button('Cancel',null);
+      cancel.autofocus = true;
+      dialog.onclose = () => { dialog.remove(); resolve(choice); };
+      document.body.append(dialog);
+      dialog.showModal();
+      cancel.focus();
+    });
+  }
+
+  async function offerScanPick(identity, method) {
+    const id = Number(identity.asset_id);
+    const eligible = () => active && !atWest && !trainingMode && navigator.onLine &&
+      scanPoint.value === 'WORKSHOP' && seasonSelect.value === '2026' && bridge()?.takedown &&
+      method === 'HID_SCAN' && identity.asset_type === 'CONTAINER' &&
+      !queuedPickKeys.has(assetKey('CONTAINER',id)) &&
+      !bridge().readiness()?.items?.some(u => Number(u.container_id) === id);
+    if (!eligible()) return false;
+    if (scanOfferPending) return true;
+    scanOfferPending = true;
+    const url = '../api/setup/movements/takedown-scan-pick/' + id;
+    let submitted = false;
+    try {
+      const command = movementPayload(identity,method);
+      const preview = await fetch(url+'?season_year=2026',{cache:'no-store'});
+      if (!preview.ok) throw new Error();
+      const {offer} = await preview.json();
+      if (!offer || offer.container_id !== id || !offer.stages?.length || !eligible()) return false;
+      const stage_id = await chooseScanPick(offer);
+      if (!stage_id || !eligible()) {
+        setFeedback('ready',identity.identity+' · Cancelled · scan next');
+        return true;
+      }
+      const {client_event_id,device_id,captured_operator_email,capture_method,season_year} = command;
+      submitted = true;
+      const response = await fetch(url,{method:'POST',cache:'no-store',
+        headers:{'Content-Type':'application/json','X-MSB-Setup-Command':'1'},
+        body:JSON.stringify({operation:'TAKEDOWN',stage_id,client_event_id,device_id,
+          captured_operator_email,capture_method,season_year})});
+      const {movement} = await response.json();
+      if (!response.ok || !movement?.setup_movement_event_id || movement.asset_id !== id ||
+          movement.asset_type !== 'CONTAINER' || movement.movement_action !== 'PICKED') throw new Error();
+      setFeedback('success',identity.identity+' · Added and picked for park transport');
+      await bridge().reload().catch(() => setFeedback('warning',identity.identity+' · Picked · refresh list'));
+    } catch (error) {
+      setFeedback('warning',identity.identity + (submitted ? ' · Pick unconfirmed · refresh before retrying' :
+        ' · Unable to check Workshop permission · ask a manager'));
+    } finally {
+      scanOfferPending = false;
+    }
+    return true;
+  }
+
   async function recordPick(identity, captureMethod) {
     let validation = cachedPickValidation(identity);
     // A picker may keep this page open while live demand/container membership
@@ -341,6 +417,7 @@
       }
     }
     if (!validation.ok) {
+      if (await offerScanPick(identity, captureMethod)) return;
       setFeedback(validation.kind, validation.message);
       return;
     }
@@ -471,7 +548,7 @@
     const submitted = String(raw || '').trim();
     resetScanEntry();
 
-    if (!active) return;
+    if (!active || scanOfferPending) return;
     if (atWest) {
       // Return keyboard focus to HID capture after a manual Enter.
       manualInput.blur();
@@ -507,6 +584,12 @@
 
   function captureKeydown(event) {
     if (!active || event.defaultPrevented || event.isComposing) return;
+    // Scanner suffixes must never activate a focused destination button.
+    if (scanOfferPending && (event.key === 'Enter' || event.key.length === 1)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (isEditableTarget(event.target)) return;
 

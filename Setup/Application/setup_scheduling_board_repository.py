@@ -1752,6 +1752,7 @@ class SetupSchedulingBoardRepository:
                         AND split_part(ev.notes,' | ',1)='TAKEDOWN') AS park_staging,
                        (ev.event_type='PICKED' AND ev.notes='TAKEDOWN | WORKSHOP_PICK') AS takedown_pick,
                        coalesce(o.revision,0) AS revision,o.active AS manual,o.stage_id,
+                       CASE WHEN o.active AND o.revision=1 THEN to_jsonb(o)->>'scan_picker_name' END AS scan_picker_name,
                        to_char(o.delivery_date,'YYYY-MM-DD') AS delivery_date,
                        to_char(o.needed_date,'YYYY-MM-DD') AS needed_date,o.reason
                 FROM ref.container c

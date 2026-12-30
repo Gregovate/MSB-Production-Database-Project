@@ -824,7 +824,14 @@
     const rows=all.filter(u=>!pickStatusFilter.value || u.route===pickStatusFilter.value);
     const stage=id=>readiness.stages.find(s=>s.stage_id===id)?.stage_name || 'Check Stage';
     statusLine.textContent='Takedown · '+seasonSelect.value+' show · '+rows.length+' physical units';
-    document.querySelector('.section-heading .eyebrow').textContent='Takedown Scheduling Board + Manager requests';
+    // Count each unit once, even if scheduled work is added after an override.
+    const source = u => u.scan_picker_name ? 'Material Handler Override' : u.manual ? 'Manual Override' : 'Scheduled Demand';
+    document.querySelector('.section-heading .eyebrow').textContent='Takedown · Pick List sources';
+    const sources=document.getElementById('td-sources');
+    sources.hidden=false;
+    sources.textContent =
+      ['Scheduled Demand','Manual Override','Material Handler Override']
+        .map(name=>name+' · '+rows.filter(u=>source(u)===name).length).join('   |   ');
     document.querySelector('.section-heading h2').textContent='Physical items to pull / stage';
     summary.innerHTML=Object.entries(groups).map(([key,title])=>
       `<div class="summary-card"><strong>${all.filter(u=>u.route===key).length}</strong><span>${title}</span></div>`).join('');
@@ -838,7 +845,7 @@
         const qr=qrPayload({physical_type:'CONTAINER',physical_id:u.container_id});
         return `<tbody class="pick-record"><tr class="pick-row"><td class="pick-identity-cell">
           <div class="identity">C${String(u.container_id).padStart(3,'0')}</div><div class="item-label">${esc(u.description)}</div>
-          <div class="pick-state"><strong>${esc(title)}</strong> · ${u.manual?'Manager override':'Scheduled'}</div>
+          <div class="pick-state"><strong>${esc(title)}</strong> · ${source(u)}${u.scan_picker_name?' · '+esc(u.scan_picker_name):''}</div>
           ${u.route_note?'<div>'+esc(u.route_note)+'</div>':''}</td>
           <td><strong>${esc(u.location_code||'Unknown')}</strong><div>Last known · ${esc(from)}${u.last_movement_at?' · '+esc(formatObservedAt(u.last_movement_at)):''}</div></td>
           <td>${key==='SHARED'?[...new Set(u.stops.map(s=>s.stage_id))].map(id=>esc(stage(id))).join('<br>'):esc(stage(next.stage_id))}</td>

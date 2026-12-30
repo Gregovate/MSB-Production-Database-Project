@@ -1,0 +1,99 @@
+"""Interim Workshop shortcut. Drive the real HID listener and protected API."""
+import os
+from pathlib import Path
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from flask import Flask
+
+import setup_api
+import setup_movement_api as api
+
+BASE = Path(__file__).parent
+EMAIL = 'handler@example.invalid'
+URL = '/api/setup/movements/takedown-scan-pick/68'
+HEADERS = {'X-MSB-Setup-Command': '1'}
+
+
+@pytest.fixture
+def workshop(monkeypatch):
+    calls = []
+    access = dict(can_move_setup_assets=True, authenticated_email=EMAIL)
+
+    def scan(email, year, cid, stage=None, event=None, device=None):
+        calls.append((email, year, cid, stage, event, device))
+        if event:
+            return dict(asset_type='CONTAINER', asset_id=cid, movement_action='PICKED',
+                        setup_movement_event_id=7)
+        return dict(container_id=cid, description='Shared', stages=[
+            dict(stage_id=42, stage_name='Highway'), dict(stage_id=2, stage_name='Entrance')])
+
+    monkeypatch.setattr(api, 'repo', lambda: SimpleNamespace(scan_pick=scan))
+    monkeypatch.setattr(setup_api, 'require_reader', lambda: (None, EMAIL, access))
+    app = Flask(__name__)
+    app.register_blueprint(api.setup_movement_api)
+    return app.test_client(), calls, access
+
+
+def test_scoped_command(workshop):
+    client, calls, access = workshop
+    body = dict(operation='TAKEDOWN', season_year=2026, stage_id=42, device_id='tablet',
+                client_event_id=str(uuid4()), capture_method='HID_SCAN', captured_operator_email=EMAIL)
+    for change in [dict(operation='SETUP'), dict(stage_id=True), dict(capture_method='MANUAL_ENTRY'),
+                   dict(captured_operator_email='other@example.invalid'), dict(manager=True)]:
+        assert client.post(URL, headers=HEADERS, json={**body, **change}).status_code == 403
+    access['can_move_setup_assets'] = False
+    assert client.post(URL, headers=HEADERS, json=body).status_code in (401, 403)
+    assert not calls
+
+
+def test_workshop_hid(workshop):
+    pw = pytest.importorskip('playwright.sync_api')
+    client, calls, _ = workshop
+    with pw.sync_playwright() as engine:
+        if not os.getenv('MSB_TEST_CHROMIUM') and not Path(engine.chromium.executable_path).exists():
+            pytest.skip('Set MSB_TEST_CHROMIUM to run the browser fixture')
+        browser = engine.chromium.launch(executable_path=os.getenv('MSB_TEST_CHROMIUM'))
+        page = browser.new_page(viewport={'width': 820, 'height': 900}, service_workers='block')
+        page.set_default_timeout(3500)
+
+        def route(r):
+            name = r.request.url.split('?')[0].split('/')[-1]
+            if name == '68':
+                res = (client.post(URL, headers=HEADERS, json=r.request.post_data_json)
+                       if r.request.method == 'POST' else client.get(URL + '?season_year=2026'))
+                return r.fulfill(status=res.status_code, json=res.json)
+            if name == 'setup_pick_list.js':
+                return r.fulfill(content_type='application/javascript', body="""
+                    document.querySelector('#season-select').add(new Option('2026','2026'));
+                    window.MSBSetupPickList = {takedown:true,access:()=>({can_move_setup_assets:true,
+                        authenticated_email:'handler@example.invalid'}),reload:async()=>{},
+                        readiness:()=>({items:[],physical_items:[]})};
+                """)
+            if name in ('setup_pick_mode.js', 'setup_pick_mode.css', 'setup_pick_list.css'):
+                return r.fulfill(path=BASE / name)
+            if name == '':
+                return r.fulfill(path=BASE / 'pick_list.html')
+            r.abort()
+
+        def scan():
+            page.keyboard.type('CONT:68')
+            page.keyboard.press('Enter')
+
+        page.route('**/*', route)
+        page.goto('https://test.invalid/pick-list/')
+        page.select_option('#scan-point', 'WORKSHOP')
+        page.click('#start-pick-mode')
+        scan()
+        page.locator('dialog').wait_for()
+        scan()
+        page.click('dialog button:text("Cancel")')
+        page.get_by_text('Cancelled · scan next', exact=False).first.wait_for()
+        assert len(calls) == 1 and calls[0][3] is None
+        scan()
+        page.click('dialog button:text("Add & Pick · Entrance")')
+        page.get_by_text('Added and picked', exact=False).first.wait_for()
+        assert len(calls) == 3 and calls[-1][:4] == (EMAIL, 2026, 68, 2)
+        assert calls[-1][4] and calls[-1][5]
+        browser.close()

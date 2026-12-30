@@ -47,6 +47,20 @@ class SetupMovementRepository:
             raise SetupMovementRepositoryError(message)
         return dict(row)
 
+    def scan_pick(self, email, year, cid, stage=None, event=None, device=None):
+        """Never queue a permission-sensitive addition. Commit only a verified pick."""
+        connect = self.write_connect if event else self.connect
+        with connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT ops.takedown_scan_pick(%s,%s,%s,%s,%s::uuid,%s)",
+                        (email,year,cid,stage,str(event) if event else None,device))
+            result = cur.fetchone()[0]
+            if event:
+                if (not result or result.get("asset_id") != cid or result.get("asset_type") != "CONTAINER"
+                        or result.get("movement_action") != "PICKED" or not result.get("setup_movement_event_id")):
+                    raise SetupMovementConflictError("Workshop pick not confirmed. Refresh and scan again.")
+                conn.commit()
+            return result
+
     def record_event(
         self,
         *,

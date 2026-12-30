@@ -434,13 +434,13 @@ def test_release_identity_and_offline_shells_are_synchronized():
 
     assert 'PRODUCTION_VERSION = "V0.3.146-workshop-receiving"' in backend
     assert "const CLIENT_BUILD = 'V0.3.146-workshop-receiving';" in guard
-    assert "msb-setup-pick-mode-v26-takedown-routes" in pick_sw
+    assert "msb-setup-pick-mode-v27-scan-pick" in pick_sw
     assert "setup_pick_mode.css?v=2026-10-01.5" in pick_sw
     assert "setup_pick_mode.css?v=2026-10-01.5" in pick_html
-    assert "setup_pick_list.js?v=2026-11-11.111" in pick_sw
-    assert "setup_pick_list.js?v=2026-11-11.111" in pick_html
-    assert "setup_pick_mode.js?v=2026-12-29.425" in pick_sw
-    assert "setup_pick_mode.js?v=2026-12-29.425" in pick_html
+    assert "setup_pick_list.js?v=2026-12-30.426" in pick_sw
+    assert "setup_pick_list.js?v=2026-12-30.426" in pick_html
+    assert "setup_pick_mode.js?v=2026-12-30.426" in pick_sw
+    assert "setup_pick_mode.js?v=2026-12-30.426" in pick_html
     assert "msb-setup-record-location-v37-recorded-stage" in location_sw
     assert "setup_record_location.css?v=2026-12-30.146.1" in location_sw
     assert "setup_record_location.css?v=2026-12-30.146.1" in location_html

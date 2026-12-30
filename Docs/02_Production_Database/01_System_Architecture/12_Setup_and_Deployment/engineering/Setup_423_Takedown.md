@@ -335,3 +335,22 @@ Do not populate Park Staging with GIS electrical waypoints or offer nearby recep
 Highlight the matching row and label it Last recorded Stage in the shared packing summary. Selected assignment identifies the task the operator opened. Selecting a task, pausing and resuming must never change the physical location. Read the last movement event selected by the container state, including offline ordering. Require an unambiguous Stage from the Park Staging selector. GPS alone, a free-text note or a later transfer must not carry an old highlight forward. Preserve the packed counts and completed status.
 
 Reapply the loader progress migration in the disposable preview. Record two different Stages and then a GPS-only move. Confirm that only the matching stop is highlighted and the final scan shows no stale marker.
+
+## Interim Workshop loading permission for the 2026 show
+
+After the loader progress and catalog migrations, apply Setup/Database/423_takedown_scan_pick.sql. Check for a unique active Mark Hayon account mapped to an active person with existing movement permission. A missing or ambiguous mapping raises a warning and creates no grant. Verify as the deployment owner before field use.
+
+```sql
+SELECT s.season_year, p.first_name, p.last_name, g.enabled, c.can_move_setup_assets
+FROM ops.takedown_scan_picker g JOIN ops.setup_session s USING(setup_session_id)
+JOIN ref.person p ON p.person_id=g.person_id AND p.active_flag AND p.directus_user_id=g.account_id
+JOIN public.directus_users u ON u.id=g.account_id AND u.status='active'
+CROSS JOIN LATERAL ref.setup_browser_capabilities(u.email) c
+WHERE s.season_year=2026;
+```
+
+Expect one row for Mark with both flags true. The grant follows the account and person for this season. To retire the shortcut, set enabled=false for that pair and session. Reapplying the migration preserves revocation. Managers retain their existing authority. No scheduling or Manager access is granted.
+
+Use Pick List → Takedown → Workshop → Start Scanning. With the scanner online, scan an unscheduled container or kit recorded as returned with a linked Stage. Cancel writes nothing. Scan again and tap Add & Pick for the destination. Check for one In transit row and one movement. The heading separates Scheduled Demand, Manual Override and Material Handler Override. Mark's row shows his name. A later manager revision counts as Manual Override. Manager testing alone cannot verify Mark's grant.
+
+Training, manual entry, offline scans, special holds, prior overrides, packing checks, Sunday and uncertain location require the normal workflow or review. Never add the same unit twice. Check rejected users, conflicting changes and repeat scans. The server rechecks authorization and demand during confirmation and uses the existing movement and audit history in the same transaction.
