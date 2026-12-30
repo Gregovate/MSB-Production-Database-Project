@@ -28,6 +28,9 @@ class FakeCursor:
         self.calls.append((sql, params))
         if "SELECT setup_session_id, day_status FROM ops.setup_work_day" in sql:
             self.result = {"setup_session_id":2,"day_status":"CANCELLED" if self.cancelled else "PLANNED"}
+        elif "FROM ref.schedule_captain_ids()" in sql:
+            # Only person 8 is an active Captain candidate in this fixture.
+            self.result = {"eligible": 1} if params[0] == 8 else None
         elif "FROM ops.setup_work_day_crew " in sql:
             self.result = {"setup_work_day_crew_id":101, "am_planned_crew_count":6,
                            "pm_planned_crew_count":None, "captain_person_id":8}
@@ -268,3 +271,16 @@ def test_existing_crew_wrong_day_never_updates_staffing():
             existing_crew_id=101, staffing_shift="MORNING", am_planned_crew_count=4)
     assert not any("ops.update_setup_work_day_crew" in sql for sql, _ in cur.calls)
     assert conn.commits == 0
+
+
+def test_ineligible_captain_cannot_commit_new_crew_or_move_work():
+    cur = FakeCursor()
+    repo, conn = fake_repository(cur)
+    with pytest.raises(SetupSchedulingBoardRepositoryError, match="Captain candidate"):
+        repo.add_crew_with_tasks(
+            email="manager@sheboyganlights.org", work_day_id=17,
+            items=[{"kind":"assignment", "id":41}],
+            captain_person_id=9, assignment_shift="AFTERNOON",
+        )
+    assert conn.commits == 0
+    assert cur.update_calls == 0
