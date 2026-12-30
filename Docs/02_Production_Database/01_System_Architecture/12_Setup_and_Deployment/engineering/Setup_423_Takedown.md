@@ -216,3 +216,7 @@ Workshop picks stay in Pick List. In Record Location the operator may explicitly
 ## Four scanner modes · December 29
 
 Choose Setup, Takedown, Pack or Inquiry once per scanner session. Keep the mode visible. Setup retains its contents workflow. Takedown captures temporary park locations only. Pack uses the existing online assignment, revision, Captain, kit, exception and release gates from Perform Work. Require selection on shared tasks. Inquiry uses read-only expected display names and IDs from active container assignments, plus expected kit materials when listed, regardless of scheduling. No location or packing write on inquiry. Use the Setup source-only deployment runbook following operator acceptance. No migration.
+
+## Perform Work default · Captain assignments
+
+Match Setup's signed-in Captain workflow. On initial Takedown Work display, use the login's resolved captain_person_id when scheduled. Allow deliberate All scheduled work, other Captain, technician and unassigned choices. Retain the choice on refresh for that operator and season. Keep pickup visibility park-wide. This is a presentation filter only. There is no new access grant or notification delivery.
