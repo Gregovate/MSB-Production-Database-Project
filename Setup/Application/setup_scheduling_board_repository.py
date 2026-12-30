@@ -1615,16 +1615,18 @@ class SetupSchedulingBoardRepository:
             """)
             captains = [dict(row) for row in cur.fetchall()]
             cur.execute("""
-                SELECT t.task_id,t.task_name,t.stage_id,s.stage_name,t.phase,t.staffing_class,t.instructions,
+                SELECT coalesce(l.resources,'[]'::jsonb) AS resources,
+                       t.task_id,t.task_name,t.stage_id,s.stage_name,t.phase,t.staffing_class,t.instructions,
                        t.crew,t.minutes,t.equipment,t.active,t.revision,
                        coalesce(p.revision,0) AS plan_revision,p.scheduled,p.task_snapshot,p.shift_position,
                        to_char(p.work_date,'YYYY-MM-DD') AS work_date,p.shift,
                        to_char(p.delivery_date,'YYYY-MM-DD') AS delivery_date,p.captain_person_id,
                        nullif(btrim(concat_ws(' ',cp.first_name,cp.last_name)), '') AS captain_display_name
                 FROM ref.takedown_task t JOIN ref.stage s USING(stage_id)
+                LEFT JOIN ref.takedown_resource_list l USING(task_id)
                 LEFT JOIN ops.takedown_plan p ON p.task_id=t.task_id AND p.setup_session_id=%s
                 LEFT JOIN ref.person cp ON cp.person_id=p.captain_person_id
-                ORDER BY s.stage_name,t.phase='PANELS',t.phase<>'CORDS',t.task_name,t.task_id
+                ORDER BY s.stage_name,t.catalog_position,t.phase='PANELS',t.phase<>'CORDS',t.task_name,t.task_id
             """, (session["setup_session_id"] if session else None,))
             tasks = [dict(row) for row in cur.fetchall()]
             sid = session["setup_session_id"] if session else None
@@ -1708,7 +1710,12 @@ class SetupSchedulingBoardRepository:
         """All writes go through the Manager command, never direct table DML."""
         from psycopg2.extras import Json
         with self.write_connect() as conn, conn.cursor() as cur:
-            cur.execute("SELECT ops.plan_takedown(%s,%s,%s::jsonb)", (email,year,Json(data)))
+            if data.get("action") == "CATALOG_ORDER":
+                cur.execute("SELECT ops.order_takedown_catalog(%s,%s,%s::jsonb)", (email,year,Json(data)))
+            elif data.get("action") in ("CREATE","EDIT","SCHEDULE"):
+                cur.execute("SELECT ops.plan_takedown_resources(%s,%s,%s::jsonb)", (email,year,Json(data)))
+            else:
+                cur.execute("SELECT ops.plan_takedown(%s,%s,%s::jsonb)", (email,year,Json(data)))
             conn.commit()
 
     def takedown_materials(self, year: int, *, manager: bool = False) -> dict[str, Any]:

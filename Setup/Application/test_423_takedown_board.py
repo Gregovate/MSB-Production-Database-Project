@@ -70,6 +70,8 @@ def test_board_browser():
                 unit.update(ready=True,state='READY',pickup_spot=data['notes'])
             takedown_completion(t)
             return r.fulfill(json={'saved':True})
+        if path in ('resources','resource-catalog'):
+            return r.fulfill(json={'resources':[dict(setup_resource_id=10,resource_name='Boom lift',resource_type='Lift',active_flag=True)]})
         if path == "takedown":
             if r.request.method == "POST":
                 data = r.request.post_data_json
@@ -84,6 +86,12 @@ def test_board_browser():
                     for i,phase in enumerate(["CORDS","PANELS"],1):
                         tasks.append(dict(**stage,task_id=i,phase=phase,active=True,task_name=phase.title(),
                                           revision=1,plan_revision=0))
+                elif data["action"] == "EDIT":
+                    t=next(t for t in tasks if t["task_id"]==data["task_id"])
+                    t.update(resources=[dict(r, resource_name="Boom lift") for r in data["resources"]],equipment=data["equipment"])
+                elif data["action"] == "CATALOG_ORDER":
+                    assert data["previous"]==[t["task_id"] for t in tasks]
+                    tasks.sort(key=lambda t:data["rows"].index(t["task_id"]))
                 elif data["action"] == "REORDER":
                     for pos,item in enumerate(data['rows'],1):
                         next(t for t in tasks if t['task_id']==item['id'])['shift_position']=pos
@@ -121,6 +129,35 @@ def test_board_browser():
             p.click("dialog[open] [type=submit]")
             p.wait_for_selector("dialog[open]",state="detached")
         assert p.locator('#td-catalog-view .library-stage .next-scope-group .library-task').count()==4
+        p.click('#td-catalog-view [data-td="EDIT"][data-key="2"]')
+        p.wait_for_selector('#td-resource-save:enabled')
+        p.click('#td-resource-catalog-toggle')
+        p.wait_for_selector('dialog[open] #setup-resource-catalog-select option[value="10"]',state='attached')
+        p.click('dialog[open] #setup-resource-catalog-close')
+        p.wait_for_selector('#td-resource-save:enabled')
+        p.fill('#td-resource-search','boom')
+        p.select_option('#td-resource-select','10')
+        p.fill('#td-resource-quantity','2')
+        p.select_option('#td-resource-requirement','PREFERRED')
+        p.fill('#td-resource-notes','West access')
+        p.click('#td-resource-save')
+        p.fill('dialog[open] [name=equipment]','Retain old notes')
+        p.click('dialog[open] [type=submit]')
+        p.wait_for_selector('dialog[open]',state='detached')
+        assert writes[-1]['resources']==[dict(setup_resource_id=10,quantity_required=2,
+                                               requirement_type='PREFERRED',notes='West access')]
+        assert 'Boom lift × 2 (preferred) · West access' in p.inner_text('#td-catalog-view')
+        p.click('#td-catalog-view [data-td="EDIT"][data-key="2"]')
+        p.wait_for_selector('#td-resource-save:enabled')
+        assert p.input_value('#td-resource-quantity')=='2'
+        p.keyboard.press('Escape')
+        p.drag_and_drop('[data-td-row="2"]','[data-td-row="3"]')
+        p.wait_for_function("document.querySelector('[data-td-row]').dataset.tdRow==='2'")
+        assert writes[-1]['action']=='CATALOG_ORDER' and writes[-1]['rows']==[2,3,4,1]
+        p.click('[data-td-row="2"] [data-td-nudge="1"]')
+        p.wait_for_function("document.querySelector('[data-td-row]').dataset.tdRow==='3'")
+        p.drag_and_drop('[data-td-row="2"]','[data-last]')
+        p.wait_for_function("document.querySelectorAll('[data-td-row]')[3].dataset.tdRow==='2'")
         p.click('[data-td="COLLAPSE"]')
         assert not p.locator('#td-catalog-view .library-stage[open]').count()
         p.click('[data-td="EXPAND"]')

@@ -228,19 +228,25 @@ function resourceAssignmentById(resourceId) {
 }
 
 function syncSetupResourceSelection() {
-  const select = document.getElementById('setup-resource-select');
-  const save = document.getElementById('setup-resource-save');
-  const state = document.getElementById('setup-resource-selection-state');
-  const quantity = document.getElementById('setup-resource-quantity');
-  const requirement = document.getElementById('setup-resource-requirement');
-  const notes = document.getElementById('setup-resource-notes');
+  syncResourcePicker(document, setupResourceState);
+}
+
+// Both catalogs use the same picker. Keep the selected task and its assignments
+// scoped to the editor, since Setup and Takedown can have overlapping task IDs.
+function syncResourcePicker(root, model) {
+  const select = root.getElementById('setup-resource-select');
+  const save = root.getElementById('setup-resource-save');
+  const state = root.getElementById('setup-resource-selection-state');
+  const quantity = root.getElementById('setup-resource-quantity');
+  const requirement = root.getElementById('setup-resource-requirement');
+  const notes = root.getElementById('setup-resource-notes');
   if (!select || !save || !quantity || !requirement || !notes) return;
 
   const resourceId = Number(select.value || 0);
-  const selected = setupResourceState.catalog.find(
+  const selected = model.catalog.find(
     (item) => Number(item.setup_resource_id) === resourceId
   );
-  const assignment = resourceAssignmentById(resourceId);
+  const assignment = model.taskResources.find(r=>Number(r.setup_resource_id)===resourceId);
   save.disabled = !selected;
 
   if (assignment) {
@@ -261,16 +267,20 @@ function syncSetupResourceSelection() {
 }
 
 function renderSetupResourceCatalog() {
-  const select = document.getElementById('setup-resource-select');
+  renderResourcePicker(document, setupResourceState);
+}
+
+function renderResourcePicker(root, model) {
+  const select = root.getElementById('setup-resource-select');
   if (!select) return;
-  const search = document.getElementById('setup-resource-search')?.value || '';
-  const count = document.getElementById('setup-resource-search-count');
+  const search = root.getElementById('setup-resource-search')?.value || '';
+  const count = root.getElementById('setup-resource-search-count');
   const previous = select.value;
-  const filtered = setupResourceState.catalog.filter((resource) => resourceMatchesQuery(resource, search));
+  const filtered = model.catalog.filter((resource) => resourceMatchesQuery(resource, search));
 
   select.innerHTML = filtered.length
     ? filtered.map((resource) => {
-        const assigned = Boolean(resourceAssignmentById(resource.setup_resource_id));
+        const assigned = Boolean(model.taskResources.some(r=>Number(r.setup_resource_id)===Number(resource.setup_resource_id)));
         const suffix = assigned ? ' · already on task' : '';
         return `<option value="${resource.setup_resource_id}">${escapeHtml(resource.resource_name)} · ${escapeHtml(resource.resource_type)}${suffix}</option>`;
       }).join('')
@@ -279,8 +289,8 @@ function renderSetupResourceCatalog() {
   if (previous && filtered.some((item) => String(item.setup_resource_id) === previous)) {
     select.value = previous;
   }
-  if (count) count.textContent = `${filtered.length} of ${setupResourceState.catalog.length} active catalog resources shown.`;
-  syncSetupResourceSelection();
+  if (count) count.textContent = `${filtered.length} of ${model.catalog.length} active catalog resources shown.`;
+  syncResourcePicker(root, model);
 }
 
 function adminResourceById(resourceId) {
@@ -432,29 +442,7 @@ function renderSetupTaskResources(task) {
     return;
   }
 
-  target.innerHTML = setupResourceState.taskResources.map((resource) => `
-    <div class="resource-row">
-      <div>
-        <div class="resource-name">${escapeHtml(resource.resource_name)}</div>
-        <div class="resource-meta">${escapeHtml(resource.resource_type)}</div>
-        ${resource.notes ? `<div class="resource-notes">${escapeHtml(resource.notes)}</div>` : ''}
-      </div>
-      <div class="resource-quantity">Qty ${escapeHtml(resource.quantity_required)}</div>
-      <div class="resource-requirement">
-        <span class="pill ${resource.requirement_type === 'REQUIRED' ? 'verified' : 'unverified'}">${escapeHtml(resource.requirement_type)}</span>
-        ${appState.access?.can_manage_setup ? `
-          <div class="resource-inline-actions">
-            <button
-              type="button"
-              class="small secondary resource-remove"
-              data-resource-id="${resource.setup_resource_id}"
-            >Remove</button>
-          </div>
-        ` : ''}
-      </div>
-    </div>
-  `).join('');
-
+  target.innerHTML = resourceRows(setupResourceState.taskResources);
   target.querySelectorAll('.resource-remove').forEach((button) => {
     button.addEventListener('click', () => removeSetupTaskResource(task, Number(button.dataset.resourceId)));
   });
@@ -690,3 +678,29 @@ selectTask = function selectTaskWithResources(taskId) {
 
 ensureSetupResourceSection();
 syncSetupResourceManagerVisibility();
+
+function resourceRows(items){
+  return items.map((resource) => `
+    <div class="resource-row">
+      <div>
+        <div class="resource-name">${escapeHtml(resource.resource_name)}</div>
+        <div class="resource-meta">${escapeHtml(resource.resource_type)}</div>
+        ${resource.notes ? `<div class="resource-notes">${escapeHtml(resource.notes)}</div>` : ''}
+      </div>
+      <div class="resource-quantity">Qty ${escapeHtml(resource.quantity_required)}</div>
+      <div class="resource-requirement">
+        <span class="pill ${resource.requirement_type === 'REQUIRED' ? 'verified' : 'unverified'}">${escapeHtml(resource.requirement_type)}</span>
+        ${appState.access?.can_manage_setup ? `
+          <div class="resource-inline-actions">
+            <button
+              type="button"
+              class="small secondary resource-remove"
+              data-resource-id="${resource.setup_resource_id}"
+            >Remove</button>
+          </div>
+        ` : ''}
+      </div>
+    </div>
+  `).join('');
+
+}
