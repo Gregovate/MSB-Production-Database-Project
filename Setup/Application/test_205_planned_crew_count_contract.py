@@ -74,4 +74,4 @@ def test_release_version_and_assets_are_exact():
         pin = ("2026-11-15.127.1" if filename.endswith(".js") else
                "2026-11-14.123.1" if filename=="setup_next_pass.css" else "2026-11-11.111")
         assert filename + "?v=" + pin in html
-    assert "Updated 2026-11-15" in html
+    assert "Updated 2026-12-29" in html

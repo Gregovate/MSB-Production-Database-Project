@@ -363,5 +363,5 @@ def test_setup_navigation_uses_browser_history_inside_shared_app() -> None:
     assert "setup_production.js?v=2026-11-12.122.4" in html
     assert "setup_next_pass.js?v=2026-11-15.127.1" in html
     assert "setup_scheduling_board.js?v=2026-11-15.127.1" in html
-    assert "Updated 2026-11-15" in html
+    assert "Updated 2026-12-29" in html
 
