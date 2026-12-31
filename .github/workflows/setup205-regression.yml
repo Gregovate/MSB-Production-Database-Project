@@ -92,3 +92,10 @@ jobs:
           node FieldWiring/Engineering/test_container_pickups_browser.mjs
           node FieldWiring/Engineering/test_power_capture_browser.mjs
           node FieldWiring/Engineering/test_panel_performance_browser.mjs
+      - name: Execute Takedown Catalog viewport and controls regression
+        run: |
+          # Reuse the Chromium already installed by the existing browser job.
+          python -m pip install playwright==1.66.1
+          export MSB_TEST_CHROMIUM="$(node -p "require('./FieldWiring/Engineering/node_modules/playwright').chromium.executablePath()")"
+          test -x "$MSB_TEST_CHROMIUM"
+          python -m pytest -q -p no:cacheprovider Setup/Application/test_423_takedown_board.py Setup/Application/test_504_material_group_controls.py

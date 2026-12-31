@@ -618,3 +618,29 @@ explicit link, no-material task, assigned extra source, unstarted snapshot
 repair, protected evidence, and opening task/material details without the
 hidden Setup resource panel. Existing technician reporting is a regression
 gate; acceptance still requires the actual Production-copy operator review.
+
+### Disposable laptop review · preserve the working Setup catalog layout
+
+Greg reported that the reusable Takedown catalog did not fit the laptop screen;
+resetting browser zoom did not help. The existing Setup catalog fits and remains
+unchanged. Reproduced in the actual Production HTML with a synthetic Stage of
+40 inherited units and long inventory labels: the old Takedown task row was
+44,006 CSS pixels wide at a 1,440-pixel viewport. Takedown had incorrectly put
+all material descriptions in the shared, non-wrapping action cell, which the
+working Setup five-column template reserves for buttons.
+
+Use the existing Setup catalog row structure: order, task, prerequisite,
+Material and action buttons. Display a bounded summary in the Material column;
+expand for the full list or use the existing Material dialog. Allow wrapping
+and a narrow-screen single content column, keep Open and Material inside the
+Stage, and contain the existing task/dialog body and Save/Cancel footer within
+the viewport. No change to Setup markup, master-data ownership, material
+projection, command semantics, database migrations or production records.
+
+Regression uses the real Production page with a synthetic large Stage, long
+names and notes, and the disposable dialog warning. It checks visible controls,
+expanded material details and bounded scrollable Material/Open dialogs at
+1440×900, 1366×768, 1024×768, 820×900 and 600×800. Reuse the existing Setup #205
+CI browser job and already-installed Chromium for this check. A new disposable
+Production-copy review is still required; no operator acceptance inferred from
+the fixture.

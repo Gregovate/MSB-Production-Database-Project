@@ -590,3 +590,88 @@ def test_captain_picker_scope_and_stale_setup_choice():
     with pytest.raises(SetupSchedulingBoardRepositoryError):
         Repository._check_captain(cur, 42, 3)
     assert cur.execute.call_args.args[1] == (42, 3, 42)
+
+
+def test_catalog_responsive_with_long_inherited_material_lists():
+    """The production catalog must keep Material / Open in view, not clip wide rows."""
+    pw = pytest.importorskip("playwright.sync_api")
+    root = Path(__file__).resolve().parent
+    session = dict(season_year=2026, setup_session_id=11, active_flag=True, session_status="PLANNING")
+    # Synthetic large Stage, not a claim about actual Magic Igloo inventory.
+    stage = dict(stage_id=26, source_count=40, stage_name="26-Magic Igloo-MI", stage_key="MI")
+    materials = [dict(container_id=200+i, description=f"Fixture display storage container {i} " + "LongLabelWithoutSpaces"*5,
+                      kit=i % 3 == 0, has_manifest=True) for i in range(40)]
+    tasks = [dict(**stage, task_id=92, phase="PANELS", active=True, task_name="Take down and pack skins",
+                  revision=1, plan_revision=0, material_explicit=False, catalog_units=materials, automatic_units=materials,
+                  prerequisites=[dict(id=91, stage_name=stage['stage_name'], task_name="Remove bungees and lighting", note="LongNote"*30)]),
+             dict(**stage, task_id=91, phase="CORDS", active=True, task_name="Remove bungees and lighting",
+                  revision=1, plan_revision=0, material_explicit=False, catalog_units=[], automatic_units=[])]
+    board = dict(session=session, stages=[stage], captains=[], tasks=tasks, material_catalog_loaded=True,
+                 material_options=materials, stage_materials={26:[u['container_id'] for u in materials]},
+                 setup_tasks={26:[]}, stage_gaps={}, group_trailers=[])
+    def route(r):
+        path = r.request.url.split('?')[0].split('/')[-1]
+        if not r.request.url.startswith('https://test.invalid/'):
+            return r.abort()
+        if path.endswith(('.css', '.js', '.html')):
+            return r.fulfill(path=root / path)
+        assert r.request.method == 'GET'  # this is a read-only layout review
+        if path == 'takedown':
+            return r.fulfill(json={'board':board})
+        if path in ('resources', 'resource-catalog'):
+            return r.fulfill(json={'resources':[]})
+        return r.fulfill(json=dict(version='V0.3.147-takedown-materials', access=dict(can_read_setup=True,
+            can_manage_setup=True, captain_person_id=4, authenticated_email='one@example.invalid'), seasons=[session],
+            tasks=[], stages=[stage], board=dict(session=session, crews=[], tasks=[], work_days=[], dependencies=[],
+            assignments=[], captain_candidates=[])))
+    with pw.sync_playwright() as engine:
+        if not os.getenv('MSB_TEST_CHROMIUM') and not Path(engine.chromium.executable_path).exists():
+            pytest.skip('Set MSB_TEST_CHROMIUM for full page review')
+        browser = engine.chromium.launch(executable_path=os.getenv('MSB_TEST_CHROMIUM'))
+        page = browser.new_page(viewport={'width':1366,'height':768})
+        page.route('**/*', route)
+        page.goto('https://test.invalid/production.html?view=td-catalog')
+        row = page.locator('#td-catalog-view [data-td-row="92"]')
+        row.wait_for()
+        # Match the disposable review's sticky dialog notice and bottom bar.
+        page.add_style_tag(content="""body { padding-bottom:60px!important; }
+          html { scroll-padding-bottom:60px; }
+          dialog[open]::before { content:'TEST DATABASE — CHANGES WILL BE DISCARDED';
+            position:sticky; top:0; z-index:1000; display:block; padding:7px 4px;
+            font:800 15px/1.25 system-ui,sans-serif; text-align:center; background:#ff921f; }
+        """)
+        for width, height in [(1440,900),(1366,768),(1024,768),(820,900),(600,800)]:
+            page.set_viewport_size({'width':width,'height':height})
+            # A clipped grid may not cause document overflow; check the actual controls.
+            metrics = row.evaluate("""row => {
+              const b=row.getBoundingClientRect(), scope=row.closest('.next-scope-group').getBoundingClientRect();
+              const controls=[...row.querySelectorAll('button')].map(e=>({text:e.textContent,right:e.getBoundingClientRect().right,left:e.getBoundingClientRect().left}));
+              return {rowRight:b.right,scopeRight:scope.right,controls,viewport:innerWidth};
+            }""")
+            assert metrics['rowRight'] <= min(metrics['scopeRight'], width)+1, metrics
+            assert all(c['left'] >= 0 and c['right'] <= min(metrics['rowRight'], width)+1 for c in metrics['controls']), metrics
+            # A read-only viewer can expand the whole list without spreading the row.
+            summary=row.locator('.td-catalog-material-list summary')
+            assert summary.inner_text() == '40 linked units'
+            summary.click()
+            last=row.locator('.td-catalog-material-list li').last
+            assert 'Fixture display storage container 39' in last.inner_text()
+            assert last.bounding_box()['x']+last.bounding_box()['width'] <= width+1
+            summary.click()
+            # Opening a long Material list or task detail must fit without zoom.
+            for action in ('MATERIAL','EDIT'):
+                row.locator(f'[data-td="{action}"]').click()
+                dialog=page.locator('#td-catalog-view dialog[open]')
+                dialog.wait_for()
+                assert dialog.locator('[data-selected]').get_by_text('Fixture display storage container 39', exact=False).count()==1
+                bounds=dialog.evaluate("""d=>({x:d.getBoundingClientRect().left,right:d.getBoundingClientRect().right,
+                    bottom:d.getBoundingClientRect().bottom,top:d.getBoundingClientRect().top,
+                    scroll:d.scrollWidth,client:d.clientWidth})""")
+                assert 0 <= bounds['x'] and bounds['right'] <= width+1 and 0 <= bounds['top'] and bounds['bottom'] <= height+1, bounds
+                assert bounds['scroll'] <= bounds['client']+1, bounds
+                # Save/Cancel must stay in the modal's visible footer, even before scrolling.
+                footer=dialog.locator('menu').bounding_box()
+                assert bounds['top'] <= footer['y'] and footer['y']+footer['height'] <= bounds['bottom']+1, footer
+                dialog.locator('[data-close]').click()
+                dialog.wait_for(state='hidden')
+        browser.close()

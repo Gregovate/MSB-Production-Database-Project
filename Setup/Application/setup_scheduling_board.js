@@ -4726,7 +4726,7 @@ async function board205LoadTakedown(view, restore=false, committedBoard=null, sa
       <h3>Rolling Work Days</h3><strong class="setup-board205-current-day" data-current-day></strong><label class="setup-board205-scheduled-search">Find scheduled task<input data-find type="search" placeholder="Stage, task name, or Captain"></label></div></div>
       <div class="setup-board205-days" data-list></div></section></div></div></div>`}
 
-    <dialog class="setup-board205-dialog"><form><h2></h2><div data-fields></div>
+    <dialog class="setup-board205-dialog td-task-editor"><form><h2></h2><div data-fields></div>
       <p role="alert"></p><menu><button type="button" data-close>Cancel</button><button type="submit">Save</button></menu>
     </form></dialog></div>`;
   const stage = root.querySelector('[data-stage]');
@@ -4850,10 +4850,10 @@ async function board205LoadTakedown(view, restore=false, committedBoard=null, sa
             <div class="library-order">${10*(data.tasks.filter(a=>a.stage_id===id).indexOf(t)+1)}</div>
             <div class="next-task-main"><strong>${esc(t.task_name)}</strong><div class="task-meta">Task ${t.task_id} · ${esc(t.phase)}${t.active?'':' · retired'}</div><div class="task-meta">${esc(tdEquipment(t))}</div></div>
             <div class="task-meta">${t.staffing_class==='TECHNICIAN'?'Technician · '+esc(t.specialist || (t.phase==='NETWORK'&&year===2026?'Rich':'Unassigned')):''}<div data-td-requires>${esc(tdRequires(t)||'No prerequisite')}</div></div>
-            <div class="library-actions"><div class="task-meta">${esc(tdMaterialText(t.catalog_units||t.units||[]))}<br>
-              ${t.material_explicit?'Selected materials':'Automatic defaults'}${tdMaterialChanged(t)?' · issued assignment differs':''}</div>
-            ${writable?button('MATERIAL','Material',t.task_id):''}
-            ${writable?[-1,1].map(n=>`<button type="button" class="small secondary" data-td-nudge="${n}" aria-label="Move ${esc(t.task_name)} ${n<0?'up':'down'}" ${rows[i+n]?'':'disabled'}>${n<0?'↑':'↓'}</button>`).join(''):''}
+            <div class="td-catalog-material">
+              ${tdCatalogMaterialSummary(t,esc)}
+              ${writable?button('MATERIAL','Material',t.task_id):''}</div>
+            <div class="library-actions">${writable?[-1,1].map(n=>`<button type="button" class="small secondary" data-td-nudge="${n}" aria-label="Move ${esc(t.task_name)} ${n<0?'up':'down'}" ${rows[i+n]?'':'disabled'}>${n<0?'↑':'↓'}</button>`).join(''):''}
             ${writable && t.staffing_class!=='TECHNICIAN'?button('CREATE','Copy',t.task_id):''}${writable?button('EDIT','Open',t.task_id):''}</div>
           </div>`).join('')}${writable?'<div class="hint" data-last>Drop here to move to end</div>':''}</div></details></div></details>`;
       }).join('') || '<p>No matching tasks.</p>';
@@ -5419,6 +5419,19 @@ function tdMaterialLabel(u){
 }
 function tdMaterialText(units){
   return units?.length?units.map(tdMaterialLabel).join('; '):'No material assigned';
+}
+// The reusable row is a compact summary like Setup. A full list is available
+// in-place, including for read-only users and printed Stage reviews; it must
+// not become a max-content-width action cell when a Stage has many units.
+function tdCatalogMaterialSummary(task,esc){
+  const units=task.catalog_units||task.units||[];
+  const linked=units.filter(u=>u.container_id!=null).length;
+  const missing=units.length-linked;
+  const mode=task.material_explicit?'Selected materials':'Automatic defaults';
+  const detail=units.length>1?`<details class="td-catalog-material-list"><summary>${linked} linked unit${linked===1?'':'s'}${missing?' · '+missing+' missing Container':''}</summary>
+    <ul>${units.map(u=>'<li>'+esc(tdMaterialLabel(u))+'</li>').join('')}</ul></details>`:
+    '<div class="task-meta">'+esc(tdMaterialText(units))+'</div>';
+  return detail+'<div class="task-meta">'+mode+(tdMaterialChanged(task)?' · issued assignment differs':'')+'</div>';
 }
 function tdMaterialChanged(t){
   if(!t.scheduled || !t.catalog_units)return false;
