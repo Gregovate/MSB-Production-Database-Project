@@ -3,6 +3,7 @@
 import {PGlite} from '@electric-sql/pglite';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 const db=new PGlite();
 const sql=path=>db.exec(fs.readFileSync(path,'utf8'));
 const q=async(text,params=[]) => (await db.query(text,params)).rows;
@@ -68,6 +69,13 @@ try{
   await sql('Setup/Database/423_takedown_planning.sql');
   await sql('Setup/Database/423_takedown_loader_progress.sql');
   await sql('Setup/Database/423_takedown_catalog.sql');
+  // The release starts from fully installed PR503, including the existing
+  // Workshop scan-picker grant. Synthetic identity only; not a real account.
+  await db.exec(`ALTER TABLE ref.person ADD COLUMN directus_user_id uuid;
+    CREATE TABLE public.directus_users(id uuid PRIMARY KEY,status text,email text);
+    INSERT INTO public.directus_users VALUES('88000000-0000-4000-8000-000000000004','active','mhayon@sheboyganlights.org');
+    INSERT INTO ref.person VALUES(4,true,'Mark','Hayon','88000000-0000-4000-8000-000000000004');`);
+  await sql('Setup/Database/423_takedown_scan_pick.sql');
   const plan=d=>command('plan_takedown',d);
   for(const stage_id of [25,4,26,40,41,42,43])await plan({action:'PAIR',stage_id});
   await plan({action:'CREATE',stage_id:26,task_name:'Store frame'});
@@ -94,6 +102,25 @@ try{
   await db.exec(`INSERT INTO ops.takedown_check(setup_session_id,container_id) VALUES(2,705)`);
   // The migration derives the corrected Setup materials for unstarted work.
   const canonicalHomes=await q('SELECT display_id,container_id FROM ref.display ORDER BY display_id');
+  // Exercise the actual PR505 release schema and initial seed gates on the
+  // same synthetic pre-Phase3 state, with rollback before the original tests.
+  const releaseBridge='Setup/Acceptance/test_setup_505_release.py';
+  const python=process.env.MSB_TEST_PYTHON||'python';
+  const release=JSON.parse(execFileSync(python,[releaseBridge],{encoding:'utf8'}));
+  const post=release.post.replaceAll("pg_get_userbyid(p.proowner)='msbadmin'","pg_get_userbyid(p.proowner)=current_user");
+  assert.equal((await q('SELECT '+release.pre+' AS ok'))[0].ok,true);
+  const prior=Object.values((await q(release.prior))[0])[0];
+  const seed=execFileSync(python,[releaseBridge,'--seed'],{encoding:'utf8',input:JSON.stringify(prior)}).trim();
+  await db.exec('BEGIN;'+release.scripts);
+  assert.equal((await q('SELECT '+post+' AS ok'))[0].ok,true);
+  assert.equal((await q('SELECT '+seed+' AS ok'))[0].ok,true);
+  // A changed issued scope or unauthorized policy is detected before reopening.
+  await db.exec("UPDATE ops.takedown_plan_material SET container_ids=ARRAY[999] WHERE task_id="+race.task_id);
+  assert.equal((await q('SELECT '+seed+' AS ok'))[0].ok,false);
+  await db.exec('ROLLBACK;');
+  assert.equal((await q('SELECT '+release.pre+' AS ok'))[0].ok,true);
+  console.log('PR505 exact release pre/post schema and seed gate PASS (rolled back)');
+
   await sql('Setup/Database/423_takedown_materials.sql');
   await sql('Setup/Database/423_takedown_group_pack.sql');
   assert.deepEqual(await required(race),[34]);

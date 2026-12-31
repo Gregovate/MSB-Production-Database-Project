@@ -1,0 +1,16 @@
+{
+  "profile": "505-takedown",
+  "release_tag": "PR505-504",
+  "candidate": "9d2357505e5fbe0930acad276e3bbe00a1a0018f",
+  "target": "9d2357505e5fbe0930acad276e3bbe00a1a0018f",
+  "tree": "d5be415d6a5d8fc62a100d67c2fc01edae6a6397",
+  "old_setup": "0c11190c335ca902ebebf4c3f3f7a0bcb0e78f23",
+  "shared": "b463f10d852d30b24aacf8e9657622ef93ed08de",
+  "version": "V0.3.147-takedown-materials",
+  "old_version": "V0.3.146-workshop-receiving",
+  "migrations": [
+    "Setup/Database/423_takedown_materials.sql",
+    "Setup/Database/423_takedown_group_pack.sql",
+    "Setup/Database/423_takedown_unscheduled_network.sql"
+  ]
+}

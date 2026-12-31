@@ -644,3 +644,45 @@ expanded material details and bounded scrollable Material/Open dialogs at
 CI browser job and already-installed Chromium for this check. A new disposable
 Production-copy review is still required; no operator acceptance inferred from
 the fixture.
+
+### Phase 3 operator acceptance · dedicated trailers and task search
+
+Greg supplied the existing Container Type list: `ref.container.container_type_id=8`
+is Trailer. That stable reference identity, not a description or a new master
+classification, distinguishes a trailer from cargo on the general return
+trailer. The Lollipop Trailer C186 is approved for the same combined-storage
+Stage-group packing as C034 and C131. Existing active Displays and their unique
+LOR Stages determine group membership. C202 Magic Igloo inventory and C206 Red
+Controllers Trailer controller storage destinations remain unverified. Do not
+infer or write permanent assignments; Directus remains the master authority.
+
+Record Location → Trailer Loading opens the packing workflow directly after
+scanning the dedicated Trailer label. An authorized movement operator may
+confirm exact Stage groups or individual Displays and finish the shared check
+without a fictitious schedule or general-trailer load. A scheduled assigned
+Captain/Manager may also use the existing Perform Work Pack path; release still
+requires the existing authorized Captain/Manager action. No group observation or
+end-check is a transfer, and no dedicated trailer can be placed on the ordinary
+return trailer by this command. This supersedes the earlier requirement for an
+open scheduled assignment for *every* group observation; scheduled Pack and
+release retain their existing authorization. Numeric task searches, including
+`40` and `Task 40`, match the actual reusable task identity and hide unrelated
+Stage-less references during the search.
+
+Disposable operator review of accepted application
+`9d2357505e5fbe0930acad276e3bbe00a1a0018f`: Task 40 and Material opened;
+C240 Matrix signs correctly linked; C055 and C071 linked to Task 39; eight new
+HW floodlights genuinely lack a permanent Container. C034 showed 121 Displays
+and six groups; C131 showed seven Displays and three groups and completed
+packing verification (Captain release pending); C186 showed 19 Displays in two
+groups, 16 Candyland and three Santa's Workshop. Operator acceptance for these
+screens is PASS. The Mega Cube cord kit, Igloo inventory, controller destinations
+and existing non-Display packing inventory gaps remain separate follow-up.
+
+Release uses the existing #37 and #122 governed deployment process and the
+exact accepted application, with separately reviewed PR505 release tooling.
+No test events are promoted. The three migrations commit together; frozen
+existing business data must remain identical except for the new columns, whose
+expected initial values are checked, and the new tables, whose initial seed
+rows are validated exactly. Retain the snapshot, hash, maintenance journal,
+ONLINE proof and protected live read-only browser check.
