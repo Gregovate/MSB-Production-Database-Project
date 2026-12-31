@@ -120,7 +120,7 @@ function packingGroupControls(unit,confirmed,esc,enabled){
   const groups=unit.pack_groups||[];
   if(!groups.length)return '';
   return `<section data-pack-groups style="border:2px solid #6494b0;padding:12px;margin:.6rem 0">
-    <h3>Load Stage groups</h3><p>Select only groups physically loaded in full on this trailer.
+    <h3>Load Stage groups · ${groups.length} groups</h3>${!enabled?'<p><strong>Scan the trailer first to enable group confirmation (assigned Captain or Manager).</strong></p>':''}<p>Select only groups physically loaded in full on this trailer.
     Expand to check the Display names. Scan loose or uncertain Displays individually.</p>
     ${enabled?'<button type="button" class="secondary" data-select-groups>Select all remaining groups</button>':''}
     ${groups.map(g=>{
@@ -184,7 +184,7 @@ function openPackingScanner(taskId,id,session){
       const t=getBoard().tasks.find(t=>t.task_id===taskId);
       if(!id){
         fields.innerHTML=scanInput('Scan the Container or Kit first')+hint+
-          t.units.filter(u=>u.container_id).map(u=>`<p>${code(u.container_id)} · ${esc(u.description)} · ${unitText(u)}</p>`).join('');
+          t.units.filter(u=>u.container_id).map(u=>`<p>${code(u.container_id)} · ${esc(u.description)} · ${unitText(u)}${u.pack_groups?.length?' · Load by Stage group ('+u.pack_groups.length+' groups)':''}</p>`).join('');
         get('[data-scan]').focus();
         return;
       }

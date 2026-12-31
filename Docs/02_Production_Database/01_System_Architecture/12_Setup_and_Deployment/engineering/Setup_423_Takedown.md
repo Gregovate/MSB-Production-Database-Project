@@ -527,3 +527,41 @@ separate design) remain governed by existing rules. Keep direct writes
 through the existing authenticated execution-actor boundary; no new
 specialist identity or permission is inferred from a name. Board and
 Perform Work show cumulative network progress whether scheduled or not.
+
+Phase 3 operator preview finding: label the existing Setup board **Setup
+Scheduling Board**, not Plan / Schedule. Leave the schedule route and annual
+Setup behavior intact. Retain Takedown Scheduling Board as its separate tab.
+
+
+### December 30 disposable operator review · corrections for #505
+
+The browser review confirmed immediate drag/drop repaint. It exposed a real
+catalog HTTP 500: mixed numeric and null Stage keys fail Flask's sorted JSON
+serialization. Serialize Stage keys consistently and retain Stage-less Setup
+evidence under a visible "Setup records without a Stage" review, rather than
+silently dropping it. The reusable preview runner must GET both Takedown
+work and the Manager catalog against the migrated Production clone before READY.
+
+Perform Work > Takedown Work has three visible choices: Scheduled work,
+Technician Work (including the remaining unscheduled network tasks), and
+Shared trailer loading · Stage groups. Display both approved trailer identities
+and their actual Stage groups before scheduling/scan; use a linked scheduled
+packing task, scan the trailer and confirm only physically loaded groups.
+If no linked work exists, Managers can review materials of a scheduled
+PANELS task for a matching Stage; do not infer which task owns the trailer.
+Individual non-group scanning is unchanged.
+
+Distinguish "Needs material review" (missing assigned material/manifest)
+from "Packing hold" (physical mismatch, exception or invalidated check).
+For Managers provide Review materials directly on affected scheduled work.
+Show Setup evidence, current catalog and issued units; the Manager may
+explicitly select none only when no material is required. Save reusable
+materials and optionally apply them to the unstarted issued task atomically.
+Preserve assignment dates, Captain, crew, order and instructions. Check both
+catalog and plan revisions; reject the entire change when work reports,
+checks or Takedown movement evidence affect either material set. Managers
+can save reusable changes separately; existing physical evidence requires
+governed reconciliation. Missing Display destinations and non-kit units
+without a manifest still require correction in authoritative inventory and
+must not be declared packed merely to clear a warning. No assumed Igloo or
+controller inventory is created.

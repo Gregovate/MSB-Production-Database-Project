@@ -607,7 +607,7 @@ def takedown_planning_save():
     _, email, _ = require_manager()
     data = json_body()
     if data.get("operation") != "TAKEDOWN" or data.get("action") not in (
-            "INITIALIZE", "OVERRIDE", "CANCEL_OVERRIDE", "NETWORK_ALL", "CONTROLLERS", "PAIR", "CREATE", "EDIT", "SCHEDULE", "UNSCHEDULE", "REORDER", "CATALOG_ORDER", "PREREQUISITES"):
+            "INITIALIZE", "OVERRIDE", "CANCEL_OVERRIDE", "NETWORK_ALL", "CONTROLLERS", "PAIR", "CREATE", "EDIT", "SCHEDULE", "UNSCHEDULE", "REORDER", "CATALOG_ORDER", "PREREQUISITES", "REVIEW_MATERIALS"):
         raise SetupCommandError("Choose a Takedown planning action")
     year = required_int(data.get("season_year"), "season_year")
     if data["action"] in ("CREATE", "EDIT") and not str(data.get("task_name") or "").strip():

@@ -4834,7 +4834,9 @@ async function board205LoadTakedown(view, restore=false, committedBoard=null, sa
     if (catalog) {
       const closed = new Set([...list.querySelectorAll('details[data-group]:not([open])')].map(d=>d.dataset.group));
       const expanded = key => !closed.has(key) ? 'open' : '';
-      list.innerHTML = seed + data.stages.map(s=>{
+      const unassigned=!tdStage&&(data.setup_tasks?.unassigned?.length||data.stage_materials?.unassigned?.length||data.stage_gaps?.unassigned?.length)
+        ? '<section class="td-day"><h3>Setup records without a Stage</h3>'+tdStageMaterialReview({stage_id:'unassigned'},data,esc)+'</section>':'';
+      list.innerHTML = seed + unassigned + data.stages.map(s=>{
         const rows=tasks.filter(t=>t.stage_id===s.stage_id);
         if (!rows.length) return '';
         const id=s.stage_id;
@@ -5426,7 +5428,7 @@ function tdMaterialEditor(form,task,data,esc,action){
       (explicit&&u.container_id!=null?' <button type="button" class="small secondary" data-material-remove="'+u.container_id+'">Remove</button>':'')+'</div>').join(''):
       '<p>'+ (explicit?'Explicitly no materials':'No automatic material assignment. Review Stage links.') +'</p>';
     if(automatic.some(u=>u.container_id==null)&&explicit)host.querySelector('[data-selected]').insertAdjacentHTML('beforeend','<p class="td-specialist">Missing Display Container remains a packing hold.</p>');
-    host.querySelector('[data-issued]').textContent=task.scheduled?'Issued materials: '+tdMaterialText(task.units||[])+'. Catalog changes take effect on scheduling only when no protected work exists.':'';
+    host.querySelector('[data-issued]').textContent=task.scheduled?'Issued materials: '+tdMaterialText(task.units||[])+'. Apply catalog changes to unstarted issued work using Review materials, or when rescheduling. Existing physical evidence is protected.':'';
     const q=search.value.trim().toLowerCase();
     const matches=options.filter(u=>!selected.includes(u.container_id)&&tdMaterialLabel(u).toLowerCase().includes(q));
     select.innerHTML=matches.map(u=>'<option value="'+u.container_id+'">'+esc(tdMaterialLabel(u))+'</option>').join('');
@@ -5598,12 +5600,17 @@ async function tdRenderWork(host){
     reportingCaptains.get(t.captain_person_id)||'Captain TBD';
   host.innerHTML=`<div class="section-title"><h2>Perform Takedown Work · ${year} show</h2>
     <button type="button" data-reload>Refresh</button></div>
+    <div class="action-row" aria-label="Takedown work type">
+      <button type="button" data-td-work-mode="GENERAL">Scheduled work</button>
+      <button type="button" data-td-work-mode="TECH">Technician Work · ${board.tasks.filter(t=>t.staffing_class==='TECHNICIAN'&&(t.scheduled||unscheduledNetwork(t))&&!t.complete).length} remaining</button>
+      <button type="button" data-td-work-mode="TRAILERS">Shared trailer loading · Stage groups</button>
+    </div>
     <div class="next-perform-toolbar"><label>Work / Captain<select data-filter><option value="">All scheduled work</option>
       ${[...reportingCaptains].map(([id,name])=>`<option value="${id}">${esc(name)}</option>`).join('')}
       <option value="TECH">Technicians · includes unscheduled network work</option><option value="TBD">Captain TBD</option></select></label>
       <label><input type="checkbox" data-completed> Show completed</label>
       <label>Find task or Stage<input type="search" data-search></label></div>
-    <p data-count role="status"></p><div data-ready></div><div data-work></div>
+    <p data-count role="status"></p><div data-trailers></div><div data-ready></div><div data-work></div>
     <dialog class="setup-board205-dialog td-planning"><form><h2></h2><div data-fields></div>
     <p role="alert"></p><menu><button type="button" data-close>Close</button><button type="submit">Save report</button></menu></form></dialog>`;
   const get=q=>host.querySelector(q);
@@ -5618,18 +5625,50 @@ async function tdRenderWork(host){
     && Number(t.captain_person_id)===captainId);
   filter.value=tdWorkFilter.choice??(mine?String(captainId):'');
   show.checked=Boolean(completed);
+  let trailerMode=tdWorkFilter.mode==='TRAILERS';
   const unitText=u=>u.workshop_received?'Received at Workshop':u.trailer_loaded?'On return trailer':u.ready?'Ready for pickup':u.issue?'Exception':u.state==='READY'?'Recheck required':u.state==='CHECKED'?'Awaiting release':u.state==='OPEN'?'Checking':'Check packing';
   function render(){
     const tasks=board.tasks.filter(t=>t.scheduled||(filter.value==='TECH'&&unscheduledNetwork(t)));
+    for(const b of host.querySelectorAll('[data-td-work-mode]')){
+      const selected=b.dataset.tdWorkMode===(trailerMode?'TRAILERS':filter.value==='TECH'?'TECH':'GENERAL');
+      b.classList.toggle('secondary',!selected);
+      b.setAttribute('aria-pressed',String(selected));
+    }
+    get('.next-perform-toolbar').hidden=trailerMode;
+    for(const selector of ['[data-count]','[data-ready]','[data-work]'])get(selector).hidden=trailerMode;
+    get('[data-trailers]').hidden=!trailerMode;
     const done=tasks.filter(t=>t.complete).length;
     const waiting=tasks.filter(t=>!t.complete&&t.progress===100).length;
     const visible=tasks.filter(t=>(show.checked||!t.complete)&&(!filter.value||filter.value===String(t.staffing_class==='TECHNICIAN'?'TECH':t.captain_person_id||'TBD'))&&
       [t.stage_name,workTask(t).task_name,owner(t),t.work_date,...(t.units||[]).map(u=>code(u.container_id))].join(' ').toLowerCase().includes(search.value.trim().toLowerCase()))
       .sort((a,b)=>(a.scheduled? a.work_date+a.shift:'9999').localeCompare(b.scheduled? b.work_date+b.shift:'9999')||tdOrder(a,b));
-    get('[data-count]').textContent=tasks.filter(t=>t.scheduled).length+' scheduled · '+tasks.filter(unscheduledNetwork).length+' unscheduled network tasks · '+done+' complete · '+(tasks.length-done)+' remaining · '+waiting+' awaiting packing · '+visible.length+' shown';
+    get('[data-count]').textContent=tasks.filter(t=>t.scheduled).length+' scheduled · '+board.tasks.filter(unscheduledNetwork).length+' unscheduled network tasks · '+done+' complete · '+(tasks.length-done)+' remaining · '+waiting+' awaiting packing · '+visible.length+' shown';
+    // Show approved shared trailers even if their Stage assignments are not yet
+    // scheduled. A physical scan is still required before any confirmation.
+    const trailers=get('[data-trailers]');
+    const groupOpen=new Set([...trailers.querySelectorAll('details[data-trailer-group][open]')].map(d=>d.dataset.trailerGroup));
+    trailers.innerHTML=(board.group_trailers||[]).length?'<section class="next-scope-group td-trailers"><h3>Shared trailer loading · Stage groups</h3>'+
+      '<p>Choose the trailer and a scheduled packing task. Scan the trailer, then confirm only complete groups actually loaded.</p>'+
+      board.group_trailers.map(u=>{
+        const assignments=board.tasks.filter(t=>t.scheduled&&t.units?.some(x=>x.container_id===u.container_id));
+        const candidates=board.tasks.filter(t=>t.scheduled&&t.phase==='PANELS'&&u.pack_groups.some(g=>g.stage_id===t.stage_id));
+        const confirmed=id=>(u.seen||[]).includes(id)&&!(u.holds||[]).some(h=>h.id===id);
+        return `<article class="td-task" data-trailer="${u.container_id}">
+          <strong>${code(u.container_id)} · ${esc(u.description)}</strong>
+          <div>${u.pack_groups.length} Stage groups ${u.issue?' · Packing exception':''}</div>
+          ${u.pack_groups.map(g=>`<details data-trailer-group="${u.container_id}-${g.stage_id}" ${groupOpen.has(u.container_id+'-'+g.stage_id)?'open':''}><summary>${esc(g.stage_name)} · ${g.display_ids.filter(confirmed).length}/${g.display_ids.length} confirmed</summary>
+             ${(g.displays||[]).map(d=>'<div>'+esc(d.name)+' · Display '+d.id+'</div>').join('')}</details>`).join('')||'<p>No unique Stage groups recorded. Review Setup assignments; do not confirm a guessed group.</p>'}
+          ${assignments.length?`<label>Scheduled packing task<select data-trailer-task>
+            ${assignments.map(t=>'<option value="'+t.task_id+'">'+esc(t.stage_name+' · '+workTask(t).task_name+' · '+owner(t))+'</option>').join('')}</select></label>
+            <button type="button" data-trailer-pack>${canWrite?'Open packing':'View packing'}</button>`:
+            '<p>No scheduled packing task. A Manager must assign this trailer to the appropriate task before group confirmation.</p>'+
+            (manager&&canWrite&&candidates.length?`<label>Review a scheduled Stage task<select data-trailer-review-task>
+              ${candidates.map(t=>'<option value="'+t.task_id+'">'+esc(t.stage_name+' · '+workTask(t).task_name)+'</option>').join('')}</select></label>
+              <button type="button" data-trailer-review>Review task materials</button>`:'')}</article>`;
+      }).join('')+'</section>':'';
     // Keep one physical unit across all shared assignments and Captain filters.
     const ready=new Map(), loaded=new Map();
-    for(const t of tasks)for(const u of t.units||[]){
+    for(const t of board.tasks.filter(x=>x.scheduled))for(const u of t.units||[]){
       if(u.workshop_received) continue;
       if(u.trailer_loaded) loaded.set(u.container_id,u);
       else if(u.ready) ready.set(u.container_id,u);
@@ -5650,11 +5689,11 @@ async function tdRenderWork(host){
       // Packing and work reports are independent. A checked unit still needs release.
       const units=t.units||[];
       const left=units.filter(u=>!u.ready);
-      const hold=t.packing_required&&(!units.length||left.some(u=>!u.container_id||u.issue||
-        u.unexpected?.length||(!u.kit&&!u.expected?.length)||['READY','CHECKED'].includes(u.state)&&!u.accurate));
+      const materialReview=t.packing_required&&(!units.length||left.some(u=>!u.container_id||(!u.kit&&!u.expected?.length)));
+      const hold=t.packing_required&&left.some(u=>u.container_id&&(u.issue||u.unexpected?.length||u.holds?.length||['READY','CHECKED'].includes(u.state)&&!u.accurate));
       const release=left.some(u=>u.state==='CHECKED'&&u.accurate);
-      const state=t.complete?'COMPLETE':hold?'HOLD':release?'RELEASE':t.progress===100?'PACK':t.progress?'IN_PROGRESS':t.scheduled?'SCHEDULED':'AVAILABLE';
-      const status=hold?'Packing hold':release?'Checked · awaiting pickup release':tdStatus(t);
+      const state=t.complete?'COMPLETE':hold?'HOLD':materialReview?'REVIEW':release?'RELEASE':t.progress===100?'PACK':t.progress?'IN_PROGRESS':t.scheduled?'SCHEDULED':'AVAILABLE';
+      const status=hold?'Packing hold':materialReview?'Needs material review':release?'Checked · awaiting pickup release':tdStatus(t);
       const action=hold?'Review packing':release?'Review for pickup':'Check Packing';
       const currentUnits=units.filter(u=>u.container_id);
       return title+`<details class="next-perform-task next-perform-assignment" data-job="${t.task_id}" data-state="${state}">
@@ -5666,6 +5705,7 @@ async function tdRenderWork(host){
           </span>
           <span class="td-work-actions">
             ${canWrite && t.progress!==100 && (t.scheduled||t.active)?'<button type="button" class="small" data-report>Report Work</button>':''}
+            ${manager&&canWrite&&t.scheduled&&(materialReview||tdMaterialChanged(t))?'<button type="button" class="small" data-review-materials>Review materials</button>':''}
             ${canWrite&&t.scheduled&&t.packing_required&&currentUnits.length&&left.length?`<button type="button" class="small" data-pack="">${action}</button>`:''}
           </span></summary>
         <p>${esc(workTask(t).instructions)}</p>
@@ -5674,34 +5714,101 @@ async function tdRenderWork(host){
         <p>Planned crew ${t.planned_count||'—'} · ${tdDuration(workTask(t).minutes)} estimated</p>
         ${(t.reports||[]).map(r=>`<p>${esc(r.actual_date)} · ${esc(r.reporter_name)} · ${r.actual_crew} people · ${tdDuration(r.minutes)} · ${r.percent_done}% · ${esc(r.notes)}</p>`).join('')}
 
-        ${t.packing_required&&!t.units?.length?'<p>Hold · No material assignment for this Stage. Review with a Manager.</p>':''}
-        ${(t.units||[]).map(u=>u.container_id&&t.scheduled?`<p><button type="button" class="secondary" data-pack="${u.container_id}">${code(u.container_id)} · ${unitText(u)}</button> ${esc(u.description)}</p>`:'<p>Hold · Display without a Container.</p>').join('')}
+        ${t.packing_required&&!units.length?'<p>Task '+t.task_id+' · No material assigned. '+(manager?'Use Review materials to choose the correct kits or containers, or explicitly confirm none are required.':'Ask a Manager to open Review materials on this task.')+'</p>':''}
+        ${(t.units||[]).map(u=>u.container_id&&t.scheduled?`<p><button type="button" class="secondary" data-pack="${u.container_id}">${code(u.container_id)} · ${unitText(u)}</button> ${esc(u.description)}
+          ${!u.kit&&!u.expected?.length?' · No active Display manifest. Manager: verify the assigned container and correct its inventory before packing.':''}
+          ${u.issue?' · Exception: '+esc(u.issue):''}${u.unexpected?.length?' · Wrong Displays: '+u.unexpected.length+'; open packing to confirm physical removal.':''}
+          ${u.holds?.length?' · Placement conflicts: '+u.holds.length+'; open packing and rescan the flagged Displays.':''}</p>`:'<p>Task '+t.task_id+' · Active Display without a Container. Correct its actual inventory assignment; do not mark it packed.</p>').join('')}
         </details>`;
     }).join('')||'<p>No matching work. Try Show completed, All scheduled work or Technicians.</p>';
   }
-  filter.onchange=()=>{tdWorkFilter={key,choice:filter.value};render();};
+  filter.onchange=()=>{trailerMode=false;tdWorkFilter={key,choice:filter.value};render();};
+  for(const b of host.querySelectorAll('[data-td-work-mode]'))b.onclick=()=>{
+    if(b.dataset.tdWorkMode==='TRAILERS'){
+      trailerMode=true;tdWorkFilter={key,choice:filter.value,mode:'TRAILERS'};render();
+    }else{
+      filter.value=b.dataset.tdWorkMode==='TECH'?'TECH':mine?String(captainId):'';
+      filter.onchange();
+    }
+  };
   show.onchange=search.oninput=render;
   get('[data-reload]').onclick=()=>tdRenderWork(host);
   render();
   let busy=false;
   dialog.oncancel=e=>{if(busy)e.preventDefault();};
   get('[data-close]').onclick=()=>{if(!busy)dialog.close();};
+  let dialogGeneration=0;
   function open(t){
+    dialogGeneration++;
     fields.onclick=fields.onkeydown=null;
     dialog.classList.remove('td-scanning');
     get('[data-close]').textContent='Close';
     get('dialog h2').textContent=t.stage_name+' · '+workTask(t).task_name;
     error.textContent='';
     submit.hidden=false;
+    submit.textContent='Save report';
     form.onsubmit=e=>e.preventDefault();
     dialog.showModal();
+  }
+  get('[data-trailers]').onclick=e=>{
+    if(!e.target.closest('[data-trailer-pack],[data-trailer-review]')||busy||!current())return;
+    const card=e.target.closest('[data-trailer]');
+    if(e.target.closest('[data-trailer-review]')){
+      const task=board.tasks.find(x=>x.task_id===Number(card.querySelector('[data-trailer-review-task]').value));
+      if(task&&manager&&canWrite)void reviewMaterials(task);
+      return;
+    }
+    const t=board.tasks.find(x=>x.task_id===Number(card.querySelector('[data-trailer-task]').value));
+    if(!t)return;
+    open(t);
+    submit.hidden=true;
+    packing(t.task_id,Number(card.dataset.trailer));
+  };
+  async function reviewMaterials(t){
+    open(t);
+    const generation=dialogGeneration;
+    fields.textContent='Loading material review…';
+    submit.hidden=true;
+    try{
+      const catalog=(await api('api/setup/scheduling-board/takedown?season_year='+year+'&catalog=1',{cache:'no-store'})).board;
+      if(!current()||!dialog.open||generation!==dialogGeneration)return;
+      const task=catalog.tasks.find(x=>x.task_id===t.task_id);
+      if(!task?.scheduled)throw new Error('Assignment changed. Refresh work.');
+      fields.innerHTML=`<p>Review the reusable material assignment for Task ${task.task_id}. This does not confirm physical packing.</p>
+        ${tdStageMaterialReview({stage_id:task.stage_id},catalog,esc)}
+        <fieldset data-materials><legend>Materials</legend></fieldset>
+        <label><input type="checkbox" data-material-apply checked> Apply to this unstarted scheduled task now</label>
+        <p class="hint">The date, Captain, crew and task instructions stay unchanged. If work or physical evidence already exists on either material set, the issued assignment is protected; no changes will be saved with this option selected.</p>`;
+      const selected=tdMaterialEditor(form,task,catalog,esc,'REVIEW_MATERIALS');
+      submit.textContent='Save material review';
+      submit.hidden=false;
+      form.onsubmit=async e=>{
+        e.preventDefault();
+        if(busy||!current())return;
+        const ids=selected();
+        const material_ids=ids===undefined?(task.material_explicit?(task.catalog_units||[]).filter(u=>u.container_id!=null).map(u=>u.container_id):null):ids;
+        busy=submit.disabled=true;
+        try{
+          const result=await api('api/setup/scheduling-board/takedown',commandOptions('POST',{
+            operation:'TAKEDOWN',season_year:year,action:'REVIEW_MATERIALS',task_id:task.task_id,
+            revision:task.revision,plan_revision:task.plan_revision,material_ids,apply_issued:get('[data-material-apply]').checked
+          }));
+          if(!result.saved)throw new Error('Save not confirmed. Refresh before retrying.');
+          dialog.close();
+          await tdRenderWork(host);
+        }catch(err){error.textContent=err.message;}
+        finally{busy=submit.disabled=false;}
+      };
+    }catch(err){if(dialog.open&&generation===dialogGeneration)error.textContent=err.message;}
   }
   get('[data-work]').onclick=e=>{
     const row=e.target.closest('[data-job]');
     if(!row||!current()||busy)return;
     const t=board.tasks.find(t=>t.task_id===Number(row.dataset.job));
-    if(e.target.closest('[data-report],[data-pack]'))e.preventDefault();
-    if(e.target.closest('[data-report]')){
+    if(e.target.closest('[data-report],[data-pack],[data-review-materials]'))e.preventDefault();
+    if(e.target.closest('[data-review-materials]')){
+      if(manager&&canWrite)void reviewMaterials(t);
+    }else if(e.target.closest('[data-report]')){
       open(t);
       fields.innerHTML=`<div class="setup-board205-form-grid">
         <label>Actual work date<input name="actual_date" required type="date" value="${t.scheduled?t.work_date:new Date().toLocaleDateString('en-CA',{timeZone:'America/Chicago'})}"></label>

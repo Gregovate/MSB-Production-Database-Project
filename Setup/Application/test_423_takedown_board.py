@@ -72,7 +72,12 @@ def test_board_browser():
                dict(container_id=202,description='Dedicated trailer',kit=False,has_manifest=False)]
     def board():
         return dict(session=session,stages=[stage],captains=[dict(person_id=4,display_name="Captain One")],tasks=tasks,
-                    material_catalog_loaded=True,material_options=inventory,stage_materials={15:[80]},setup_tasks={15:[]})
+                    material_catalog_loaded=True,material_options=inventory,stage_materials={15:[80],"unassigned":[202]},
+                    setup_tasks={15:[],"unassigned":[dict(setup_task_id=999,task_name="Stage-less Setup task",requires_display_material=True)]},
+                    group_trailers=[
+                        dict(container_id=34,description="Arch Trailer",seen=[],holds=[],pack_groups=[
+                            dict(stage_id=15,stage_name=stage["stage_name"],display_ids=[22],displays=[dict(id=22,name="Panel 22")])]),
+                        dict(container_id=131,description="Antenna Trailer",seen=[],holds=[],pack_groups=[])])
     def route(r):
         path = r.request.url.split("?")[0].split("/")[-1]
         if not r.request.url.startswith("https://test.invalid/"):
@@ -141,6 +146,13 @@ def test_board_browser():
                         t["material_explicit"]=data["material_ids"] is not None
                         t["catalog_units"]=(t["automatic_units"] if data["material_ids"] is None else
                                             [u for u in inventory if u["container_id"] in data["material_ids"]])
+                elif data["action"] == "REVIEW_MATERIALS":
+                    from setup_scheduling_board_repository import takedown_completion
+                    t=next(t for t in tasks if t["task_id"]==data["task_id"])
+                    assert data["apply_issued"] and data["revision"]==t["revision"]
+                    assert data["plan_revision"]==t["plan_revision"]
+                    t.update(material_explicit=True,issued_material_explicit=True,catalog_units=[],units=[])
+                    takedown_completion(t)
                 elif data["action"] == "PREREQUISITES":
                     t=next(t for t in tasks if t["task_id"]==data["task_id"])
                     assert data["revision"]==t["revision"]
@@ -180,6 +192,7 @@ def test_board_browser():
         p.wait_for_selector('#td-catalog-view [data-td="PAIR"]')
         assert p.inner_text('[data-view="library"]') == "Reusable Setup Task Catalog"
         assert 'Save 3 missing tasks' in p.inner_text('#td-catalog-view')
+        assert 'Setup records without a Stage' in p.inner_text('#td-catalog-view')
         assert not writes
         for action in ("NETWORK_ALL" ,"CONTROLLERS","PAIR"):
             p.click(f'#td-catalog-view [data-td="{action}"]')
@@ -261,6 +274,8 @@ def test_board_browser():
         p.fill('#td-catalog-view [data-query]','controllers')
         assert p.locator('#td-catalog-view .library-task').count()==1
         p.click('#td-catalog-view [data-td="CLEAR"]')
+        assert p.locator('[data-view="schedule"]').inner_text()=='Setup Scheduling Board'
+        assert p.locator('[data-view="td-board"]').inner_text()=='Takedown Scheduling Board'
         p.click('[data-view="td-board"]')
         p.set_viewport_size({'width':820,'height':900})
         p.click('[data-td-pane="tasks"]')
@@ -383,11 +398,32 @@ def test_board_browser():
         tasks.append(dict(**stage,task_id=80,phase='CUSTOM',active=True,scheduled=True,
                           captain_person_id=8,captain_display_name='Other Captain',work_date='2027-01-01',
                           shift='AM',task_snapshot=dict(task_name='Other work'),units=[],progress=0))
+        tasks.append(dict(**stage,task_id=81,phase='CORDS',staffing_class='GENERAL',active=True,scheduled=True,
+                          captain_person_id=4,work_date='2027-01-01',shift='AM',revision=1,plan_revision=1,
+                          task_name='Missing kits',task_snapshot=dict(task_name='Missing kits'),units=[],catalog_units=[],
+                          packing_required=True,progress=0,reports=[]))
         p.click('#td-board-view [data-td="WORK"]')
         captain='#td-execution [data-filter]'
         p.wait_for_selector('[data-job="2"]')
         assert p.input_value(captain)=='4'
         assert not p.locator('[data-job="80"]').count()
+        # Explicit trailer entry point; an unscheduled trailer's groups remain visible.
+        p.click('#td-execution [data-td-work-mode="TRAILERS"]')
+        assert p.is_visible('[data-trailer="34"]')
+        assert p.is_visible('[data-trailer="131"]')
+        assert '15-Church-Bells-CH · 0/1 confirmed' in p.inner_text('[data-trailer="34"]')
+        assert 'No scheduled packing task' in p.inner_text('[data-trailer="34"]')
+        p.click('#td-execution [data-td-work-mode="GENERAL"]')
+        assert p.is_visible('[data-job="81"] [data-review-materials]')
+        assert 'Needs material review' in p.inner_text('[data-job="81"] summary')
+        p.click('[data-job="81"] [data-review-materials]')
+        p.wait_for_selector('[data-material-apply]')
+        p.check('dialog[open] [data-custom]')
+        p.click('dialog[open] [type=submit]')
+        p.wait_for_selector('[data-job="81"] summary:has-text("Scheduled")')
+        assert writes[-1]['action']=='REVIEW_MATERIALS' and writes[-1]['material_ids']==[]
+        assert not p.locator('[data-job="81"] [data-review-materials]').count()
+
         p.select_option(captain,'')
         p.click('#td-execution [data-reload]')
         p.wait_for_selector('[data-job="80"]')
@@ -469,7 +505,10 @@ def test_board_browser():
         p.click('[data-work-day="2027-01-02"] [data-drag="3"] [data-td="UNSCHEDULE"]')
         p.click('dialog[open] [type=submit]')
         p.wait_for_selector('[data-work-day="2027-01-02"] [data-drag="3"]',state='detached')
-        p.click('#td-board-view [data-td="TECH_REPORT"]')
+        p.click('#td-board-view [data-td="WORK"]')
+        p.wait_for_selector('#td-execution [data-td-work-mode="TECH"]')
+        assert '1 unscheduled network tasks' in p.inner_text('#td-execution [data-count]')
+        p.click('#td-execution [data-td-work-mode="TECH"]')
         p.wait_for_selector('[data-job="3"] [data-report]')
         assert p.input_value(captain)=='TECH'
         assert 'Network removal · no schedule required' in p.inner_text('#td-execution [data-work]')

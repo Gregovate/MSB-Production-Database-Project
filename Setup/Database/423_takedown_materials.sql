@@ -83,17 +83,38 @@ DECLARE
  cid integer;
  actor uuid;
  explicit boolean;
+ task ref.takedown_task%ROWTYPE;
+ issued ops.takedown_plan%ROWTYPE;
+ apply_issued boolean:=coalesce((p_data->>'apply_issued')::boolean,false);
 BEGIN
  SELECT a.directus_user_id INTO actor FROM ref.setup_management_actor(p_email,false) a;
  IF actor IS NULL THEN RAISE EXCEPTION 'Manager required' USING ERRCODE='42501'; END IF;
- IF action IS NULL OR action NOT IN ('CREATE','EDIT','SCHEDULE') THEN
+ IF action IS NULL OR action NOT IN ('CREATE','EDIT','SCHEDULE','REVIEW_MATERIALS') THEN
   RAISE EXCEPTION 'Choose a task or schedule action' USING ERRCODE='22023';
  END IF;
  SELECT setup_session_id INTO STRICT sid FROM ops.setup_session WHERE season_year=p_year
  AND session_status NOT IN ('COMPLETE','HISTORICAL_VERIFICATION') FOR SHARE;
  -- Serialize with packing, trailer verification and Workshop scan-pick.
  PERFORM pg_advisory_xact_lock(-p_year,0);
- PERFORM ops.plan_takedown_resources(p_email,p_year,p_data);
+ IF action='REVIEW_MATERIALS' THEN
+  -- Material correction is not a reschedule. Preserve all issued instructions,
+  -- dates, crew and position; revision guards apply to both records.
+  PERFORM set_config('app.directus_user_uuid',actor::text,true);
+  PERFORM pg_advisory_xact_lock(423,-151);
+  SELECT * INTO STRICT task FROM ref.takedown_task WHERE task_id=tid FOR UPDATE;
+  IF task.revision IS DISTINCT FROM (p_data->>'revision')::integer OR NOT p_data ? 'material_ids' THEN
+   RAISE EXCEPTION 'Catalog changed. Refresh before reviewing materials.' USING ERRCODE='23505';
+  END IF;
+  IF apply_issued THEN
+   SELECT * INTO STRICT issued FROM ops.takedown_plan WHERE setup_session_id=sid AND task_id=tid AND scheduled FOR UPDATE;
+   IF issued.revision IS DISTINCT FROM (p_data->>'plan_revision')::integer THEN
+    RAISE EXCEPTION 'Schedule changed. Refresh before reviewing materials.' USING ERRCODE='23505';
+   END IF;
+   SELECT container_ids INTO prior FROM ops.takedown_plan_material WHERE setup_session_id=sid AND task_id=tid;
+  END IF;
+ ELSE
+  PERFORM ops.plan_takedown_resources(p_email,p_year,p_data);
+ END IF;
  IF action='CREATE' THEN
   tid:=currval(pg_get_serial_sequence('ref.takedown_task','task_id'));
  END IF;
@@ -137,6 +158,27 @@ BEGIN
  UPDATE ref.takedown_task SET material_explicit=explicit WHERE task_id=tid;
  DELETE FROM ref.takedown_task_material WHERE task_id=tid;
  INSERT INTO ref.takedown_task_material SELECT tid,unnest(ids);
+ IF action='REVIEW_MATERIALS' THEN
+  UPDATE ref.takedown_task SET revision=revision+1 WHERE task_id=tid;
+  IF apply_issued THEN
+   ids:=ARRAY(SELECT r.container_id FROM ops.takedown_catalog_required r
+       WHERE r.setup_session_id=sid AND r.task_id=tid ORDER BY r.container_id);
+   -- Never replace issued scope after labor or any shared-unit physical
+   -- evidence. An error rolls back the catalog change too.
+   IF EXISTS(SELECT FROM ops.takedown_report r WHERE r.setup_session_id=sid AND r.task_id=tid)
+    OR EXISTS(SELECT FROM ops.takedown_check k WHERE k.setup_session_id=sid AND k.container_id=ANY(coalesce(prior,'{}')||ids))
+    OR EXISTS(SELECT FROM ops.setup_movement_event e WHERE e.setup_session_id=sid AND e.container_id=ANY(coalesce(prior,'{}')||ids)
+          AND starts_with(e.notes,'TAKEDOWN')) THEN
+    RAISE EXCEPTION 'Issued material set is protected by labor or physical evidence. Keep the existing check; save reusable materials only or request reconciliation.' USING ERRCODE='22023';
+   END IF;
+   INSERT INTO ops.takedown_plan_material VALUES(sid,tid,ids,explicit)
+   ON CONFLICT(setup_session_id,task_id) DO UPDATE SET container_ids=excluded.container_ids,material_explicit=excluded.material_explicit;
+   UPDATE ops.takedown_plan SET revision=revision+1,
+    task_snapshot=CASE WHEN task_snapshot->>'revision'=task.revision::text
+      THEN jsonb_set(task_snapshot,'{revision}',to_jsonb(task.revision+1)) ELSE task_snapshot END
+   WHERE setup_session_id=sid AND task_id=tid;
+  END IF;
+ END IF;
 END $materials$;
 REVOKE ALL ON FUNCTION ops.plan_takedown_materials(text,integer,jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION ops.plan_takedown_materials(text,integer,jsonb) TO fieldwiring_app;

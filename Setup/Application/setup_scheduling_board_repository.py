@@ -1691,6 +1691,24 @@ class SetupSchedulingBoardRepository:
                 for unit in group:
                     for display in unit.get("expected") or []:
                         display["stages"] = assignments.get(display["id"], [])
+            # A trailer is discoverable even before any task has been scheduled.
+            cur.execute("""
+                SELECT c.container_id,c.description,
+                       coalesce(k.seen,'{}'::integer[]) AS seen,
+                       coalesce(k.holds,'[]'::jsonb) AS holds,
+                       coalesce(k.state,'NEW') AS state,k.issue,
+                       coalesce((SELECT jsonb_agg(jsonb_build_object(
+                           'stage_id',g.stage_id,'stage_name',g.stage_name,'display_ids',g.display_ids,
+                           'displays',(SELECT jsonb_agg(jsonb_build_object('id',d.display_id,'name',d.display_name)
+                                                     ORDER BY d.display_id)
+                                       FROM ref.display d WHERE d.display_id=ANY(g.display_ids)))
+                           ORDER BY g.stage_name,g.stage_id)
+                         FROM ops.takedown_pack_groups g WHERE g.container_id=c.container_id),'[]'::jsonb) AS pack_groups
+                FROM ops.takedown_group_pack_units c
+                LEFT JOIN ops.takedown_pack_status k ON k.container_id=c.container_id AND k.setup_session_id=%s
+                ORDER BY c.container_id
+            """, (sid,))
+            group_trailers = [dict(row) for row in cur.fetchall()]
             catalog_units = {}
             cur.execute("""
                 SELECT r.task_id,r.container_id,c.description,c.container_type_id=2 AS kit
@@ -1723,7 +1741,7 @@ class SetupSchedulingBoardRepository:
                     WHERE setup_session_id=%s ORDER BY stage_id,container_id
                 """, (sid,))
                 for row in cur.fetchall():
-                    stage_materials.setdefault(row["stage_id"], []).append(row["container_id"])
+                    stage_materials.setdefault(takedown_stage_key(row["stage_id"]), []).append(row["container_id"])
                 cur.execute("""
                     SELECT t.stage_id,t.setup_task_id,t.task_name,t.requires_display_material
                     FROM ref.setup_task t JOIN ops.setup_session_task a USING(setup_task_id)
@@ -1731,7 +1749,7 @@ class SetupSchedulingBoardRepository:
                     ORDER BY t.stage_id,t.setup_task_id
                 """, (sid,))
                 for row in cur.fetchall():
-                    setup_tasks.setdefault(row["stage_id"], []).append(dict(row))
+                    setup_tasks.setdefault(takedown_stage_key(row["stage_id"]), []).append(dict(row))
                 # Name the actual missing or multiply assigned Displays; do not
                 # silently convert ambiguity to a material destination.
                 cur.execute("""
@@ -1747,7 +1765,7 @@ class SetupSchedulingBoardRepository:
                     ORDER BY a.stage_id,d.display_name,d.display_id
                 """, (sid,sid))
                 for row in cur.fetchall():
-                    stage_gaps.setdefault(row["stage_id"], []).append(dict(row))
+                    stage_gaps.setdefault(takedown_stage_key(row["stage_id"]), []).append(dict(row))
             for task in tasks:
                 task["catalog_units"] = catalog_units.get(task["task_id"], [])
                 if catalog:
@@ -1759,7 +1777,7 @@ class SetupSchedulingBoardRepository:
                 takedown_completion(task)
             return dict(session=session,stages=stages,captains=captains,tasks=tasks,
                         material_catalog_loaded=catalog,material_options=material_options,stage_materials=stage_materials,
-                        setup_tasks=setup_tasks,stage_gaps=stage_gaps,
+                        setup_tasks=setup_tasks,stage_gaps=stage_gaps,group_trailers=group_trailers,
                         staffing=[dict(day=day,shift=shift,captain=key,count=r["headcount"],revision=r["revision"])
                                   for (day,shift,key),r in staffing.items()])
 
@@ -1800,7 +1818,7 @@ class SetupSchedulingBoardRepository:
         with self.write_connect() as conn, conn.cursor() as cur:
             if data.get("action") == "CATALOG_ORDER":
                 cur.execute("SELECT ops.order_takedown_catalog(%s,%s,%s::jsonb)", (email,year,Json(data)))
-            elif data.get("action") in ("CREATE","EDIT","SCHEDULE"):
+            elif data.get("action") in ("CREATE","EDIT","SCHEDULE","REVIEW_MATERIALS"):
                 cur.execute("SELECT ops.plan_takedown_materials(%s,%s,%s::jsonb)", (email,year,Json(data)))
             elif data.get("action") == "PREREQUISITES":
                 cur.execute("SELECT ops.plan_takedown_resources(%s,%s,%s::jsonb)", (email,year,Json(data)))
@@ -1918,6 +1936,11 @@ def takedown_routes(units, reasons, manager=False, season_year=None):
                 u.pop(key,None)
         rows.append(u)
     return rows
+
+
+def takedown_stage_key(stage_id):
+    """JSON object keys must be homogeneous; preserve unassigned Setup evidence."""
+    return "unassigned" if stage_id is None else str(stage_id)
 
 
 def takedown_completion(task):

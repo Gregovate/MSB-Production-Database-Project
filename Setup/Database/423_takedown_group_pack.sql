@@ -36,7 +36,11 @@ SELECT m.container_id,m.stage_id,s.stage_name,
  array_agg(m.display_id::integer ORDER BY m.display_id) AS display_ids
 FROM members m JOIN ref.stage s USING(stage_id)
 GROUP BY m.container_id,m.stage_id,s.stage_name;
-GRANT SELECT ON ops.takedown_pack_groups TO fieldwiring_app;
+-- Discover both approved trailers independently of annual task demand.
+CREATE OR REPLACE VIEW ops.takedown_group_pack_units AS
+SELECT c.container_id,c.description FROM ref.takedown_group_pack_container policy
+JOIN ref.container c USING(container_id) WHERE policy.enabled;
+GRANT SELECT ON ops.takedown_pack_groups,ops.takedown_group_pack_units TO fieldwiring_app;
 
 -- Immutable group membership as observed at confirmation. Actor, assignment,
 -- timestamp and revision are held by the existing parent check event.

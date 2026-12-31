@@ -35,10 +35,10 @@ If a screen appears old after an update, refresh it and check the Client version
 | I need to... | Start here |
 |---|---|
 | Report a QC problem, claim a repair, or sign off an area | [QC problems, repairs and final checks](operatorSOP/Report_QC_Problems_and_Repairs.md) |
-| Schedule 2026 Setup work | Open **Plan / Schedule** in [Setup](https://my.sheboyganlights.org/setup/) |
+| Schedule 2026 Setup work | Open **Setup Scheduling Board** in [Setup](https://my.sheboyganlights.org/setup/) |
 | Perform scheduled field work / report actual work | [Perform and Report Setup Work](operatorSOP/Perform_and_Report_Setup_Work.md) |
 | Pull the next physical material / review delayed picks | [Rolling Pick List and Pick Delay](operatorSOP/Rolling_Pick_List_and_Pick_Delay.md) |
-| Add one or more 2026 Work Days | In **Plan / Schedule**, click **+ Add Work Days**, tap/click the dates, then add the selected dates |
+| Add one or more 2026 Work Days | In **Setup Scheduling Board**, click **+ Add Work Days**, tap/click the dates, then add the selected dates |
 | Review historical 2025 verification evidence | [Review and Correct the 2025 Setup History](operatorSOP/Review_2025_Setup_History.md) |
 | Review proposed daily Manager email / reporting exceptions | [Review the Manager Email — operator procedure](operatorSOP/Review_Setup_Manager_Email.md) (candidate, **not yet active**) |
 | Learn the Setup Manager controls | [Setup Manager Review Guide](../../02_Operational_SOPs/Setup/Setup_Session_Manager_Review_Guide.md) |

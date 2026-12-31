@@ -64,6 +64,8 @@ def test_group_pack_scanner_browser(container_id, description):
             openPack(1);
         }""", {"containerId": container_id, "description": description})
         # No group action until a physical Container scan establishes context.
+        assert page.locator('[data-pack-groups]').is_visible()
+        assert 'Scan the trailer first' in page.inner_text('[data-pack-groups]')
         assert not page.locator('[data-confirm-groups]').count()
         assert not page.evaluate('writes.length')
         page.fill('[data-scan]', f'CONT:{container_id}')
@@ -93,3 +95,41 @@ def test_group_pack_scanner_browser(container_id, description):
         page.wait_for_selector('text=Pickup location')
         assert page.evaluate('writes.map(w=>w.action)')[-1]=='READY'
         browser.close()
+
+def test_stage_keys_serialize_with_real_flask_provider(monkeypatch):
+    """Exercise the catalog endpoint with real repository projection and Stage-less rows."""
+    from contextlib import nullcontext
+    from flask import Flask
+    from setup_scheduling_board_repository import SetupSchedulingBoardRepository
+    import setup_scheduling_board_api as api
+
+    class Cursor:
+        def execute(self, sql, params=()):
+            self.sql = " ".join(sql.split())
+        def fetchone(self):
+            return dict(setup_session_id=2, season_year=2026, session_status="PLANNING")
+        def fetchall(self):
+            if self.sql.startswith("SELECT stage_id,container_id FROM ops.takedown_stage_material"):
+                return [dict(stage_id=15, container_id=34), dict(stage_id=None, container_id=131)]
+            if self.sql.startswith("SELECT t.stage_id,t.setup_task_id"):
+                return [dict(stage_id=15, setup_task_id=1), dict(stage_id=None, setup_task_id=2)]
+            if self.sql.startswith("WITH counts AS"):
+                return [dict(stage_id=15, display_id=1), dict(stage_id=None, display_id=2)]
+            return []
+
+    r = SetupSchedulingBoardRepository("fixture")
+    class Connection:
+        def cursor(self, **kwargs):
+            return nullcontext(Cursor())
+    monkeypatch.setattr(r, "connect", lambda: nullcontext(Connection()))
+    monkeypatch.setattr(api, "repo", lambda: r)
+    monkeypatch.setattr(api, "require_reader", lambda: None)
+    monkeypatch.setattr(api, "require_manager", lambda: None)
+    app = Flask(__name__)
+    app.register_blueprint(api.setup_scheduling_board_api)
+    response = app.test_client().get("/api/setup/scheduling-board/takedown?season_year=2026&catalog=1")
+    assert response.status_code == 200
+    board = response.json["board"]
+    assert board["stage_materials"] == {"15": [34], "unassigned": [131]}
+    assert board["setup_tasks"]["unassigned"][0]["setup_task_id"] == 2
+    assert board["stage_gaps"]["unassigned"][0]["display_id"] == 2

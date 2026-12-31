@@ -792,7 +792,7 @@ function installNextTabs() {
   if (!tabs || el('schedule-view')) return;
   const pickListButton = document.getElementById('setup-pick-list-link');
   const scheduleButton = document.createElement('button');
-  scheduleButton.className = 'tab'; scheduleButton.dataset.view = 'schedule'; scheduleButton.type = 'button'; scheduleButton.textContent = 'Plan / Schedule';
+  scheduleButton.className = 'tab'; scheduleButton.dataset.view = 'schedule'; scheduleButton.type = 'button'; scheduleButton.textContent = 'Setup Scheduling Board';
   const performButton = document.createElement('button');
   performButton.className = 'tab'; performButton.dataset.view = 'perform'; performButton.type = 'button'; performButton.textContent = 'Perform Work';
   tabs.insertBefore(scheduleButton, pickListButton);
@@ -1554,7 +1554,7 @@ function nextOpenRescheduleNoWorkDialog(assignmentId) {
     day.work_date >= today && String(day.day_status || '').toUpperCase() !== 'CANCELLED'
   ).sort((a, b) => a.work_date.localeCompare(b.work_date));
   if (!days.length) {
-    setAlert('No current/future workdays exist. Add a workday in Plan / Schedule before rescheduling.', 'error');
+    setAlert('No current/future workdays exist. Add a workday in Setup Scheduling Board before rescheduling.', 'error');
     return;
   }
   const dialog = nextRescheduleNoWorkDialog();

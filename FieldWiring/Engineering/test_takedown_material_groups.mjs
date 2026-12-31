@@ -83,6 +83,34 @@ try{
   assert.equal((await q("SELECT count(*)::int n FROM ref.takedown_task WHERE task_name='Custom kit step' AND material_explicit"))[0].n,1);
   await schedule(food);
   const iglooPanels=await task(26,'PANELS');await schedule(iglooPanels);
+  // The Manager can fix an unstarted issued assignment without rescheduling.
+  const repair=await task(26,'CORDS'); await schedule(repair);
+  const readPlan=async t=>(await q('SELECT * FROM ops.takedown_plan WHERE setup_session_id=2 AND task_id=$1',[t.task_id]))[0];
+  const repairCommand=async(t,material_ids,apply_issued=true,email='manager@example.invalid',extra={})=>
+    command('plan_takedown_materials',{action:'REVIEW_MATERIALS',task_id:t.task_id,revision:t.revision,
+      plan_revision:(await readPlan(t)).revision,material_ids,apply_issued,...extra},email);
+  const before=await readPlan(repair);
+  await assert.rejects(()=>repairCommand(repair,[71],true,'volunteer@example.invalid'),/Manager required/);
+  await assert.rejects(()=>repairCommand(repair,[71],true,'manager@example.invalid',{plan_revision:0}),/Schedule changed/);
+  await repairCommand(repair,[]);
+  assert.deepEqual(await required(repair),[]);
+  const after=await readPlan(repair);
+  for(const field of ['work_date','delivery_date','shift','captain_person_id','shift_position'])
+    assert.deepEqual(after[field],before[field]);
+  assert.equal(after.revision,before.revision+1);
+  assert.equal(after.task_snapshot.instructions,before.task_snapshot.instructions);
+  await repairCommand(await task(26,'CORDS'),[71]);
+  assert.deepEqual(await required(repair),[71]);
+  assert.deepEqual((await q('SELECT container_id FROM ops.takedown_group_pack_units ORDER BY container_id')).map(r=>r.container_id),[34,131]);
+  // Run the application's real read query, including the unscheduled antenna.
+  const projection=fs.readFileSync('Setup/Application/setup_scheduling_board_repository.py','utf8')
+    .split('# A trailer is discoverable')[1].split('cur.execute("""')[1].split('"""')[0].replace('%s','$1');
+  const trailers=await q(projection,[2]);
+  assert.deepEqual(trailers.map(r=>r.container_id),[34,131]);
+  assert.equal(trailers[1].pack_groups.length,2);
+  assert.deepEqual(trailers[1].seen,[]);
+  assert.equal(trailers[1].pack_groups.flatMap(g=>g.displays).length,3);
+
   // Groups mirror Setup's unique-LOR-Stage classification; no retired or ambiguous members.
   const groups=await q('SELECT stage_id,display_ids FROM ops.takedown_pack_groups WHERE container_id=34 ORDER BY stage_id');
   assert.deepEqual(groups,[{stage_id:4,display_ids:[103]},{stage_id:25,display_ids:[101,102,108]}]);
@@ -117,6 +145,11 @@ try{
   assert.deepEqual(pack.seen,[101,102,103,108]);
   assert.equal(pack.accurate,false); // unassigned + ambiguous still need individual physical scans
   await assert.rejects(()=>field(food,'END_CHECK'),/Reconcile/);
+  // Manager repair is atomic and cannot discard a physically checked trailer.
+  const raceBeforeRepair=await task(25,'PANELS');
+  await assert.rejects(()=>repairCommand(raceBeforeRepair,[]),/protected by labor or physical evidence/);
+  assert.deepEqual(await required(race),[34]);
+  assert.equal((await task(25,'PANELS')).revision,raceBeforeRepair.revision);
   // Editing the issued Race task cannot discard a checked shared trailer.
   await edit(await task(25,'PANELS'),[]);
   await schedule(await task(25,'PANELS'));

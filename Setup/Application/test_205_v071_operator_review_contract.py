@@ -47,7 +47,7 @@ def test_day_and_crew_identity_and_visible_actions():
 
 def test_version_and_asset_pins_change_together():
     html = source("production.html")
-    assert "2026-11-11.111" in html
+    assert "setup_scheduling_board.css?v=2026-12-30.147.2" in html
     assert "V0.3.147-takedown-materials" in source("production_backend.py")
     assert "V0.3.147-takedown-materials" in source("setup_catalog_dirty_guard.js")
 

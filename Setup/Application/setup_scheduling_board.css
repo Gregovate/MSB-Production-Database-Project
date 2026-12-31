@@ -2416,3 +2416,10 @@ html[data-theme="dark"] .setup-board205-grid .setup-board205-cell[data-crew-lett
 #td-execution [data-command="READY"] {background:#126437;color:white}
 @media(max-width:700px){#td-execution .td-work-actions{flex:1 1 100%}#td-execution .td-work-actions button{flex:1}}
 @media print{.td-planning [data-step],#td-execution .td-work-actions{display:none!important}}
+
+/* #504: material-data review is distinct from a physical packing exception. */
+#td-execution [data-work-status="REVIEW"] {background:#fff0bd;color:#663700;border:1px solid #ac6100}
+#td-execution .td-trailers {padding:12px;margin:.75rem 0}
+#td-execution .td-trailers article {margin:.5rem 0}
+#td-execution .td-trailers summary {padding:.3rem 0}
+#td-execution .td-trailers select {max-width:100%}
