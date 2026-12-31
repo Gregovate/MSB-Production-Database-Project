@@ -4690,7 +4690,7 @@ async function board205LoadTakedown(view, restore=false, committedBoard=null, sa
   // Use the Setup catalog and #205 grid classes, keeping annual commands scoped to Takedown.
   const stagePicker = `<label>Stage / area<select data-stage><option value="">All Stages / areas</option>
     ${options(data.stages,'stage_id','stage_name',tdStage)}</select></label>`;
-  const searchBox = `<input data-query type="search" placeholder="Stage, task name, or Captain">`;
+  const searchBox = `<input data-query type="search" placeholder="Stage, Task ID, task name, or Captain">`;
   const print = button('PRINT',catalog?'Print Planning Summary…':'Print Schedule');
   const header = `<div class="section-title"><div><div class="eyebrow">${catalog?'Permanent reusable Takedown knowledge':'Rolling annual dispatch · '+year+' show'}</div>
     <h2>${catalog?'Reusable Takedown Task Catalog':'Takedown Scheduling Board'}</h2></div>
@@ -4723,7 +4723,7 @@ async function board205LoadTakedown(view, restore=false, committedBoard=null, sa
       <div class="setup-board205-actions">${button('SWITCH','Open Takedown catalog')}${button('PICKS','Takedown Pick List')}${button('WORK','Perform Work')}${button('TECH_WORK','Technician work')}${button('TECH_REPORT','Report network work')}${button('REFRESH','Refresh')}
       <label><input type="checkbox" checked data-empty> Empty days</label></div></section>
       <section class="card setup-board205-board"><div class="setup-board205-board-heading"><div class="setup-board205-board-title-row">
-      <h3>Rolling Work Days</h3><strong class="setup-board205-current-day" data-current-day></strong><label class="setup-board205-scheduled-search">Find scheduled task<input data-find type="search" placeholder="Stage, task name, or Captain"></label></div></div>
+      <h3>Rolling Work Days</h3><strong class="setup-board205-current-day" data-current-day></strong><label class="setup-board205-scheduled-search">Find scheduled task<input data-find type="search" placeholder="Stage, Task ID, task name, or Captain"></label></div></div>
       <div class="setup-board205-days" data-list></div></section></div></div></div>`}
 
     <dialog class="setup-board205-dialog td-task-editor"><form><h2></h2><div data-fields></div>
@@ -4775,8 +4775,14 @@ async function board205LoadTakedown(view, restore=false, committedBoard=null, sa
     }catch(err){feedback.textContent=err.message;}
     finally{pending=false;}
   }
-  const matches=(t,q)=>[t.stage_name,t.phase,t.task_name,t.task_snapshot?.task_name,t.instructions,t.specialist,tdRequires(t),tdEquipment(t),tdEquipment(t.task_snapshot||{}),
-    t.phase==='NETWORK'&&year===2026?'Rich':'',captain(t.captain_person_id)].join(' ').toLowerCase().includes(q);
+  // Keep text/Stage search and allow the displayed Task ID, including "Task 40".
+  const matches=(t,q)=>{
+    const taskNumber=q.match(/^task\s*#?\s*(\d+)$/i);
+    if(taskNumber)return Number(taskNumber[1])===t.task_id;
+    if(/^\d+$/.test(q)&&data.tasks.some(row=>row.task_id===Number(q)))return Number(q)===t.task_id;
+    return [t.stage_name,t.phase,t.task_name,t.task_snapshot?.task_name,t.instructions,t.specialist,tdRequires(t),tdEquipment(t),tdEquipment(t.task_snapshot||{}),
+      t.phase==='NETWORK'&&year===2026?'Rich':'',captain(t.captain_person_id)].join(' ').toLowerCase().includes(q);
+  };
   const taskLabel=t=>'Task '+t.task_id+' · '+t.task_name;
   const card = t => {
     const assigned = t.scheduled;
@@ -4822,7 +4828,7 @@ async function board205LoadTakedown(view, restore=false, committedBoard=null, sa
     const technicians = tasks.filter(t => t.staffing_class==='TECHNICIAN');
     const regular = tasks.filter(t => t.staffing_class!=='TECHNICIAN');
     const planned = regular.filter(t => t.scheduled);
-    root.querySelector('[data-summary]').textContent = catalog ? tasks.length + ' saved reusable tasks · ' + missing + ' suggested across all Stages' :
+    root.querySelector('[data-summary]').textContent = catalog ? (query.value.trim()||tdStage?tasks.length+' matching of '+data.tasks.length:tasks.length) + ' saved reusable tasks · ' + missing + ' suggested across all Stages' :
       planned.length + ' regular tasks scheduled · ' + (regular.length - planned.length) + ' need scheduling · ' + technicians.filter(t=>t.complete).length + '/' + technicians.length + ' technician tasks complete · ' + technicians.filter(t=>t.scheduled).length + ' scheduled · '+ tasks.filter(t=>t.complete).length+' complete · '+tasks.filter(t=>t.progress===100&&!t.complete).length+' awaiting packing';
     const suggestions = starters.filter(s=>!tdStage || String(s.stage_id)===tdStage);
     const seed = !suggestions.length ? '' : `<section class="td-day"><h3>Suggested Stage tasks · not saved</h3>
@@ -4834,9 +4840,9 @@ async function board205LoadTakedown(view, restore=false, committedBoard=null, sa
     if (catalog) {
       const closed = new Set([...list.querySelectorAll('details[data-group]:not([open])')].map(d=>d.dataset.group));
       const expanded = key => !closed.has(key) ? 'open' : '';
-      const unassigned=!tdStage&&(data.setup_tasks?.unassigned?.length||data.stage_materials?.unassigned?.length||data.stage_gaps?.unassigned?.length)
+      const unassigned=!tdStage&&!query.value.trim()&&(data.setup_tasks?.unassigned?.length||data.stage_materials?.unassigned?.length||data.stage_gaps?.unassigned?.length)
         ? '<section class="td-day"><h3>Setup records without a Stage</h3>'+tdStageMaterialReview({stage_id:'unassigned'},data,esc)+'</section>':'';
-      list.innerHTML = seed + unassigned + data.stages.map(s=>{
+      list.innerHTML = (query.value.trim()?'':seed) + unassigned + data.stages.map(s=>{
         const rows=tasks.filter(t=>t.stage_id===s.stage_id);
         if (!rows.length) return '';
         const id=s.stage_id;
@@ -5714,7 +5720,7 @@ async function tdRenderWork(host){
     const trailers=get('[data-trailers]');
     const groupOpen=new Set([...trailers.querySelectorAll('details[data-trailer-group][open]')].map(d=>d.dataset.trailerGroup));
     trailers.innerHTML=(board.group_trailers||[]).length?'<section class="next-scope-group td-trailers"><h3>Shared trailer loading · Stage groups</h3>'+
-      '<p>Choose the trailer and a scheduled packing task. Scan the trailer, then confirm only complete groups actually loaded.</p>'+
+      '<p>In Record Location → Trailer Loading, scan the trailer to confirm loaded Stage groups. Or choose an assigned task below for packing and release.</p>'+
       board.group_trailers.map(u=>{
         const assignments=board.tasks.filter(t=>t.scheduled&&t.units?.some(x=>x.container_id===u.container_id));
         const candidates=board.tasks.filter(t=>t.scheduled&&t.phase==='PANELS'&&u.pack_groups.some(g=>g.stage_id===t.stage_id));
@@ -5727,7 +5733,7 @@ async function tdRenderWork(host){
           ${assignments.length?`<label>Scheduled packing task<select data-trailer-task>
             ${assignments.map(t=>'<option value="'+t.task_id+'">'+esc(t.stage_name+' · '+workTask(t).task_name+' · '+owner(t))+'</option>').join('')}</select></label>
             <button type="button" data-trailer-pack>${canWrite?'Open packing':'View packing'}</button>`:
-            '<p>No scheduled packing task. A Manager must assign this trailer to the appropriate task before group confirmation.</p>'+
+            '<p>No scheduled packing task. Use Record Location → Trailer Loading to check the trailer; assign the appropriate packing task for Captain release.</p>'+
             (manager&&canWrite&&candidates.length?`<label>Review a scheduled Stage task<select data-trailer-review-task>
               ${candidates.map(t=>'<option value="'+t.task_id+'">'+esc(t.stage_name+' · '+workTask(t).task_name)+'</option>').join('')}</select></label>
               <button type="button" data-trailer-review>Review task materials</button>`:'')}</article>`;

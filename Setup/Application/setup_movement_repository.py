@@ -725,7 +725,11 @@ class SetupMovementRepository:
         cur.execute("""
             SELECT c.container_id,c.description,c.container_type_id=2 AS kit,
                    nullif(btrim(c.location_code),'') AS home,
-                   coalesce(k.revision,0) AS revision,
+                   coalesce(k.revision,0) AS revision,coalesce(k.state,'NEW') AS state,
+                   EXISTS (SELECT FROM ops.takedown_trailer_units tr WHERE tr.container_id=c.container_id) AS dedicated_trailer,
+                   coalesce((SELECT jsonb_agg(jsonb_build_object('stage_id',g.stage_id,'stage_name',g.stage_name,
+                     'display_ids',g.display_ids) ORDER BY g.stage_name,g.stage_id)
+                     FROM ops.takedown_pack_groups g WHERE g.container_id=c.container_id),'[]'::jsonb) AS pack_groups,
                    manifest.expected,coalesce(k.seen,'{}'::integer[]) AS seen,
                    coalesce(k.holds,'[]'::jsonb) AS holds,coalesce(k.accurate,false) AS accurate,
                    (c.container_type_id IS DISTINCT FROM 2 AND cardinality(manifest.ids)>0
@@ -791,6 +795,18 @@ class SetupMovementRepository:
             conn.commit()
             return unit
 
+    def save_trailer_check(self, year, cid, email, revision, action, groups=None):
+        """Dedicated trailer group observations and end-check, never a transfer."""
+        from psycopg2.extras import Json
+        data = dict(container_id=cid, check_revision=revision, action=action)
+        if groups is not None:
+            data['groups'] = groups
+        with self.write_connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("SELECT ops.takedown_trailer_check(%s,%s,%s::jsonb)", (email, year, Json(data)))
+            unit = self._receiving_unit(cur, year, cid)
+            conn.commit()
+            return unit
+
     def receive_workshop(self, year, cid, email, event_id, method, device, revision, home, exception, *, loading=False, verified_ids=None):
         """Serialize double scans across tablets. #88 records location only, never an unload."""
         with self.write_connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -798,6 +814,8 @@ class SetupMovementRepository:
             cur.execute("SELECT pg_advisory_xact_lock(%s::integer,0)", (-year,))
             cur.execute("SELECT pg_advisory_xact_lock(%s::integer,%s::integer)", (-year,cid))
             unit = self._receiving_unit(cur, year, cid)
+            if loading and unit.get('dedicated_trailer'):
+                raise SetupMovementConflictError("This is the trailer itself. Confirm its packing, not a load onto the return trailer.")
             if revision != unit['revision'] or home != unit['home']:
                 raise SetupMovementConflictError("Packing or Home changed. Scan again.")
             if verified_ids is not None:

@@ -71,8 +71,8 @@ def test_release_version_and_assets_are_exact():
     assert "CLIENT_BUILD = 'V0.3.147-takedown-materials'" in client
     for filename in ("setup_pack_scanner.js","setup_scheduling_board.js","setup_scheduling_board.css",
                      "setup_next_pass.js","setup_next_pass.css"):
-        pin = ("2026-12-30.147.2" if filename=="setup_scheduling_board.js" else
-               "2026-12-30.147.2" if filename=="setup_pack_scanner.js" else
+        pin = ("2026-12-30.147.3" if filename=="setup_scheduling_board.js" else
+               "2026-12-30.147.3" if filename=="setup_pack_scanner.js" else
                "2026-12-30.147" if filename.endswith(".js") else
                "2026-11-14.123.1" if filename=="setup_next_pass.css" else "2026-12-30.147.2")
         assert filename + "?v=" + pin in html

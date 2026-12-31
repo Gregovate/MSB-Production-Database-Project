@@ -1060,12 +1060,12 @@ if [[ " ${MIGRATIONS[*]} " == *" Setup/Database/423_takedown_materials.sql "* ]]
 import json, sys
 b = json.load(sys.stdin)["board"]
 assert b["session"]["season_year"] == 2026 and isinstance(b["tasks"], list)
-assert {34, 131}.issubset({t["container_id"] for t in b["group_trailers"]})
+assert {34, 131, 186}.issubset({t["container_id"] for t in b["group_trailers"]})
 if sys.argv[1]:
     assert b["material_catalog_loaded"] and isinstance(b["material_options"], list)
     print("PASS: Takedown catalog, " + str(len(b["material_options"])) + " material options")
 else:
-    print("PASS: Takedown work, " + str(len(b["tasks"])) + " tasks; Arch/Antenna trailer controls")
+    print("PASS: Takedown work, " + str(len(b["tasks"])) + " tasks; Arch/Antenna/Lollipop trailer controls")
 ' "$view"; then
             echo "FAIL: Takedown disposable API failed before operator browser review"
             tail -n 75 "$PREVIEW_LOG" || true

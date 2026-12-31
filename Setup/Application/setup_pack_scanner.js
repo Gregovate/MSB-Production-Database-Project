@@ -116,11 +116,11 @@ function packingStops(unit,task,tasks,confirmed,esc,code){
 
 // #504. The approved trailer uses the same unique Stage groups as Setup.
 // These are physical confirmations, not synthetic per-Display scans.
-function packingGroupControls(unit,confirmed,esc,enabled){
+function packingGroupControls(unit,confirmed,esc,enabled,disabledReason){
   const groups=unit.pack_groups||[];
   if(!groups.length)return '';
   return `<section data-pack-groups style="border:2px solid #6494b0;padding:12px;margin:.6rem 0">
-    <h3>Load Stage groups · ${groups.length} groups</h3>${!enabled?'<p><strong>Scan the trailer first to enable group confirmation (assigned Captain or Manager).</strong></p>':''}<p>Select only groups physically loaded in full on this trailer.
+    <h3>Load Stage groups · ${groups.length} groups</h3>${!enabled?'<p><strong>'+esc(disabledReason||'Scan the trailer first to enable group confirmation (assigned Captain or Manager).')+'</strong></p>':''}<p>Select only groups physically loaded in full on this trailer.
     Expand to check the Display names. Scan loose or uncertain Displays individually.</p>
     ${enabled?'<button type="button" class="secondary" data-select-groups>Select all remaining groups</button>':''}
     ${groups.map(g=>{

@@ -608,7 +608,7 @@ def test_catalog_responsive_with_long_inherited_material_lists():
                   revision=1, plan_revision=0, material_explicit=False, catalog_units=[], automatic_units=[])]
     board = dict(session=session, stages=[stage], captains=[], tasks=tasks, material_catalog_loaded=True,
                  material_options=materials, stage_materials={26:[u['container_id'] for u in materials]},
-                 setup_tasks={26:[]}, stage_gaps={}, group_trailers=[])
+                 setup_tasks={26:[],"unassigned":[dict(setup_task_id=1,task_name="Stage-less fixture")]}, stage_gaps={}, group_trailers=[])
     def route(r):
         path = r.request.url.split('?')[0].split('/')[-1]
         if not r.request.url.startswith('https://test.invalid/'):
@@ -633,6 +633,14 @@ def test_catalog_responsive_with_long_inherited_material_lists():
         page.goto('https://test.invalid/production.html?view=td-catalog')
         row = page.locator('#td-catalog-view [data-td-row="92"]')
         row.wait_for()
+        # Both numeric and explicit Task ID search should find the row and hide unrelated Setup records.
+        query=page.locator('#td-catalog-view [data-query]')
+        for term in ('92','Task 92'):
+            query.fill(term)
+            assert row.is_visible()
+            assert page.locator('#td-catalog-view [data-td-row]').count()==1
+            assert not page.get_by_text('Setup records without a Stage',exact=True).count()
+        query.fill('')
         # Match the disposable review's sticky dialog notice and bottom bar.
         page.add_style_tag(content="""body { padding-bottom:60px!important; }
           html { scroll-padding-bottom:60px; }

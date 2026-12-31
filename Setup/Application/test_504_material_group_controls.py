@@ -20,7 +20,7 @@ def test_material_completion_distinguishes_explicit_empty_and_unresolved():
     assert not task('PANELS', [dict(container_id=None, ready=False)], True)['complete']
 
 
-@pytest.mark.parametrize("container_id,description", [(34, "Arch Trailer"), (131, "Antenna Trailer")])
+@pytest.mark.parametrize("container_id,description", [(34, "Arch Trailer"), (131, "Antenna Trailer"), (186,"Lollipop Trailer")])
 def test_group_pack_scanner_browser(container_id, description):
     pw = pytest.importorskip('playwright.sync_api')
     with pw.sync_playwright() as engine:

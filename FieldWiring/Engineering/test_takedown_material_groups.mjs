@@ -35,16 +35,17 @@ try{
    CREATE TABLE ref.setup_task_extra_material(setup_task_extra_material_id bigint PRIMARY KEY,setup_task_id bigint,setup_extra_material_id bigint,active_flag boolean);
    CREATE TABLE ref.setup_task_extra_material_source(setup_task_extra_material_id bigint,container_id integer,active_flag boolean);
    CREATE TABLE ref.setup_resource(setup_resource_id bigint PRIMARY KEY,resource_name text,display_order integer,active_flag boolean);
-   INSERT INTO ref.stage VALUES(25,'25','Racing Arches'),(4,'04','Food Collection'),(26,'26','Magic Igloo'),(40,'40','Antenna fixture A'),(41,'41','Antenna fixture B');
-   INSERT INTO ref.container VALUES(34,1,'HOME34','Arch Trailer'),(131,1,'HOME131','Antenna Trailer'),(202,1,'HOME202','Magic Igloo Trailer'),(71,2,'HOME71','Kit');
+   INSERT INTO ref.stage VALUES(25,'25','Racing Arches'),(4,'04','Food Collection'),(26,'26','Magic Igloo'),(40,'40','Antenna fixture A'),(41,'41','Antenna fixture B'),(44,'44','Lollipop fixture A'),(45,'45','Lollipop fixture B');
+   INSERT INTO ref.container_type VALUES(8,'Trailer');
+   INSERT INTO ref.container VALUES(34,8,'HOME34','Arch Trailer'),(131,8,'HOME131','Antenna Trailer'),(186,8,'HOME186','Lollipop Trailer'),(206,8,'HOME206','Controllers Trailer'),(202,8,'HOME202','Magic Igloo Trailer'),(71,2,'HOME71','Kit');
    INSERT INTO ref.display VALUES(101,34,1,'Race A'),(102,34,1,'Race B'),(103,34,1,'Food A'),
-     (108,34,1,'Race C'),(104,34,1,'Unassigned'),(105,34,1,'Ambiguous'),(106,34,2,'Retired'),(107,202,1,'Igloo skin fixture'),(111,131,1,'Fixture A'),(112,131,1,'Fixture B'),(113,131,1,'Fixture C');
-   INSERT INTO ref.lor_scene VALUES(25,25,'25-Racing Arches-RA'),(4,4,'04-Food Collection-FC'),(26,26,'26-Magic Igloo-MI'),(40,40,'40-Antenna-AF'),(41,41,'41-Antenna-BF');
-   INSERT INTO ref.lor_scene_display VALUES(25,101),(25,102),(25,108),(4,103),(25,105),(4,105),(25,106),(26,107),(40,111),(40,112),(41,113);
+     (108,34,1,'Race C'),(104,34,1,'Unassigned'),(105,34,1,'Ambiguous'),(106,34,2,'Retired'),(107,202,1,'Igloo skin fixture'),(111,131,1,'Fixture A'),(112,131,1,'Fixture B'),(113,131,1,'Fixture C'),(114,186,1,'Lollipop A'),(115,186,1,'Lollipop B');
+   INSERT INTO ref.lor_scene VALUES(25,25,'25-Racing Arches-RA'),(4,4,'04-Food Collection-FC'),(26,26,'26-Magic Igloo-MI'),(40,40,'40-Antenna-AF'),(41,41,'41-Antenna-BF'),(44,44,'44-Lollipop-A'),(45,45,'45-Lollipop-B');
+   INSERT INTO ref.lor_scene_display VALUES(25,101),(25,102),(25,108),(4,103),(25,105),(4,105),(25,106),(26,107),(40,111),(40,112),(41,113),(44,114),(45,115);
    INSERT INTO ref.setup_task VALUES(36,'Race work',25,25,true,true),(37,'Food work',4,4,true,true),(38,'Igloo work',26,26,true,true),(40,'Antenna fixture A',40,40,true,true),(41,'Antenna fixture B',41,41,true,true);
    INSERT INTO ops.setup_session_task VALUES(2,36,true),(2,37,true),(2,38,true),(2,40,true),(2,41,true);
    INSERT INTO ref.setup_task_container_support VALUES(38,71);
-   INSERT INTO ref.setup_task_display VALUES(36,101),(36,102),(36,108),(37,103),(38,107),(40,111),(40,112),(41,113);
+   INSERT INTO ref.setup_task_display VALUES(36,101),(36,102),(36,108),(37,103),(38,107),(40,111),(40,112),(41,113),(44,114),(45,115);
    -- Real Setup Stage-only material, real child Scene, explicit additive link,
    -- and extra material source. None of these are manual Takedown assignments.
    INSERT INTO ref.stage VALUES(42,'42','Stage-only fixture'),(43,'43','Protected fixture');
@@ -147,12 +148,12 @@ try{
   assert.equal(after.task_snapshot.instructions,before.task_snapshot.instructions);
   await repairCommand(await task(26,'CORDS'),[71]);
   assert.deepEqual(await required(repair),[71]);
-  assert.deepEqual((await q('SELECT container_id FROM ops.takedown_group_pack_units ORDER BY container_id')).map(r=>r.container_id),[34,131]);
+  assert.deepEqual((await q('SELECT container_id FROM ops.takedown_group_pack_units ORDER BY container_id')).map(r=>r.container_id),[34,131,186]);
   // Run the application's real read query, including the unscheduled antenna.
   const projection=fs.readFileSync('Setup/Application/setup_scheduling_board_repository.py','utf8')
     .split('# A trailer is discoverable')[1].split('cur.execute("""')[1].split('"""')[0].replace('%s','$1');
   const trailers=await q(projection,[2]);
-  assert.deepEqual(trailers.map(r=>r.container_id),[34,131]);
+  assert.deepEqual(trailers.map(r=>r.container_id),[34,131,186]);
   assert.equal(trailers[1].pack_groups.length,2);
   assert.deepEqual(trailers[1].seen,[]);
   assert.equal(trailers[1].pack_groups.flatMap(g=>g.displays).length,3);
@@ -212,7 +213,7 @@ try{
   assert.equal((await q("SELECT count(*)::int n FROM ops.takedown_check_event WHERE event_type='SCAN' AND display_id IN (103,108)"))[0].n,0);
   assert.equal((await q('SELECT count(*)::int n FROM ops.setup_movement_event'))[0].n,0);
   // The Antenna Trailer uses identical Stage-group rules and no separate workflow.
-  assert.deepEqual(await q('SELECT container_id FROM ref.takedown_group_pack_container WHERE enabled ORDER BY container_id'),[{container_id:34},{container_id:131}]);
+  assert.deepEqual(await q('SELECT container_id FROM ref.takedown_group_pack_container WHERE enabled ORDER BY container_id'),[{container_id:34},{container_id:131},{container_id:186}]);
   const antennaA=await task(40,'PANELS'),antennaB=await task(41,'PANELS');
   await schedule(antennaA);await schedule(antennaB);
   assert.deepEqual(await required(antennaA),[131]);
@@ -232,6 +233,26 @@ try{
   await sql('Setup/Database/423_takedown_materials.sql');await sql('Setup/Database/423_takedown_group_pack.sql');
   assert.deepEqual(await required(race),[34]);
   assert.equal((await q('SELECT count(*)::int n FROM ops.takedown_group_pack_event'))[0].n,4);
+  // Type 8 is canonical regardless of the description. Controllers and Igloo
+  // do not acquire invented display membership or bulk-confirmation policy.
+  assert.deepEqual((await q('SELECT container_id FROM ops.takedown_trailer_units ORDER BY container_id')).map(r=>r.container_id),[34,131,186,202,206]);
+  const lollipopGroups=await q('SELECT stage_id,display_ids FROM ops.takedown_pack_groups WHERE container_id=186 ORDER BY stage_id');
+  assert.deepEqual(lollipopGroups,[{stage_id:44,display_ids:[114]},{stage_id:45,display_ids:[115]}]);
+  const loader=(cid,action,check_revision,groups)=>command('takedown_trailer_check',{container_id:cid,action,check_revision,...(groups?{groups}:{})});
+  await assert.rejects(()=>loader(701,'FINISH_TRAILER_PACK',0),/not enabled/);
+  await assert.rejects(()=>loader(202,'GROUP_CONFIRM',0,[{stage_id:26,display_ids:[107]}]),/not enabled/);
+  await assert.rejects(()=>loader(186,'FINISH_TRAILER_PACK',0),/Reconcile/);
+  await assert.rejects(()=>loader(186,'GROUP_CONFIRM',0,[{stage_id:44,display_ids:[114,999]}]),/membership changed/);
+  await loader(186,'GROUP_CONFIRM',0,[lollipopGroups[0]]);
+  await assert.rejects(()=>loader(186,'FINISH_TRAILER_PACK',1),/Reconcile/);
+  await assert.rejects(()=>loader(186,'GROUP_CONFIRM',0,[lollipopGroups[1]]),/changed or is closed/);
+  await loader(186,'GROUP_CONFIRM',1,[lollipopGroups[1]]);
+  await loader(186,'FINISH_TRAILER_PACK',2);
+  const lollipopPack=(await q('SELECT * FROM ops.takedown_pack_status WHERE setup_session_id=2 AND container_id=186'))[0];
+  assert.equal(lollipopPack.state,'CHECKED'); assert.equal(lollipopPack.accurate,true); assert.deepEqual(lollipopPack.seen,[114,115]);
+  assert.deepEqual(await q('SELECT task_id,event_type FROM ops.takedown_check_event WHERE container_id=186 ORDER BY revision'),
+    [{task_id:null,event_type:'GROUP_CONFIRM'},{task_id:null,event_type:'GROUP_CONFIRM'},{task_id:null,event_type:'END_CHECK'}]);
+  assert.equal((await q('SELECT count(*)::int n FROM ops.setup_movement_event'))[0].n,0);
   // A scheduled report survives the new migration. Network work can then
   // be reported without a fabricated plan, with optimistic continuation.
   await field(food,'REPORT',34,{actual_date:'2027-01-02',actual_crew:2,minutes:30,percent_done:50});
