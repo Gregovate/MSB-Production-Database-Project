@@ -1594,7 +1594,7 @@ class SetupSchedulingBoardRepository:
             return result
 
 
-    def takedown_board(self, year: int) -> dict[str, Any]:
+    def takedown_board(self, year: int, *, catalog: bool = False) -> dict[str, Any]:
         """#423: keep reusable knowledge distinct from the selected year's plan."""
         with self.connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute("""
@@ -1618,7 +1618,8 @@ class SetupSchedulingBoardRepository:
                 SELECT coalesce(l.resources,'[]'::jsonb) AS resources,
                        coalesce(d.prerequisites,'[]'::jsonb) AS prerequisites,
                        t.task_id,t.task_name,t.stage_id,s.stage_name,t.phase,t.staffing_class,t.instructions,
-                       t.crew,t.minutes,t.equipment,t.active,t.revision,
+                       t.crew,t.minutes,t.equipment,t.active,t.revision,t.material_explicit,
+                       pm.material_explicit AS issued_material_explicit,
                        coalesce(p.revision,0) AS plan_revision,p.scheduled,p.task_snapshot,p.shift_position,
                        to_char(p.work_date,'YYYY-MM-DD') AS work_date,p.shift,
                        to_char(p.delivery_date,'YYYY-MM-DD') AS delivery_date,p.captain_person_id,
@@ -1627,6 +1628,7 @@ class SetupSchedulingBoardRepository:
                 LEFT JOIN ref.takedown_resource_list l USING(task_id)
                 LEFT JOIN ref.takedown_prerequisite_list d USING(task_id)
                 LEFT JOIN ops.takedown_plan p ON p.task_id=t.task_id AND p.setup_session_id=%s
+                LEFT JOIN ops.takedown_plan_material pm ON pm.setup_session_id=p.setup_session_id AND pm.task_id=p.task_id
                 LEFT JOIN ref.person cp ON cp.person_id=p.captain_person_id
                 ORDER BY s.stage_name,t.catalog_position,t.phase='PANELS',t.phase<>'CORDS',t.task_name,t.task_id
             """, (session["setup_session_id"] if session else None,))
@@ -1635,7 +1637,7 @@ class SetupSchedulingBoardRepository:
             cur.execute("SELECT * FROM ops.takedown_staff WHERE setup_session_id=%s", (sid,))
             staffing = {(str(r["work_date"]),r["shift"],r["captain_key"]):r for r in cur.fetchall()}
             cur.execute("""
-                SELECT task_id,actual_date::text,actual_crew,minutes,percent_done,notes,reporter_name,
+                SELECT task_id,report_id,actual_date::text,actual_crew,minutes,percent_done,notes,reporter_name,
                        work_date::text,shift,captain_person_id,reported_at::text
                 FROM ops.takedown_report WHERE setup_session_id=%s ORDER BY report_id
             """,(sid,))
@@ -1645,6 +1647,9 @@ class SetupSchedulingBoardRepository:
             cur.execute("""
                 SELECT r.task_id,r.container_id,k.description,k.kit,k.expected,k.seen,k.holds,k.issue,k.pickup_spot,
                        k.kit_confirmed,k.state,k.revision,k.accurate,location.recorded_stage_id,
+                       coalesce((SELECT jsonb_agg(jsonb_build_object('stage_id',g.stage_id,
+                           'stage_name',g.stage_name,'display_ids',g.display_ids) ORDER BY g.stage_name,g.stage_id)
+                         FROM ops.takedown_pack_groups g WHERE g.container_id=r.container_id),'[]'::jsonb) AS pack_groups,
                        EXISTS (SELECT 1 FROM ops.setup_movement_event e
                          WHERE e.setup_session_id=r.setup_session_id AND e.container_id=r.container_id
                          AND e.event_type='CONTAINER_MOVE'
@@ -1686,13 +1691,93 @@ class SetupSchedulingBoardRepository:
                 for unit in group:
                     for display in unit.get("expected") or []:
                         display["stages"] = assignments.get(display["id"], [])
+            # A trailer is discoverable even before any task has been scheduled.
+            cur.execute("""
+                SELECT c.container_id,c.description,
+                       coalesce(k.seen,'{}'::integer[]) AS seen,
+                       coalesce(k.holds,'[]'::jsonb) AS holds,
+                       coalesce(k.state,'NEW') AS state,k.issue,
+                       coalesce((SELECT jsonb_agg(jsonb_build_object(
+                           'stage_id',g.stage_id,'stage_name',g.stage_name,'display_ids',g.display_ids,
+                           'displays',(SELECT jsonb_agg(jsonb_build_object('id',d.display_id,'name',d.display_name)
+                                                     ORDER BY d.display_id)
+                                       FROM ref.display d WHERE d.display_id=ANY(g.display_ids)))
+                           ORDER BY g.stage_name,g.stage_id)
+                         FROM ops.takedown_pack_groups g WHERE g.container_id=c.container_id),'[]'::jsonb) AS pack_groups
+                FROM ops.takedown_group_pack_units c
+                LEFT JOIN ops.takedown_pack_status k ON k.container_id=c.container_id AND k.setup_session_id=%s
+                ORDER BY c.container_id
+            """, (sid,))
+            group_trailers = [dict(row) for row in cur.fetchall()]
+            catalog_units = {}
+            cur.execute("""
+                SELECT r.task_id,r.container_id,c.description,c.container_type_id=2 AS kit
+                FROM ops.takedown_catalog_required r LEFT JOIN ref.container c USING(container_id)
+                WHERE r.setup_session_id=%s ORDER BY r.task_id,r.container_id
+            """, (sid,))
+            for row in cur.fetchall():
+                catalog_units.setdefault(row["task_id"], []).append(dict(row))
+            material_options, stage_materials, setup_tasks, automatic_units, stage_gaps = [], {}, {}, {}, {}
+            if catalog:
+                # Only the Manager catalog loads the full selectable physical inventory.
+                cur.execute("""
+                    SELECT c.container_id,c.description,c.container_type_id=2 AS kit,
+                           EXISTS (SELECT FROM ref.display d JOIN ref.display_status st USING(display_status_id)
+                             WHERE d.container_id=c.container_id AND upper(st.display_status_name)='ACTIVE') AS has_manifest
+                    FROM ref.container c ORDER BY c.container_id
+                """)
+                material_options = [dict(row) for row in cur.fetchall()]
+                cur.execute("""
+                    SELECT t.task_id,l.container_id,c.description,c.container_type_id=2 AS kit
+                    FROM ops.takedown_stage_material l LEFT JOIN ref.container c USING(container_id)
+                    JOIN ref.takedown_task t ON t.stage_id=l.stage_id
+                      AND t.phase=CASE WHEN c.container_type_id=2 THEN 'CORDS' ELSE 'PANELS' END
+                    WHERE l.setup_session_id=%s ORDER BY t.task_id,l.container_id
+                """, (sid,))
+                for row in cur.fetchall():
+                    automatic_units.setdefault(row["task_id"], []).append(dict(row))
+                cur.execute("""
+                    SELECT stage_id,container_id FROM ops.takedown_stage_material
+                    WHERE setup_session_id=%s ORDER BY stage_id,container_id
+                """, (sid,))
+                for row in cur.fetchall():
+                    stage_materials.setdefault(takedown_stage_key(row["stage_id"]), []).append(row["container_id"])
+                cur.execute("""
+                    SELECT t.stage_id,t.setup_task_id,t.task_name,t.requires_display_material
+                    FROM ref.setup_task t JOIN ops.setup_session_task a USING(setup_task_id)
+                    WHERE a.setup_session_id=%s AND a.included_flag AND t.active_flag
+                    ORDER BY t.stage_id,t.setup_task_id
+                """, (sid,))
+                for row in cur.fetchall():
+                    setup_tasks.setdefault(takedown_stage_key(row["stage_id"]), []).append(dict(row))
+                # Name the actual missing or multiply assigned Displays; do not
+                # silently convert ambiguity to a material destination.
+                cur.execute("""
+                    WITH counts AS (
+                        SELECT display_id,count(DISTINCT stage_id) AS stage_count
+                        FROM ops.takedown_display_stages WHERE setup_session_id=%s GROUP BY display_id
+                    )
+                    SELECT a.stage_id,d.display_id,d.display_name,d.container_id,c.stage_count
+                    FROM ops.takedown_display_stages a JOIN counts c USING(display_id)
+                    JOIN ref.display d USING(display_id) JOIN ref.display_status st USING(display_status_id)
+                    WHERE a.setup_session_id=%s AND upper(st.display_status_name)='ACTIVE'
+                      AND (d.container_id IS NULL OR c.stage_count>1)
+                    ORDER BY a.stage_id,d.display_name,d.display_id
+                """, (sid,sid))
+                for row in cur.fetchall():
+                    stage_gaps.setdefault(takedown_stage_key(row["stage_id"]), []).append(dict(row))
             for task in tasks:
+                task["catalog_units"] = catalog_units.get(task["task_id"], [])
+                if catalog:
+                    task["automatic_units"] = automatic_units.get(task["task_id"], [])
                 key = (task["work_date"],task["shift"],task["captain_person_id"] or 0)
                 staff = staffing.get(key,{}) if task["staffing_class"]=="GENERAL" else {}
                 task.update(planned_count=staff.get("headcount"),staff_revision=staff.get("revision",0),
                             reports=reports.get(task["task_id"],[]),units=units.get(task["task_id"],[]))
                 takedown_completion(task)
             return dict(session=session,stages=stages,captains=captains,tasks=tasks,
+                        material_catalog_loaded=catalog,material_options=material_options,stage_materials=stage_materials,
+                        setup_tasks=setup_tasks,stage_gaps=stage_gaps,group_trailers=group_trailers,
                         staffing=[dict(day=day,shift=shift,captain=key,count=r["headcount"],revision=r["revision"])
                                   for (day,shift,key),r in staffing.items()])
 
@@ -1714,7 +1799,12 @@ class SetupSchedulingBoardRepository:
                     LIMIT 1""",(year,cid,data.get("check_revision")))
                 if cur.fetchone():
                     raise SetupSchedulingBoardRepositoryError("Verified on trailer. Refresh before continuing.")
-            if data.get("action") == "SCAN":
+            if data.get("action") == "REPORT_UNSCHEDULED_NETWORK":
+                cur.execute("SELECT ops.report_takedown_unscheduled_network(%s,%s,%s::jsonb)",
+                            (email,year,Json(data)))
+            elif data.get("action") == "GROUP_CONFIRM":
+                cur.execute("SELECT ops.takedown_confirm_groups(%s,%s,%s::jsonb)", (email,year,Json(data)))
+            elif data.get("action") == "SCAN":
                 cur.execute("SELECT ops.takedown_scan_display(%s,%s,%s::jsonb,true)", (email,year,Json(data)))
             else:
                 cur.execute("SELECT ops.takedown_field(%s,%s,%s::jsonb)",(email,year,Json(data)))
@@ -1728,7 +1818,9 @@ class SetupSchedulingBoardRepository:
         with self.write_connect() as conn, conn.cursor() as cur:
             if data.get("action") == "CATALOG_ORDER":
                 cur.execute("SELECT ops.order_takedown_catalog(%s,%s,%s::jsonb)", (email,year,Json(data)))
-            elif data.get("action") in ("CREATE","EDIT","SCHEDULE","PREREQUISITES"):
+            elif data.get("action") in ("CREATE","EDIT","SCHEDULE","REVIEW_MATERIALS"):
+                cur.execute("SELECT ops.plan_takedown_materials(%s,%s,%s::jsonb)", (email,year,Json(data)))
+            elif data.get("action") == "PREREQUISITES":
                 cur.execute("SELECT ops.plan_takedown_resources(%s,%s,%s::jsonb)", (email,year,Json(data)))
             else:
                 cur.execute("SELECT ops.plan_takedown(%s,%s,%s::jsonb)", (email,year,Json(data)))
@@ -1764,34 +1856,25 @@ class SetupSchedulingBoardRepository:
                 ORDER BY c.container_id
             """,(sid,sid))
             units = [dict(row) for row in cur.fetchall()]
-            # Stage-level deduplication keeps one request per phase and stop.
-            # Unresolved and shared physical identities must stay visible for review.
+            # The same effective requirement view drives Pack, completion and demand.
+            # Keep unassigned Stage links visible in manager filtering without
+            # turning them into scheduled stops or inventing a physical pick.
             cur.execute("""
-                WITH source AS (
-                    SELECT t.stage_id,t.setup_task_id,t.lor_scene_id
-                    FROM ref.setup_task t JOIN ops.setup_session_task a USING(setup_task_id)
-                    WHERE a.setup_session_id=%s AND a.included_flag AND t.active_flag
-                ), displays AS (
-                    SELECT s.stage_id,d.display_id FROM source s JOIN ref.setup_task_display d USING(setup_task_id)
-                    UNION
-                    SELECT s.stage_id,d.display_id FROM source s JOIN ref.lor_scene_display d USING(lor_scene_id)
-                    WHERE NOT EXISTS (SELECT FROM ref.setup_task_display a WHERE a.setup_task_id=s.setup_task_id)
-                ), links AS (
-                    SELECT s.stage_id,k.container_id FROM source s JOIN ref.setup_task_container_support k USING(setup_task_id)
-                    UNION
-                    SELECT a.stage_id,d.container_id FROM displays a JOIN ref.display d USING(display_id)
-                    JOIN ref.display_status st USING(display_status_id)
-                    WHERE upper(st.display_status_name)='ACTIVE' AND d.container_id IS NOT NULL
+                WITH required AS (
+                    SELECT r.container_id,t.stage_id,p.task_snapshot->>'task_name' AS reason,
+                           to_char(p.delivery_date,'YYYY-MM-DD') AS delivery_date,
+                           to_char(p.work_date,'YYYY-MM-DD') AS needed_date
+                    FROM ops.takedown_required r JOIN ref.takedown_task t USING(task_id)
+                    LEFT JOIN ops.takedown_plan p ON p.task_id=r.task_id
+                      AND p.setup_session_id=r.setup_session_id AND p.scheduled
+                    WHERE r.setup_session_id=%s AND r.container_id IS NOT NULL
                 )
-                SELECT l.container_id,l.stage_id,p.task_snapshot->>'task_name' AS reason,
-                       to_char(p.delivery_date,'YYYY-MM-DD') AS delivery_date,
-                       to_char(p.work_date,'YYYY-MM-DD') AS needed_date
-                FROM links l JOIN ref.container c USING(container_id)
-                LEFT JOIN ref.takedown_task t ON t.stage_id=l.stage_id AND
-                    t.phase=CASE WHEN c.container_type_id=2 THEN 'CORDS' ELSE 'PANELS' END
-                LEFT JOIN ops.takedown_plan p ON p.task_id=t.task_id
-                  AND p.setup_session_id=%s AND p.scheduled
-                ORDER BY p.delivery_date,p.work_date,l.stage_id
+                SELECT * FROM required
+                UNION ALL
+                SELECT l.container_id,l.stage_id,NULL,NULL,NULL
+                FROM ops.takedown_stage_material l WHERE l.setup_session_id=%s AND l.container_id IS NOT NULL
+                  AND NOT EXISTS (SELECT FROM required r WHERE r.container_id=l.container_id AND r.stage_id=l.stage_id)
+                ORDER BY delivery_date,needed_date,stage_id,container_id
             """,(sid,sid))
             # A Stage link supports filtering before scheduling. Only an annual
             # assignment creates demand. Never create a stop from a link alone.
@@ -1855,10 +1938,18 @@ def takedown_routes(units, reasons, manager=False, season_year=None):
     return rows
 
 
+def takedown_stage_key(stage_id):
+    """JSON object keys must be homogeneous; preserve unassigned Setup evidence."""
+    return "unassigned" if stage_id is None else str(stage_id)
+
+
 def takedown_completion(task):
     """A report is labor evidence. Release is checked live, including shared units."""
     progress = task["reports"][-1]["percent_done"] if task["reports"] else 0
-    required = task["phase"] in ("PANELS","CORDS")
+    # A custom task with material is also a packing task. An explicit
+    # empty list differs from a missing automatic assignment.
+    explicit = task.get("issued_material_explicit") if task["scheduled"] else task.get("material_explicit")
+    required = bool(task["units"]) or (not explicit and task["phase"] in ("PANELS","CORDS"))
     ready = bool(task["units"]) and all(u.get("ready") for u in task["units"])
     task.update(progress=progress,packing_required=required,
-                complete=bool(task["scheduled"] and progress==100 and (not required or ready)))
+                complete=bool((task["scheduled"] or task["phase"]=="NETWORK") and progress==100 and (not required or ready)))

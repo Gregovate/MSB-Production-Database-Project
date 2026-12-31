@@ -2416,3 +2416,80 @@ html[data-theme="dark"] .setup-board205-grid .setup-board205-cell[data-crew-lett
 #td-execution [data-command="READY"] {background:#126437;color:white}
 @media(max-width:700px){#td-execution .td-work-actions{flex:1 1 100%}#td-execution .td-work-actions button{flex:1}}
 @media print{.td-planning [data-step],#td-execution .td-work-actions{display:none!important}}
+
+/* #504: material-data review is distinct from a physical packing exception. */
+#td-execution [data-work-status="REVIEW"] {background:#fff0bd;color:#663700;border:1px solid #ac6100}
+#td-execution .td-trailers {padding:12px;margin:.75rem 0}
+#td-execution .td-trailers article {margin:.5rem 0}
+#td-execution .td-trailers summary {padding:.3rem 0}
+#td-execution .td-trailers select {max-width:100%}
+
+/* #504: Setup's compact five-column catalog structure, with a bounded Material
+   cell of its own. Do not let the shared nowrap action cell size an entire Stage
+   from the inherited Container descriptions. Keep Setup's catalog unchanged. */
+#td-catalog-view .library-list,
+#td-catalog-view .next-stage-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+#td-catalog-view :is(.td-planning,.card,.library-list,.next-stage-group,.next-stage-body,.next-scope-group,.next-scope-dropzone) {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+#td-catalog-view .next-task-row {
+  grid-template-columns: 3rem minmax(0,1.1fr) minmax(0,.8fr) minmax(0,.9fr) minmax(0,max-content);
+}
+#td-catalog-view .next-task-row > * { min-width: 0; max-width: 100%; }
+#td-catalog-view .next-task-row > .library-actions {
+  justify-self: stretch;
+  white-space: normal;
+  align-items: center;
+  flex-wrap: wrap;
+}
+#td-catalog-view .td-catalog-material {
+  display: grid;
+  gap: .25rem;
+  justify-items: start;
+  overflow-wrap: anywhere;
+}
+#td-catalog-view .td-catalog-material-list { max-width: 100%; min-width: 0; font-size: .82rem; }
+#td-catalog-view .td-catalog-material-list summary { cursor: pointer; font-weight: 600; }
+#td-catalog-view .td-catalog-material-list ul { margin: .35rem 0; padding-inline-start: 1.15rem; }
+#td-catalog-view .td-catalog-material-list li { margin: .25rem 0; }
+#td-catalog-view :is(.section-title,.setup-board205-actions) > label { min-width: 0; max-width: 100%; }
+@media (max-width: 900px) {
+  #td-catalog-view .next-task-row { grid-template-columns: 2.25rem minmax(0,1fr); }
+  #td-catalog-view .next-task-row > :nth-child(n+3) { grid-column: 2; }
+  #td-catalog-view .next-task-row > .library-actions { justify-content: flex-start; }
+}
+
+/* Long inherited lists and real resource names must also fit the laptop
+   dialogue. A scrollable body and visible footer preserve Save/Cancel; the
+   material pane scrolls independently instead of inflating every fieldset. */
+.td-planning .td-task-editor {
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.td-planning .td-task-editor form { grid-template-columns: minmax(0,1fr); }
+.td-planning .td-task-editor :is([data-fields],fieldset,.resource-existing-block,.resource-list,[data-material-picker]) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.td-planning .td-task-editor :is(input,select,textarea) { min-inline-size: 0; max-inline-size: 100%; }
+.td-planning .td-task-editor :is([data-selected],[data-issued]) {
+  max-height: min(18rem,35dvh);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.td-planning .td-task-editor [data-fields] .resource-search-grid { grid-template-columns: minmax(0,1fr); }
+.td-planning .td-task-editor menu {
+  position: sticky;
+  bottom: -1rem;
+  z-index: 2;
+  padding: .65rem 0;
+  background: var(--panel, #fff);
+  border-top: 1px solid var(--border);
+}

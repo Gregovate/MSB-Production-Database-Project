@@ -251,16 +251,52 @@ For deliberate relocation offer a separate authorized Move action. Show old and 
 
 Before bulk printing, reconcile the label identifier with the canonical storage records and existing scanner and label services. Pilot a human-readable rack code and machine-readable identity on actual hardware. Verify shared slots, stacked holders, unknown labels and an occupied destination. Use the approved #88 / #113 compact LOC:<location_code> payload from the generated storage code. For example, a confirmed RC04-D-02 location encodes LOC:RC04-D-02. Record Location still needs the LOC reader and verification workflow.
 
-## Required Phase 2 controller accountability · December 30
+## Required controller accountability · December 30 (Phase 3 follow-up)
 
 Reconcile every physical controller deployed in the park for the show year during technician pickup. Use existing CTRL labels and the permanent controller_id. Count each controller once, including multiple devices on one display and devices serving multiple displays. Review the season deployment roster against Controller Inventory, assignments and park observations. Surface missing deployment evidence and unexpected scans for review. A partial set of recorded moves cannot establish the denominator or certify completion.
 
-- Removable units have the Red Trailer as Home. Select the identified Red Trailer, then scan each physical controller as it is loaded. Show the active destination throughout. Reject or flag wrong-parent scans. Keep loaded, received at Workshop and stored distinct. Scan the Workshop floor LOC and the Red Trailer when parked. Show the resulting location chain for verified contents without changing their Home to the floor.
+- Removable units confirmed not to have a dedicated storage Container have the Red Trailer as Home. Select the identified Red Trailer, then scan each physical controller as it is loaded. Show the active destination throughout. Reject or flag wrong-parent scans. Keep loaded, received at Workshop and stored distinct. Scan the Workshop floor LOC and the Red Trailer when parked. Show the resulting location chain for verified contents without changing their Home to the floor.
 - Use Controller Inventory's is_display_attached field to identify review candidates. This also covers normal storage or movement with a Display. For standalone displays, maintain an explicit permanent mount relationship to the physical host. Scan the host and each mounted controller QR in place. Confirm it remains attached, with no removal or Red Trailer transfer. Do not infer a mount from a wiring assignment. Support a combined Display and Container as one physical host. Follow its verified location through receipt and put-away.
+- Some removable controllers belong in particular kits; other ordinary
+  storage Containers have provisions for storing controllers which have not
+  been documented. Both are the same physical-parent relationship as a
+  storage trailer: the labeled Container is the winter Home, not a separate
+  controller-storage master or a type-specific workflow. Scan the Container
+  (including kits) then each separately labeled CTRL as it is physically
+  packed, before closing the unit. Support recording the previously
+  undocumented destination in the field at that time. The assigned Display's
+  Container is useful evidence for review, not proof of the storage provision.
+  This is controller accountability, not mandatory cord or general kit-item
+  counting. Keep the expected controller association visible in the same
+  packing context. A Container, kit or Display group confirmation does not
+  establish controller presence. Use individual CTRL evidence regardless of
+  whether the parent is an attached Display, a storage Container, a kit or the
+  Red Trailer. A shared controller is counted only once.
+- Keep planned winter Home and current physical location separate. A wiring
+  assignment or matching floor/rack location does not establish a physical
+  mount or storage Container parent. The technician may record an observed destination when
+  none is assigned; keep that actual scan evidence separate from pending
+  permanent Home approval. The reusable approved relationship carries into
+  future Setup/Takedown; do not require a full inventory of ordinary contents.
+  Unknown, contradictory or wrong-parent records stay visible until resolved
+  through Controller Inventory's authorized correction process. Never default
+  an unknown controller to the Red Trailer just because it is not attached.
+  A reported loaded controller follows only its verified host through receipt
+  and put-away; do not certify placement from host arrival alone. Distinguish
+  controller completion from ordinary kit packing release, so an unknown kit
+  inventory does not force false controller confirmation.
 - An unscanned controller stays outstanding even when the host moves or arrives. A scan at the wrong host, a duplicate, a missing QR, a missing host, a repair diversion and an unexpected controller each need visible handling. Preserve who, when, season and scan evidence. No bulk completion from trailer arrival. Record corrections with history and require a documented resolution for exceptions.
-- Provide counts and drill-down by expected Stage, controller identity, expected host, last verified location and operator. Use distinct expected controllers for progress, list outstanding IDs separately from unexpected scans, and show pickup and Workshop arrival separately. Recheck a controller removed after verification. Test mixed trailer and mounted returns, duplicate/replayed scans, missing devices and movement between hosts.
+- Provide counts and drill-down by expected Stage, controller identity, expected host, last verified location and operator. Use distinct expected controllers for progress, list outstanding IDs separately from unexpected scans, and show pickup and Workshop arrival separately. Recheck a controller removed after verification. Test mixed trailer, ordinary Container, kit and mounted returns, duplicate/replayed scans, missing devices and movement between hosts.
 
-Implementation boundary. The #077 controller observation records a location only. Its constraint excludes simultaneous controller_id and container_id. The current state projection aliases current_location_code as Home. Neither proves a permanent mount, nested storage or a pickup check. Review the authoritative Red Trailer identity, Workshop floor location, mounted-device mapping and 2026 deployed roster with Controller Inventory before enabling this workflow. Reuse #88 history with governed parent and verification evidence. No controller reconciliation is implemented by the Workshop Receiving change.
+Implementation boundary. The #077 controller observation records a location only. Its constraint excludes simultaneous controller_id and container_id. The current state projection aliases current_location_code as Home. Neither proves a permanent mount, nested storage or a pickup check. Review the authoritative Red Trailer identity, Workshop floor location, mounted-device mapping, storage Container/kit assignments and 2026 deployed roster with Controller Inventory before enabling this workflow. Reuse #88 history with governed parent and verification evidence. No controller reconciliation is implemented by the Workshop Receiving or
+shared-trailer group packing change. For Phase 3, run the read-only
+`Setup/Acceptance/423_controller_return_coverage_preview.sql` in the existing
+disposable 2026 clone. Review actual trailer identity, inventory status,
+attachment flag, wiring assignments and dated park observations. The report
+is candidate coverage, not a certified season roster or Home map. Verify
+observed/unobserved controllers with the technician, including ordinary
+Container, kit and mounted destinations, before authorizing new Controller Inventory parent relationships
+or seasonal reconciliation commands. No new permanent records from this report.
 
 ## Shared resource catalog and reusable Stage order
 
@@ -380,3 +416,273 @@ Use Change Mode while the scanner is running. Cancel keeps the current job. Fini
 After a confirmed physical park scan, tap Pack this unit, Move to another Stage, or scan the next unit. To move during Pack, pause and tap Move to another Stage. Confirm the new Stage before resuming. These actions reuse the same physical label only for park moves and Pack. They do not carry the label into Trailer Loading or Workshop Receiving. Manual entry, offline queues and training do not grant access to these shortcuts.
 
 Disposable test route for C002: Food Collection → Triangle → Welcome Area → Food Collection. Check the recorded Stage at each stop, retain display scans, finish packing and release. Close Pack, change to Trailer Loading and check that nothing loads before a new physical scan. Keep the existing hold and verification workflow for incomplete units.
+
+## Phase 3 · Reusable task materials (#504)
+
+The Material control is independent of Equipment and the Setup task namespace.
+In the selected show season, the existing included Setup links supply automatic
+defaults: kits to CORDS, other Containers to PANELS. Show the actual identities
+and descriptions, not just the category. An explicit list (including an empty
+list) replaces the defaults for a reusable Takedown task; selecting Automatic
+restores the rules. A missing active Display destination remains a visible
+PANELS hold even when its material list is customized. Do not infer physical
+contents from the list.
+
+Use one effective requirement view for Board, Perform Work, Workshop picks,
+manual scan destination choices and Pack. Keep one physical unit per pick and
+all task/Stage reasons. Preserve Setup links as evidence for Stage coverage,
+including links not assigned to any Takedown task and shared links. A non-kit
+with no active Display manifest is a review gap, not verified packing.
+
+**Annual protection:** preserve existing scheduled material sets on installation,
+without editing task, schedule, movement or packing records. Catalog edits do
+not silently alter issued work. Scheduling takes a snapshot; rescheduling
+refreshes it only if neither task reports nor checks/Takedown movements exist
+for the earlier or proposed units. Otherwise keep the issued set and show the
+difference in the catalog/schedule. Previously recorded physical checks and
+pickup releases stay visible independent of demand. Managers may review the
+catalog at any time; corrections affecting physical evidence require separate
+governed reconciliation. Explicit no-material tasks can complete on labor
+evidence unless a missing Display destination remains. Automatic CORDS/PANELS
+with no linked units remain held for review.
+
+Review Magic Igloo (26-Magic Igloo-MI) on the selected 2026 season: existing
+tasks 91, 27, 92 and 115, Setup tasks 36–38, order and 115 → 92 prerequisite.
+C202 is a dedicated trailer, not an assumed complete pack list. No automatic
+C202 assignment, new kit inventory, or verification of Igloo pieces is implied.
+The Manager must select actual required units using the current data; review
+unassigned and missing links before changing the catalog. Do not write test
+events into Production. Use the existing disposable browser runner and
+migration validation before authorizing any release.
+
+### Operator decision · December 30 — reverse the Setup shared-trailer groups
+
+Greg authorizes C034 Arch Trailer and C131 Antenna Trailer to be packed
+using the same Stage groups used to unload them in Setup. The controlled
+Setup Mixed-Stage Container Unload Contract (2026-09-09) identifies both;
+the Setup #206 material authority checkpoint confirms C131 identity. This is a narrow exception to the October 19
+scan-each rule, not a blanket relaxation for ordinary Containers. Reuse Setup's
+active Display-to-Container and LOR Scene Stage grouping: one unambiguous
+Stage per Display. A group can be checked only after its complete listed
+membership is physically on the scanned trailer. Show group counts, expandable
+names, selected groups, and remaining groups; confirm one or several groups
+in one action. Individual scans remain available for partial groups, unreadable
+or ambiguous membership, wrong-item reconciliation and other exceptions.
+Ambiguous/unassigned Displays never contribute to a bulk confirmation.
+
+Use an explicit, reusable Container policy opt-in, initially C034 and C131; no
+assumed eligibility from a name, mixed Stage membership or a task category.
+C202 has no approved inventory and is not opted in. A future dedicated
+trailer with several groups within one Stage needs verified group
+membership before enabling its packing list. The current Setup UI lists
+groups by Stage key; do not infer that it enforces the documented physical
+access order. Reverse physical loading order for C034 is planning guidance,
+not a new automatic dispatch rule. Respect the existing Who House return
+and trailer reconfiguration prerequisite.
+
+Require an assigned Captain or Manager, the open scheduled assignment and
+current packing revision. Validate the exact displayed group membership
+against the canonical manifest at commit. Do not bulk clear an existing
+wrong-placement or removal hold; resolve those via existing individual scans.
+Record each confirmed group as an auditable GROUP_CONFIRM event with the
+whole set of actual Display IDs and explicit actor/time; do not synthesize
+individual SCAN events. The same shared check accumulates confirmed IDs
+from groups and individual scans, so previous partial work, exceptions,
+pickup release, transport and receipt remain distinct. Stale, duplicate
+or conflicting groups fail without changes. No group confirmation itself
+records a movement, ends a check, dispatches a trailer or proves storage.
+
+Test both C034 and C131 with two groups, partial pack across assigned Stages,
+selective and remaining group confirmation, a previously individually scanned
+member, duplicate/stale membership and revision, holds, ambiguous membership,
+non-opted-in Container, unauthorized actor, final check and pickup release.
+Preserve existing Setup unload behavior and individual scan paths.
+
+
+### Phase 3 scheduling and technician reporting · operator correction
+
+Successful Scheduling Board drag/drop, reschedule, unschedule and shift
+reorder must repaint immediately from committed server state, preserving
+filters, board scroll and tablet pane without a browser reload. Request
+a fresh authoritative board in the successful planning command response;
+if that read fails after commit, distinguish saved work from failed refresh,
+and use an uncached refresh without replaying the command.
+
+Expose Crew work and Technician work as visible queue choices, plus a
+Technician AM/PM row even on a day with no technician assignments. Do not
+assign technician tasks to volunteer crews. Scheduling technician work is
+optional; the progress summary must not imply that all network removals
+require an assignment.
+
+Greg clarified that network cables can be removed without scheduled work.
+Perform Work > Takedown Work > Technicians must show active reusable NETWORK
+tasks with no scheduled annual assignment, including partial reports and
+completed work on request. Record actual date, people, elapsed minutes,
+progress, notes and authenticated operator in the existing annual work
+report history. Preserve a task snapshot and optimistic report/catalog
+revision; do not invent a planned date, shift, Captain or material
+movement. Scheduled network reports use the existing assignment path.
+Other unscheduled task types (including controller packing pending its
+separate design) remain governed by existing rules. Keep direct writes
+through the existing authenticated execution-actor boundary; no new
+specialist identity or permission is inferred from a name. Board and
+Perform Work show cumulative network progress whether scheduled or not.
+
+Phase 3 operator preview finding: label the existing Setup board **Setup
+Scheduling Board**, not Plan / Schedule. Leave the schedule route and annual
+Setup behavior intact. Retain Takedown Scheduling Board as its separate tab.
+
+
+### December 30 disposable operator review · corrections for #505
+
+The browser review confirmed immediate drag/drop repaint. It exposed a real
+catalog HTTP 500: mixed numeric and null Stage keys fail Flask's sorted JSON
+serialization. Serialize Stage keys consistently and retain Stage-less Setup
+evidence under a visible "Setup records without a Stage" review, rather than
+silently dropping it. The reusable preview runner must GET both Takedown
+work and the Manager catalog against the migrated Production clone before READY.
+
+Perform Work > Takedown Work has three visible choices: Scheduled work,
+Technician Work (including the remaining unscheduled network tasks), and
+Shared trailer loading · Stage groups. Display both approved trailer identities
+and their actual Stage groups before scheduling/scan; use a linked scheduled
+packing task, scan the trailer and confirm only physically loaded groups.
+If no linked work exists, Managers can review materials of a scheduled
+PANELS task for a matching Stage; do not infer which task owns the trailer.
+Individual non-group scanning is unchanged.
+
+Distinguish "Needs material review" (missing assigned material/manifest)
+from "Packing hold" (physical mismatch, exception or invalidated check).
+For Managers provide Review materials directly on affected scheduled work.
+Show Setup evidence, current catalog and issued units; the Manager may
+explicitly select none only when no material is required. Save reusable
+materials and optionally apply them to the unstarted issued task atomically.
+Preserve assignment dates, Captain, crew, order and instructions. Check both
+catalog and plan revisions; reject the entire change when work reports,
+checks or Takedown movement evidence affect either material set. Managers
+can save reusable changes separately; existing physical evidence requires
+governed reconciliation. Missing Display destinations and non-kit units
+without a manifest still require correction in authoritative inventory and
+must not be declared packed merely to clear a warning. No assumed Igloo or
+controller inventory is created.
+
+
+### December 30 operator correction · inherit Setup material truth
+
+Greg confirmed Technician Work is reportable and the Setup Scheduling Board
+rename passes. Remaining operator blockers: material controls did not enable
+actual Takedown work and reusable task details failed to open. The attached
+operator screenshots were unavailable in the review environment; do not claim
+visual acceptance until a protected disposable review succeeds.
+
+**Data ownership is not changing.** Directus Display/Container forms maintain
+`ref.display.container_id` and the canonical identities, one relationship
+regardless of which form is used. LOR controls programming membership and
+Stage/Scene placement; reconciliation and future LOR imports must preserve
+stable Display identity and must never change its Container assignment (see the
+protected-field policy in LOR2DB/02_Reconciliation/reconciliation/LOR_Display_Reconciliation_SQL_Design.md).
+The post-Takedown #230 maintenance and LOR reconciliation review must demonstrate
+before/after preservation of existing Display IDs and Container IDs for renames,
+UUID changes and unchanged imports.
+Display, Container and Location Manager maintenance UI remains deferred until
+after Takedown, as agreed; the working Directus forms remain the maintenance
+authority. Takedown reads these existing relationships and records physical
+packing/movement evidence, not permanent inventory changes. Do not require
+the operator to recreate any Display/Container links in Takedown.
+
+The Phase 2 material query followed explicit task Display links or a single
+LOR Scene only when no explicit links existed. It omitted Stage-level group
+membership and Setup Extra Material expected-source Containers. Correct the
+projection to mirror the accepted Setup material resolver: honor the
+requires-display-material flag; retain explicit task links in addition to
+exact real Scene membership or Stage-level LOR groups; use only active
+Displays and existing support/Kit and active extra-material source links.
+Use the same Display-to-Stage projection for shared packing stops. Preserve
+ordinary Setup behavior and physical Home identity.
+
+At the initial Phase 3 snapshot, unstarted scheduled work inherits the
+corrected automatic material set with no change to schedule, Captain or
+instructions. Existing labor or physical packing/movement evidence on either
+old or corrected set protects the earlier issued set; display its difference
+for governed reconciliation. The migration is idempotent and does not replace
+an already issued Phase 3 snapshot. The reusable Material control changes only
+which existing units a Takedown task handles when a Manager deliberately
+customizes it; it is not a replacement for inventory assignment or Setup
+maintenance. The default is inherited Setup truth.
+
+The focused Material dialog must open independently of task equipment and
+prerequisites. A failing optional editor must not make task details
+inaccessible, nor erase saved values. Show an actionable failure and preserve
+the affected field. Test a Stage-only no-Scene task, a real child Scene plus an
+explicit link, no-material task, assigned extra source, unstarted snapshot
+repair, protected evidence, and opening task/material details without the
+hidden Setup resource panel. Existing technician reporting is a regression
+gate; acceptance still requires the actual Production-copy operator review.
+
+### Disposable laptop review · preserve the working Setup catalog layout
+
+Greg reported that the reusable Takedown catalog did not fit the laptop screen;
+resetting browser zoom did not help. The existing Setup catalog fits and remains
+unchanged. Reproduced in the actual Production HTML with a synthetic Stage of
+40 inherited units and long inventory labels: the old Takedown task row was
+44,006 CSS pixels wide at a 1,440-pixel viewport. Takedown had incorrectly put
+all material descriptions in the shared, non-wrapping action cell, which the
+working Setup five-column template reserves for buttons.
+
+Use the existing Setup catalog row structure: order, task, prerequisite,
+Material and action buttons. Display a bounded summary in the Material column;
+expand for the full list or use the existing Material dialog. Allow wrapping
+and a narrow-screen single content column, keep Open and Material inside the
+Stage, and contain the existing task/dialog body and Save/Cancel footer within
+the viewport. No change to Setup markup, master-data ownership, material
+projection, command semantics, database migrations or production records.
+
+Regression uses the real Production page with a synthetic large Stage, long
+names and notes, and the disposable dialog warning. It checks visible controls,
+expanded material details and bounded scrollable Material/Open dialogs at
+1440×900, 1366×768, 1024×768, 820×900 and 600×800. Reuse the existing Setup #205
+CI browser job and already-installed Chromium for this check. A new disposable
+Production-copy review is still required; no operator acceptance inferred from
+the fixture.
+
+### Phase 3 operator acceptance · dedicated trailers and task search
+
+Greg supplied the existing Container Type list: `ref.container.container_type_id=8`
+is Trailer. That stable reference identity, not a description or a new master
+classification, distinguishes a trailer from cargo on the general return
+trailer. The Lollipop Trailer C186 is approved for the same combined-storage
+Stage-group packing as C034 and C131. Existing active Displays and their unique
+LOR Stages determine group membership. C202 Magic Igloo inventory and C206 Red
+Controllers Trailer controller storage destinations remain unverified. Do not
+infer or write permanent assignments; Directus remains the master authority.
+
+Record Location → Trailer Loading opens the packing workflow directly after
+scanning the dedicated Trailer label. An authorized movement operator may
+confirm exact Stage groups or individual Displays and finish the shared check
+without a fictitious schedule or general-trailer load. A scheduled assigned
+Captain/Manager may also use the existing Perform Work Pack path; release still
+requires the existing authorized Captain/Manager action. No group observation or
+end-check is a transfer, and no dedicated trailer can be placed on the ordinary
+return trailer by this command. This supersedes the earlier requirement for an
+open scheduled assignment for *every* group observation; scheduled Pack and
+release retain their existing authorization. Numeric task searches, including
+`40` and `Task 40`, match the actual reusable task identity and hide unrelated
+Stage-less references during the search.
+
+Disposable operator review of accepted application
+`9d2357505e5fbe0930acad276e3bbe00a1a0018f`: Task 40 and Material opened;
+C240 Matrix signs correctly linked; C055 and C071 linked to Task 39; eight new
+HW floodlights genuinely lack a permanent Container. C034 showed 121 Displays
+and six groups; C131 showed seven Displays and three groups and completed
+packing verification (Captain release pending); C186 showed 19 Displays in two
+groups, 16 Candyland and three Santa's Workshop. Operator acceptance for these
+screens is PASS. The Mega Cube cord kit, Igloo inventory, controller destinations
+and existing non-Display packing inventory gaps remain separate follow-up.
+
+Release uses the existing #37 and #122 governed deployment process and the
+exact accepted application, with separately reviewed PR505 release tooling.
+No test events are promoted. The three migrations commit together; frozen
+existing business data must remain identical except for the new columns, whose
+expected initial values are checked, and the new tables, whose initial seed
+rows are validated exactly. Retain the snapshot, hash, maintenance journal,
+ONLINE proof and protected live read-only browser check.

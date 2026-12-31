@@ -8,7 +8,7 @@
 | Status | CURRENT |
 | Owner | MSB Production Database / Setup administrator |
 | Last Reviewed | 2026-11-11 |
-| Keywords | Setup, 2026 Setup, Plan / Schedule, Perform Work, Report Work, Report Correction, Pick List, Pick Delay, Captain, review, verification, reusable tasks, Display Ownership, materials, Kits |
+| Keywords | Setup, 2026 Setup, Setup Scheduling Board, Perform Work, Report Work, Report Correction, Pick List, Pick Delay, Captain, review, verification, reusable tasks, Display Ownership, materials, Kits |
 
 Use this page to find the Setup instruction for the job you are doing.
 
@@ -20,7 +20,7 @@ Open Setup:
 
 - [Report QC Problems, Repair Them, and Sign Off an Area](Report_QC_Problems_and_Repairs.md) — quick problem reporting, one-click repair claims, repair notes and the auditor’s final observed test.
 
-The real **2026 Setup Session is live**. Use **Plan / Schedule** for current annual scheduling. The 2025 Historical Verification view remains history/review evidence; do not use it as the current schedule.
+The real **2026 Setup Session is live**. Use **Setup Scheduling Board** for current annual scheduling. The 2025 Historical Verification view remains history/review evidence; do not use it as the current schedule.
 
 - [Review the Daily Setup Manager Email](Review_Setup_Manager_Email.md) — proposed Manager-only morning report; preview, no-work corrections, unfinished continuation, what to do when a report appears wrong. **Email not yet active.**
 - [Perform and Report Setup Work](Perform_and_Report_Setup_Work.md) — Captain/Production Crew field execution, Print Task, Procedure access, Report Work, partial continuation, Manager correction of mistaken reports, and Task Feedback for non-QC information corrections.

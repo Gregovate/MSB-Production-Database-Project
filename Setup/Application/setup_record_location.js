@@ -1587,9 +1587,23 @@
           session.message = code(id) + ' · ' + status + ' · scan next';
           tool.close();
         };
+        // Container Type 8 is already the trailer, not a unit being loaded
+        // onto the general return trailer. Keep packing and transfer separate.
+        const dedicated = loading && Boolean(unit.dedicated_trailer);
+        const showTrailerPacked = saved => {
+          const output = el('workshop-home');
+          const status = saved.ready ? 'Trailer ready for return' : 'Trailer packing verified · Captain release pending';
+          output.innerHTML = '<div>' + esc(code(id)) + ' · ' + esc(saved.description) +
+            '</div><strong>' + status + '</strong><div>Scan next</div>';
+          session.message = code(id) + ' · ' + status + ' · scan next';
+          tool.close();
+        };
         if (loading) {
           if (unit.received) throw new Error('Already received at Workshop. Check the unit.');
-          if (unit.trailer_loaded) return showHome(unit, true);
+          if (dedicated) {
+            title.textContent = 'Pack trailer · ' + code(id) + ' · ' + unit.description;
+            if (unit.ready || (unit.state==='CHECKED' && unit.accurate)) return showTrailerPacked(unit);
+          } else if (unit.trailer_loaded) return showHome(unit, true);
         } else if (unit.received) return showHome(unit, true);
         fields.textContent = loading ? 'Recording trailer load…' : 'Recording Workshop arrival…';
         const eventId = uuid();
@@ -1612,24 +1626,26 @@
             session.busy = close.disabled = false;
           }
         };
-        if (unit.ready) return await receive('');
+        if (unit.ready && !dedicated) return await receive('');
         if (loading) {
-          fields.innerHTML = packingNotice(unit.packing) + 'Hold for packing release. ';
+          fields.innerHTML = dedicated ? '<p>Check material placed on this trailer. No return-trailer movement is recorded.</p>' : packingNotice(unit.packing) + 'Hold for packing release. ';
           if (!unit.can_verify || !unit.expected?.length) {
-            fields.append('Set aside for packing review. Check the manifest, kit status or open issues.');
+            fields.append(dedicated&&!unit.expected?.length?'No active Display inventory recorded for this trailer. Review the existing inventory before confirming packing.':'Set aside for packing review. Check the manifest, kit status or open issues.');
             return;
           }
           close.textContent = 'Pause / Set Aside';
           fields.innerHTML += '<p>Resume saved checks or set aside for Pack. Scan any missing displays.</p>' +
             '<button type="button" class="primary" data-verify>Verify now</button>';
-          get('[data-verify]').onclick = () => {
+          const startVerification = () => {
             // Reuse the physical container scan. Save each observation separately from the load.
             const expected = new Map(unit.expected.map(d => [d.id,d.name]));
             const seen = new Set(), wrong = new Set();
-            fields.innerHTML = '<label>Scan each display · no need to tap the field' +
+            const grouped = dedicated && Boolean(unit.pack_groups?.length);
+            fields.innerHTML = '<label>'+(grouped?'Scan individual Display when needed':'Scan each display · no need to tap the field') +
               '<input data-display-scan autocomplete="off" inputmode="none" autocapitalize="off"></label>' +
-              '<strong data-count></strong><div data-wrong></div>' +
-              '<div class="td-manifest"></div><button type="button" data-load-verified class="primary" disabled>Verify and load</button>';
+              '<strong data-count></strong><div data-wrong></div><div data-trailer-groups></div>' +
+              '<div class="td-manifest"></div><button type="button" data-load-verified class="primary" disabled>' +
+              (dedicated?'Finish trailer packing':'Verify and load')+'</button>';
             const input = get('[data-display-scan]'), finish = get('[data-load-verified]');
             const queue = [];
             let saving = false;
@@ -1640,8 +1656,15 @@
                 if (!expected.has(n)) wrong.add(n);
                 else if (!unit.holds.some(h=>h.id===n)) seen.add(n);
               }
-              get('[data-count]').textContent = seen.size + ' of ' + expected.size + ' displays scanned';
-              get('.td-manifest').innerHTML = [...expected].map(([n,name]) =>
+              get('[data-count]').textContent = seen.size + ' of ' + expected.size + (grouped?' Displays confirmed packed':' displays scanned');
+              const groups = grouped ? unit.pack_groups : [];
+              const groupIds = new Set(groups.flatMap(g=>g.display_ids));
+              // Reuse the Pack Stage-group controls; all listed group members
+              // are accessible on expansion. Keep ambiguous/loose pieces separate.
+              get('[data-trailer-groups]').innerHTML = grouped ? packingGroupControls(unit,n=>seen.has(n),esc,!saving&&!wrong.size,
+                'Resolve wrong Display scans before confirming a group.') : '';
+              const individual = [...expected].filter(([n])=>!groupIds.has(n));
+              get('.td-manifest').innerHTML = (grouped&&individual.length?'<strong>Individual verification required</strong>':'') + individual.map(([n,name]) =>
                 '<div>' + (seen.has(n) ? '✓' : 'Missing') + ' · DISP:' + n + ' · ' + esc(name) + '</div>').join('');
               get('[data-wrong]').innerHTML = placementWarnings(unit,code) + [...wrong].map(n =>
                 '<p>Wrong display · DISP:' + n + ' <button type="button" data-removed="'+n+'">Physically removed</button></p>').join('');
@@ -1649,9 +1672,9 @@
               input.focus();
             }
             // Preserve scanner order. Only the server can confirm a check mark.
-            async function save(action,n) {
+            async function save(action,n,groups) {
               if (!current() || input.disabled || (session.busy && !saving)) return;
-              queue.push({action,display_id:n});
+              queue.push(action==='GROUP_CONFIRM'?{action,groups}:{action,display_id:n});
               if (saving) return;
               saving = session.busy = close.disabled = finish.disabled = true;
               error.textContent = 'Saving…';
@@ -1665,12 +1688,12 @@
                     body:JSON.stringify({...entry,season_year:year,revision:unit.revision,capture_method:captureMethod})
                   });
                   if (!current()) return;
-                  if (saved.container_id!==id || saved.revision!==unit.revision+1 ||
+                  if (saved.container_id!==id || saved.revision!==unit.revision+(entry.groups?.length||1) ||
                       JSON.stringify(saved.expected)!==JSON.stringify(unit.expected))
                     throw new Error('Packing changed.');
                   Object.assign(unit,saved);
                   paint();
-                  error.textContent = queue.length ? 'Saving…' : corrected ? 'Saved · DISP:'+entry.display_id+' checked here. Earlier placement cleared.' : duplicate ? 'Duplicate scan · counted once' : 'Saved';
+                  error.textContent = queue.length ? 'Saving…' : entry.action==='GROUP_CONFIRM'?'Saved · selected groups confirmed on this trailer':corrected ? 'Saved · DISP:'+entry.display_id+' checked here. Earlier placement cleared.' : duplicate ? 'Duplicate scan · counted once' : 'Saved';
                 }
                 saving = false;
                 paint();
@@ -1693,8 +1716,18 @@
             }
             captureDialogLabel(tool,'[data-display-scan]',accept);
             fields.onclick = e => {
-              if (session.busy || !e.target.dataset.removed) return;
-              void save('REMOVE',Number(e.target.dataset.removed));
+              if (session.busy) return;
+              if (e.target.closest('[data-select-groups]')) {
+                fields.querySelectorAll('[data-group-stage]').forEach(box=>{box.checked=true;});
+                return;
+              }
+              if (e.target.closest('[data-confirm-groups]')) {
+                const stages=new Set([...fields.querySelectorAll('[data-group-stage]:checked')].map(box=>Number(box.dataset.groupStage)));
+                const groups=(unit.pack_groups||[]).filter(g=>stages.has(g.stage_id)).map(({stage_id,display_ids})=>({stage_id,display_ids}));
+                if(!groups.length){error.textContent='Select the physically loaded Stage groups first.';return;}
+                void save('GROUP_CONFIRM',null,groups);return;
+              }
+              if(e.target.dataset.removed)void save('REMOVE',Number(e.target.dataset.removed));
             };
             if (captureMethod === 'CAMERA_SCAN') {
               const video = document.createElement('video');
@@ -1732,10 +1765,27 @@
               }
               finish.disabled = input.disabled = true;
               session.stopVideo?.();
-              void receive('', [...seen]);
+              if(!dedicated){void receive('', [...seen]);return;}
+              // End the physical trailer packing check, not a transfer.
+              session.busy=close.disabled=true;
+              void (async()=>{
+                try {
+                  const {unit:saved}=await apiJson(endpoint+'/scan',{
+                    method:'POST',headers:{'Content-Type':'application/json','X-MSB-Setup-Command':'1'},
+                    body:JSON.stringify({action:'FINISH_TRAILER_PACK',season_year:year,revision:unit.revision,capture_method:captureMethod})
+                  });
+                  if(!current())return;
+                  if(saved.container_id!==id || saved.state!=='CHECKED' || !saved.accurate || saved.revision!==unit.revision+1)
+                    throw new Error('Trailer check unconfirmed. Rescan.');
+                  showTrailerPacked(saved);
+                }catch(err){error.textContent=err.message+' Close and rescan trailer to check.';}
+                finally{session.busy=close.disabled=false;}
+              })();
             };
             paint();
           };
+          if(dedicated)startVerification();
+          else get('[data-verify]').onclick=startVerification;
           return;
         }
         // Only exceptions require a decision. Never fabricate a packing release.

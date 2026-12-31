@@ -151,7 +151,7 @@ The transient delay is also released when a requiring downstream task is schedul
 Keep these concepts separate:
 
 ```text
-Plan / Schedule
+Setup Scheduling Board
     = when and by whom the annual work is planned
 
 Rolling Pick List

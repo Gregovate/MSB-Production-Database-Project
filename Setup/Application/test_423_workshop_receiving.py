@@ -16,6 +16,7 @@ def test_receipt_guard(monkeypatch):
     monkeypatch.setattr(setup_api, 'require_reader', lambda: (None, 'crew@example.org', access))
     monkeypatch.setattr(api, 'repo', lambda: SimpleNamespace(
         save_loader_scan=lambda *args: saved.append(args) or dict(revision=4),
+        save_trailer_check=lambda *args: saved.append(args) or dict(revision=4),
         receive_workshop=lambda *args, **kwargs: saved.append(args) or dict(received=True)))
     app = Flask(__name__)
     app.register_blueprint(api.setup_movement_api)
@@ -55,8 +56,18 @@ def test_receipt_guard(monkeypatch):
     assert post(seen=[670]).status_code >= 400
     assert post().status_code == 200
     assert saved[-1] == (2026,80,'crew@example.org',3,670,'SCAN')
+    data=dict(season_year=2026,revision=3,capture_method='HID_SCAN',action='GROUP_CONFIRM',
+              groups=[dict(stage_id=5,display_ids=[7,8])])
+    assert post().status_code == 200
+    assert saved[-1] == (2026,80,'crew@example.org',3,'GROUP_CONFIRM',data['groups'])
+    assert post(groups=[dict(stage_id=5,display_ids=[7,7])]).status_code >= 400
+    assert post(task_id=42).status_code >= 400
+    assert post(capture_method='MANUAL_ENTRY').status_code >= 400
+    data.pop('groups'); data['action']='FINISH_TRAILER_PACK'
+    assert post().status_code == 200
+    assert saved[-1] == (2026,80,'crew@example.org',3,'FINISH_TRAILER_PACK',None)
     access['can_move_setup_assets']=False
-    assert post(action='REMOVE').status_code >= 400
+    assert post().status_code >= 400
 
 
 def test_workshop_scanner():
@@ -248,7 +259,10 @@ def test_transfer_guards():
 
     with pytest.raises(SetupMovementConflictError):
         load()
-    unit.update(ready=True,trailer_loaded=True)
+    unit.update(ready=True,trailer_loaded=True,dedicated_trailer=True)
+    with pytest.raises(SetupMovementConflictError,match='trailer itself'):
+        load()
+    unit['dedicated_trailer']=False
     assert load()['trailer_loaded']
     unit.update(received=True)
     with pytest.raises(SetupMovementConflictError):
@@ -290,3 +304,79 @@ def test_loader_verification_requires_current_exact_manifest():
     assert load([8,7])['trailer_loaded']
     assert conn.cursor.return_value.__enter__.return_value.execute.call_args.args[1][-1]=='TAKEDOWN | TRAILER_LOAD | 0 | VERIFIED | 7,8'
     conn.commit.assert_called_once()
+
+@pytest.mark.parametrize("cid,description",[(34,"Arch Trailer"),(131,"Antenna Trailer"),(186,"Lollipop Trailer")])
+def test_direct_trailer_loading(cid,description):
+    """A physical dedicated trailer scan opens groups, not ordinary transfer."""
+    pw=pytest.importorskip('playwright.sync_api')
+    root=Path(__file__).parent
+    writes,errors=[],[]
+    unit=dict(container_id=cid,description=description,dedicated_trailer=True,
+              seen=[],expected=[dict(id=7,name='First'),dict(id=8,name='Second'),dict(id=9,name='Loose')],
+              pack_groups=[dict(stage_id=4,stage_name='Food Collection',display_ids=[7]),
+                           dict(stage_id=25,stage_name='Racing Arches',display_ids=[8])],
+              ready=False,received=False,trailer_loaded=False,revision=0,holds=[],
+              accurate=False,can_verify=True,state='NEW',home='A')
+    def route(r):
+        url=r.request.url.split('?')[0]
+        if url.endswith('/record-location/'): return r.fulfill(path=root/'record_location.html')
+        if '/assets/' in url: return r.fulfill(path=root/url.split('/')[-1])
+        if url.endswith('/access'):
+            return r.fulfill(json={'access':dict(can_move_setup_assets=True,authenticated_email='fixture@example.org')})
+        if '/trailer/' in url:
+            if r.request.method=='POST':
+                assert url.endswith('/scan'), 'Dedicated trailer must never record a general trailer load'
+                data=r.request.post_data_json
+                assert data['revision']==unit['revision']
+                writes.append(data)
+                if data['action']=='GROUP_CONFIRM':
+                    for g in data['groups']: unit['seen'].extend(g['display_ids'])
+                    unit['revision']+=len(data['groups'])
+                    unit['state']='OPEN'
+                elif data['action']=='SCAN':
+                    unit['seen'].append(data['display_id']); unit['revision']+=1
+                elif data['action']=='FINISH_TRAILER_PACK':
+                    assert unit['accurate']
+                    unit['revision']+=1; unit['state']='CHECKED'
+                unit['accurate']=sorted(unit['seen'])==[7,8,9]
+            return r.fulfill(json=dict(manager=False,unit=unit))
+        assert r.request.method!='POST'
+        return r.fulfill(json={})
+    with pw.sync_playwright() as engine:
+        exe=os.getenv('MSB_TEST_CHROMIUM') or engine.chromium.executable_path
+        if not Path(exe).exists(): pytest.skip('Chromium unavailable')
+        browser=engine.chromium.launch(executable_path=exe)
+        page=browser.new_page(service_workers='block',viewport=dict(width=820,height=1024))
+        page.set_default_timeout(4000)
+        page.on('pageerror',lambda e:errors.append(str(e)))
+        page.route('**/*',route)
+        page.goto('https://test.invalid/setup/record-location/?season_year=2026')
+        page.click('#movement-scanner-toggle')
+        page.click('#choose-mode button[value=load]')
+        page.wait_for_selector('#running-mode')
+        def scan(code):
+            page.keyboard.type(code);page.keyboard.press('Enter')
+        scan(f'CONT:{cid}')
+        page.wait_for_selector('[data-pack-groups]')
+        assert not page.locator('[data-verify]').count()
+        assert page.locator('[data-load-verified]').is_disabled()
+        assert 'Loose' in page.inner_text('.td-manifest')
+        assert 'First' not in page.inner_text('.td-manifest')
+        page.check('[data-group-stage="4"]')
+        page.click('[data-confirm-groups]')
+        page.wait_for_selector('[data-count]:has-text("1 of 3")')
+        assert writes[0]['groups']==[dict(stage_id=4,display_ids=[7])]
+        page.click('[data-close]')
+        page.wait_for_selector('#movement-feedback:has-text("scan a Container")')
+        scan(f'CONT:{cid}')
+        page.wait_for_selector('[data-count]:has-text("1 of 3")')
+        page.click('[data-select-groups]')
+        page.click('[data-confirm-groups]')
+        page.wait_for_selector('[data-count]:has-text("2 of 3")')
+        scan('DISP:9')
+        page.wait_for_selector('[data-load-verified]:enabled')
+        page.click('[data-load-verified]')
+        page.wait_for_selector('#workshop-home:has-text("Trailer packing verified")')
+        assert [w['action'] for w in writes]==['GROUP_CONFIRM','GROUP_CONFIRM','SCAN','FINISH_TRAILER_PACK']
+        assert not errors, errors
+        browser.close()

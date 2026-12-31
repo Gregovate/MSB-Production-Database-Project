@@ -45,11 +45,13 @@ function packingStops(unit,task,tasks,confirmed,esc,code){
     t.units?.some(u=>u.container_id===unit.container_id)).map(t=>t.stage_id));
   const groups=new Map(),unknown=[];
   for(const d of unit.expected){
-    if(d.stages?.length!==1){
+    const packGroup=(unit.pack_groups||[]).find(g=>g.display_ids.includes(d.id));
+    const stages=unit.pack_groups?.length?(packGroup?[packGroup]:[]):d.stages;
+    if(stages?.length!==1){
       if(!confirmed(d.id))unknown.push('DISP:'+d.id);
       continue;
     }
-    const s=d.stages[0];
+    const s=stages[0];
     if(!groups.has(s.stage_id))groups.set(s.stage_id,{
       name:s.stage_name,here:s.stage_id===task?.stage_id,
       recorded:unit.recorded_stage_id!=null && s.stage_id===unit.recorded_stage_id,
@@ -112,6 +114,32 @@ function packingStops(unit,task,tasks,confirmed,esc,code){
     <strong style="font-size:1.15rem">${esc(title)}</strong><p>${esc(detail)}</p>${summary}${warning}</section>`};
 }
 
+// #504. The approved trailer uses the same unique Stage groups as Setup.
+// These are physical confirmations, not synthetic per-Display scans.
+function packingGroupControls(unit,confirmed,esc,enabled,disabledReason){
+  const groups=unit.pack_groups||[];
+  if(!groups.length)return '';
+  return `<section data-pack-groups style="border:2px solid #6494b0;padding:12px;margin:.6rem 0">
+    <h3>Load Stage groups · ${groups.length} groups</h3>${!enabled?'<p><strong>'+esc(disabledReason||'Scan the trailer first to enable group confirmation (assigned Captain or Manager).')+'</strong></p>':''}<p>Select only groups physically loaded in full on this trailer.
+    Expand to check the Display names. Scan loose or uncertain Displays individually.</p>
+    ${enabled?'<button type="button" class="secondary" data-select-groups>Select all remaining groups</button>':''}
+    ${groups.map(g=>{
+      const done=g.display_ids.filter(confirmed).length;
+      const blocked=(unit.holds||[]).some(h=>g.display_ids.includes(h.id));
+      const selectable=enabled&&!blocked&&done<g.display_ids.length;
+      return `<div style="padding:.4rem 0;border-bottom:1px solid currentColor">
+        <label style="display:flex;align-items:center;gap:.6rem;padding:.5rem 0">
+          ${selectable?`<input type="checkbox" style="width:24px;height:24px" data-group-stage="${g.stage_id}">`:''}
+          <strong>${esc(g.stage_name)} · ${done}/${g.display_ids.length} confirmed
+            ${done===g.display_ids.length?' · Complete':blocked?' · Individual rescan required':''}</strong>
+        </label><details><summary>Show Displays</summary>
+          ${g.display_ids.map(id=>{const d=unit.expected.find(x=>x.id===id);
+            return '<div>'+ (confirmed(id)?'✓':'Missing') +' · Display '+id+' · '+esc(d?.name||'Unknown')+'</div>';}).join('')}
+        </details></div>`;
+    }).join('')}
+    ${enabled?'<button type="button" style="min-height:56px;margin-top:.6rem" data-confirm-groups>Confirm selected groups loaded</button>':''}</section>`;
+}
+
 // #423 Shared by Perform Work and Record Location. One ordered queue per check.
 function openPackingScanner(taskId,id,session){
     const {dialog,fields,error,get,getBoard,manager,access,canWrite,esc,code,unitText,
@@ -156,7 +184,7 @@ function openPackingScanner(taskId,id,session){
       const t=getBoard().tasks.find(t=>t.task_id===taskId);
       if(!id){
         fields.innerHTML=scanInput('Scan the Container or Kit first')+hint+
-          t.units.filter(u=>u.container_id).map(u=>`<p>${code(u.container_id)} · ${esc(u.description)} · ${unitText(u)}</p>`).join('');
+          t.units.filter(u=>u.container_id).map(u=>`<p>${code(u.container_id)} · ${esc(u.description)} · ${unitText(u)}${u.pack_groups?.length?' · Load by Stage group ('+u.pack_groups.length+' groups)':''}</p>`).join('');
         get('[data-scan]').focus();
         return;
       }
@@ -175,10 +203,11 @@ function openPackingScanner(taskId,id,session){
       const editing=canWrite&&scanned&&u.state==='OPEN';
       const confirmed=d=>u.seen.includes(d)&&!(u.holds||[]).some(h=>h.id===d);
       const wrong=u.seen.filter(d=>!u.expected.some(x=>x.id===d));
+      const grouped=Boolean(u.pack_groups?.length);
       handoff=editing&&!u.kit?packingStops(u,t,getBoard().tasks,confirmed,esc,code):null;
       fields.innerHTML=`<h3>${code(id)} · ${esc(u.description)} · ${unitText(u)}</h3>
         <div data-pack-assignment>Scheduled task · ${esc(assignment)}</div>
-        ${canWrite && (!scanned||editing&&!u.kit)?scanInput(scanned?'Scan each Display':'Scan '+code(id)+' first'):''}
+        ${canWrite && (!scanned||editing&&!u.kit)?scanInput(scanned?(grouped?'Scan individual Display (optional for a complete group)':'Scan each Display'):'Scan '+code(id)+' first'):''}
         ${wrong.length?`<div role="alert" style="border:2px solid #ed9b31;padding:10px;margin:8px 0">
           ${wrong.map(d=>{
             const x=u.unexpected.find(item=>item.id===d);
@@ -191,10 +220,13 @@ function openPackingScanner(taskId,id,session){
         ${hint}
         ${handoff?handoff.html:''}
         ${handoff&&!u.accurate?`<button type="button" style="min-height:52px" data-pause>Pause · keep scans and review stops</button>`:''}
-        ${!u.kit?`<p><strong>${u.expected.filter(d=>confirmed(d.id)).length} of ${u.expected.length} Displays scanned</strong></p>`:''}
+        ${!u.kit?`<p><strong>${u.expected.filter(d=>confirmed(d.id)).length} of ${u.expected.length} Displays ${grouped?'confirmed packed':'scanned'}</strong></p>`:''}
+        ${grouped?packingGroupControls(u,confirmed,esc,editing&&authorized&&!wrong.length&&!u.issue):''}
+        ${grouped?'<details><summary>All Displays / individual checks</summary>':''}
         <div class="td-manifest">
         ${u.kit?'Captain confirms the entire repacked kit.':u.expected.map(d=>`<div>${confirmed(d.id)?'✓':'Missing'} · Display ${d.id} · ${esc(d.name)}</div>`).join('')||'<strong>Hold · No Display manifest. Manager review required.</strong>'}
         </div>
+        ${grouped?'</details>':''}
         ${editing&&!u.kit&&!wrong.length&&!u.issue&&!u.accurate&&u.expected.length&&u.expected.every(x=>u.seen.includes(x.id))?'<p>Scan the flagged display here once it is physically on this container.</p>':''}
         ${u.issue?'<strong>Hold · '+esc(u.issue)+'</strong>':''}
 
@@ -214,9 +246,9 @@ function openPackingScanner(taskId,id,session){
       get('[data-scan]')?.focus();
     }
     // Serialize keyboard-wedge scans. Never call a queued or failed scan saved.
-    async function record(op,display_id,notes){
+    async function record(op,display_id,notes,groups){
       if(!current()||!dialog.open)return;
-      queue.push({op,display_id,notes});
+      queue.push({op,display_id,notes,groups});
       if(session.busy)return;
       session.busy=true;
       get('[data-close]').disabled=true;
@@ -229,11 +261,12 @@ function openPackingScanner(taskId,id,session){
           const corrected=entry.op==='SCAN' && (u.holds||[]).some(h=>h.id===entry.display_id && h.container);
           const duplicate=entry.op==='SCAN' && u.seen.includes(entry.display_id) && !(u.holds||[]).some(h=>h.id===entry.display_id);
           error.textContent='Saving…';
-          await tdFieldSave(year,t,entry.op,{container_id:id,check_revision:u.revision,display_id:entry.display_id,notes:entry.notes});
+          await tdFieldSave(year,t,entry.op,{container_id:id,check_revision:u.revision,display_id:entry.display_id,notes:entry.notes,
+            ...(entry.groups?{groups:entry.groups}:{})});
           await load();
           if(!current())return;
           scanned=entry.op!=='REOPEN';
-          error.textContent=corrected?'Saved · DISP:'+entry.display_id+' checked here. Earlier placement cleared.':duplicate?'Duplicate scan · counted once':'Saved';
+          error.textContent=entry.op==='GROUP_CONFIRM'?'Saved · selected groups physically confirmed':corrected?'Saved · DISP:'+entry.display_id+' checked here. Earlier placement cleared.':duplicate?'Duplicate scan · counted once':'Saved';
         }
         // Keep any partial barcode if a response arrives between wedge keystrokes.
         const partial=get('[data-scan]')?.value || '';
@@ -249,6 +282,22 @@ function openPackingScanner(taskId,id,session){
     fields.onclick=e=>{
       const b=e.target.closest('button');
       if(!b||session.busy)return;
+      if(b.hasAttribute('data-select-groups')){
+        fields.querySelectorAll('[data-group-stage]').forEach(c=>{c.checked=true;});
+        return;
+      }
+      if(b.hasAttribute('data-confirm-groups')){
+        if(unconfirmed||get('[data-scan]')?.value.trim()){
+          error.textContent='Finish or verify pending scans first.';return;
+        }
+        const unit=getBoard().tasks.find(t=>t.task_id===taskId).units.find(u=>u.container_id===id);
+        const selected=new Set([...fields.querySelectorAll('[data-group-stage]:checked')].map(c=>Number(c.dataset.groupStage)));
+        const groups=(unit.pack_groups||[]).filter(g=>selected.has(g.stage_id))
+            .map(({stage_id,display_ids})=>({stage_id,display_ids}));
+        if(!groups.length){error.textContent='Select a physically loaded group first.';return;}
+        void record('GROUP_CONFIRM',null,null,groups);
+        return;
+      }
       // A move does not reopen the check. REOPEN would erase the prior scans.
       if(b.hasAttribute('data-pause')){
         if(unconfirmed || get('[data-scan]')?.value.trim()){

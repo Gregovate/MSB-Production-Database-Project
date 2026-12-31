@@ -26,13 +26,13 @@ This screen uses the real 2026 Setup schedule. It keeps the original scheduled a
 - Open [**Setup**](https://my.sheboyganlights.org/setup/).
 - Confirm the Season is **2026**.
 - Use **Perform Work** for field execution.
-- If you need to change the schedule before work starts, use **Plan / Schedule**.
+- If you need to change the schedule before work starts, use **Setup Scheduling Board**.
 
 ## October 16 Scheduling and Perform Work improvements (V0.3.84)
 
 ### Find and organize scheduled work
 
-- In **Plan / Schedule**, the workday header and **Find Scheduled Task** share a sticky heading. The visible **Setup Day number, day of week and date** update as you scroll the schedule.
+- In **Setup Scheduling Board**, the workday header and **Find Scheduled Task** share a sticky heading. The visible **Setup Day number, day of week and date** update as you scroll the schedule.
 - Each day's **Crew A, B, C** and further crew rows are identified by consistent colors across the Crew label and **AM / PM** cells, including light and dark themes. Crew colors are visual aids, not status or attendance.
 - Drag an unfinished task onto a **New Crew** drop target for the intended workday and AM/PM shift to create a crew and assign the task in one action. Confirm the resulting crew, shift, Captain and task; do not drag reported historical work as if it were unworked.
 - Existing crew Captain and planned AM/PM counts save automatically after a successful edit. A blank count is **not** the same as zero. AM and PM counts can differ; entering a planned count never rewrites actual attendance or progress.
@@ -141,7 +141,7 @@ If any actual work happened, **do not** claim no work. Report actual time and pr
 
 ## Planned volunteers versus actual people who worked (current Production)
 
-The **Plan / Schedule** AM/PM crew count is a working estimate, not an attendance report. Managers may adjust it as volunteers arrive or change crews. A count of **1** means the Captain working alone. A **blank** count means no Captain-led crew is confirmed for that shift; the named Captain may be elsewhere. Do not enter a zero to represent a blank.
+The **Setup Scheduling Board** AM/PM crew count is a working estimate, not an attendance report. Managers may adjust it as volunteers arrive or change crews. A count of **1** means the Captain working alone. A **blank** count means no Captain-led crew is confirmed for that shift; the named Captain may be elsewhere. Do not enter a zero to represent a blank.
 
 A blank **AM/PM day-crew count** does **not** erase the task or its expected duration. **The existing task-estimate requirement remains mandatory when scheduling new work:** supply expected task duration, normal task crew minimum, and effort classification in Planning Info. The separate AM/PM volunteer count may remain blank until confirmed. Planned **task-hours** describe the task's estimated elapsed time, while estimated **person-hours** also require a known day-crew count and may be marked **TBD**.
 
@@ -207,7 +207,7 @@ Once actual work has been reported against a scheduled assignment, that worked o
 
 For remaining work:
 
-1. Return to **Plan / Schedule**.
+1. Return to **Setup Scheduling Board**.
 2. Schedule the same annual task again as a new future assignment.
 3. Choose the appropriate Work Day / shift / Crew / Captain.
 4. Move or reassign that future continuation as plans change, until actual work is reported against it.
@@ -256,7 +256,7 @@ After a work report is saved:
 
 ## If Something Is Wrong
 
-- If the wrong task was scheduled and no work has been reported yet, correct the assignment in **Plan / Schedule**.
+- If the wrong task was scheduled and no work has been reported yet, correct the assignment in **Setup Scheduling Board**.
 - If the work report itself was entered incorrectly, ask a Manager to use **Correct report**.
 - If the task/procedure/material/data is wrong, use **Task Feedback**; do not invent replacement data merely to make the screen look complete.
 - If the application does not behave as described, stop before entering duplicate or guessed information.

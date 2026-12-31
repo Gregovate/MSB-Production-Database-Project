@@ -92,7 +92,7 @@
     renderEmptySearchState(
       target,
       'setup-operational-search-empty',
-      'No Plan / Schedule tasks match this search.',
+      'No Setup Scheduling Board tasks match this search.',
       visibleRows.length
     );
 

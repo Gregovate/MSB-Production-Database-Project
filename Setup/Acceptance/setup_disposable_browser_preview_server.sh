@@ -1050,6 +1050,30 @@ print("PASS: Scheduling Board 2026 disposable response, "
     exit 25
 fi
 
+# #504: exercise the catalog with real Stage-less Setup rows and the same
+# Flask JSON provider used in the browser, not just a mocked board response.
+if [[ " ${MIGRATIONS[*]} " == *" Setup/Database/423_takedown_materials.sql "* ]]; then
+    echo "--- Takedown disposable endpoint preflight ---"
+    for view in "" "&catalog=1"; do
+        if ! curl -fsS --max-time 60 "http://127.0.0.1:$PREVIEW_PORT/api/setup/scheduling-board/takedown?season_year=2026$view" |
+            sudo -u fieldwiring -H "$PYTHON" -c '
+import json, sys
+b = json.load(sys.stdin)["board"]
+assert b["session"]["season_year"] == 2026 and isinstance(b["tasks"], list)
+assert {34, 131, 186}.issubset({t["container_id"] for t in b["group_trailers"]})
+if sys.argv[1]:
+    assert b["material_catalog_loaded"] and isinstance(b["material_options"], list)
+    print("PASS: Takedown catalog, " + str(len(b["material_options"])) + " material options")
+else:
+    print("PASS: Takedown work, " + str(len(b["tasks"])) + " tasks; Arch/Antenna/Lollipop trailer controls")
+' "$view"; then
+            echo "FAIL: Takedown disposable API failed before operator browser review"
+            tail -n 75 "$PREVIEW_LOG" || true
+            exit 25
+        fi
+    done
+fi
+
 # #205 review must render the actual no-send endpoint on this isolated clone.
 if [[ " ${VALIDATIONS[*]} " == *" Setup/Acceptance/setup_205_manager_brief_readonly_validation.sql "* ]]; then
     echo "--- Manager no-send preview disposable endpoint preflight ---"

@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 import psycopg2
-from flask import Blueprint, Response, jsonify, request
+from flask import Blueprint, Response, current_app, jsonify, request
 
 from setup_api import (
     SetupAuthenticationError,
@@ -593,7 +593,10 @@ def scheduling_board_database_error(exc: psycopg2.Error) -> tuple[Response, int]
 @setup_scheduling_board_api.get("/api/setup/scheduling-board/takedown")
 def takedown_planning_read():
     require_reader()
-    response = jsonify(board=repo().takedown_board(required_year()))
+    catalog = request.args.get("catalog") == "1"
+    if catalog:
+        require_manager()
+    response = jsonify(board=repo().takedown_board(required_year(), catalog=catalog))
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -604,13 +607,26 @@ def takedown_planning_save():
     _, email, _ = require_manager()
     data = json_body()
     if data.get("operation") != "TAKEDOWN" or data.get("action") not in (
-            "INITIALIZE", "OVERRIDE", "CANCEL_OVERRIDE", "NETWORK_ALL", "CONTROLLERS", "PAIR", "CREATE", "EDIT", "SCHEDULE", "UNSCHEDULE", "REORDER", "CATALOG_ORDER", "PREREQUISITES"):
+            "INITIALIZE", "OVERRIDE", "CANCEL_OVERRIDE", "NETWORK_ALL", "CONTROLLERS", "PAIR", "CREATE", "EDIT", "SCHEDULE", "UNSCHEDULE", "REORDER", "CATALOG_ORDER", "PREREQUISITES", "REVIEW_MATERIALS"):
         raise SetupCommandError("Choose a Takedown planning action")
     year = required_int(data.get("season_year"), "season_year")
     if data["action"] in ("CREATE", "EDIT") and not str(data.get("task_name") or "").strip():
         raise SetupCommandError("Enter a task name")
-    repo().plan_takedown(email,year,data)
-    return jsonify(saved=True)
+    # A board save can request the committed projection in the same response.
+    # A read failure after a successful commit must never be reported as a failed save.
+    return_board = data.pop("return_board", False) is True
+    repository = repo()
+    repository.plan_takedown(email,year,data)
+    payload = {"saved": True}
+    if return_board:
+        try:
+            payload["board"] = repository.takedown_board(year)
+        except Exception:
+            current_app.logger.exception("Takedown saved; board projection unavailable")
+            payload["board_refresh_error"] = True
+    response = jsonify(payload)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 @setup_scheduling_board_api.get("/api/setup/scheduling-board/takedown/materials")
 def takedown_materials_read():
@@ -631,7 +647,7 @@ def takedown_field_save():
     data = json_body()
     action = data.get("action")
     if data.get("operation") != "TAKEDOWN" or action not in (
-        "STAFF","REPORT","BEGIN_CHECK","SCAN","KIT","ISSUE","RESOLVE","REMOVE","END_CHECK","READY","REOPEN"
+        "STAFF","REPORT","REPORT_UNSCHEDULED_NETWORK","BEGIN_CHECK","SCAN","GROUP_CONFIRM","KIT","ISSUE","RESOLVE","REMOVE","END_CHECK","READY","REOPEN"
     ):
         raise SetupCommandError("Choose a Takedown field action")
     _, email, _ = require_manager() if action == "STAFF" else require_reader()

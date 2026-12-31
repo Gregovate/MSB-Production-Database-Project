@@ -14,8 +14,8 @@ def _read(name: str) -> str:
 
 def test_changed_scheduling_scripts_have_fresh_browser_asset_pins():
     html = _read("production.html")
-    assert "setup_next_pass.js?v=2026-12-30.146" in html
-    assert "setup_scheduling_board.js?v=2026-12-30.146.7" in html
+    assert "setup_next_pass.js?v=2026-12-30.147" in html
+    assert "setup_scheduling_board.js?v=2026-12-30.147" in html
 
 
 def test_board_workload_banner_stays_inside_shift_cell():

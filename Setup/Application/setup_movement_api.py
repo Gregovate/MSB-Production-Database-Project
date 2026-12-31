@@ -561,6 +561,28 @@ def api_loader_scan(cid):
     require_setup_command()
     _, email, _ = require_movement_operator()
     data = json_body()
+    action = data.get("action")
+    if action in ("GROUP_CONFIRM", "FINISH_TRAILER_PACK"):
+        # Only scanner-context movement operators may use this dedicated
+        # trailer check; the database separately validates canonical groups.
+        keys = {"season_year", "revision", "action", "capture_method"}
+        groups = None
+        if action == "GROUP_CONFIRM":
+            keys.add("groups")
+            groups = data.get("groups")
+            if (not isinstance(groups, list) or not 1 <= len(groups) <= 100 or
+                    any(not isinstance(g, dict) or set(g) != {"stage_id", "display_ids"}
+                        or type(g["stage_id"]) is not int or not 0 < g["stage_id"] <= 2147483647
+                        or not isinstance(g["display_ids"], list) or not g["display_ids"]
+                        or any(type(d) is not int or not 0 < d <= 2147483647 for d in g["display_ids"])
+                        or len(set(g["display_ids"])) != len(g["display_ids"]) for g in groups)
+                    or len({g["stage_id"] for g in groups}) != len(groups)):
+                raise SetupCommandError("Select complete Stage groups once.")
+        if (set(data) != keys or data["capture_method"] not in ("HID_SCAN", "CAMERA_SCAN")
+                or any(type(data[k]) is not int or not 0 <= data[k] <= 2147483647 for k in ("season_year", "revision"))
+                or not data["season_year"] or not 0 < cid <= 2147483647):
+            raise SetupCommandError("Check the trailer and packing revision.")
+        return jsonify(unit=repo().save_trailer_check(data["season_year"], cid, email, data["revision"], action, groups))
     if (set(data) != {"season_year", "revision", "display_id", "action", "capture_method"}
             or data["capture_method"] not in ("HID_SCAN", "CAMERA_SCAN")
             or data["action"] not in ("SCAN", "REMOVE")
