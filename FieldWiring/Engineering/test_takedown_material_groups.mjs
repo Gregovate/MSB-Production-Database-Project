@@ -30,23 +30,45 @@ try{
    CREATE TABLE ops.setup_session_task(setup_session_id bigint,setup_task_id bigint,included_flag boolean);
    CREATE TABLE ref.setup_task_display(setup_task_id bigint,display_id bigint);
    CREATE TABLE ref.setup_task_container_support(setup_task_id bigint,container_id integer);
+   ALTER TABLE ref.lor_scene ADD COLUMN scene_name text;
+   CREATE TABLE ref.setup_extra_material(setup_extra_material_id bigint PRIMARY KEY,active_flag boolean);
+   CREATE TABLE ref.setup_task_extra_material(setup_task_extra_material_id bigint PRIMARY KEY,setup_task_id bigint,setup_extra_material_id bigint,active_flag boolean);
+   CREATE TABLE ref.setup_task_extra_material_source(setup_task_extra_material_id bigint,container_id integer,active_flag boolean);
    CREATE TABLE ref.setup_resource(setup_resource_id bigint PRIMARY KEY,resource_name text,display_order integer,active_flag boolean);
    INSERT INTO ref.stage VALUES(25,'25','Racing Arches'),(4,'04','Food Collection'),(26,'26','Magic Igloo'),(40,'40','Antenna fixture A'),(41,'41','Antenna fixture B');
    INSERT INTO ref.container VALUES(34,1,'HOME34','Arch Trailer'),(131,1,'HOME131','Antenna Trailer'),(202,1,'HOME202','Magic Igloo Trailer'),(71,2,'HOME71','Kit');
    INSERT INTO ref.display VALUES(101,34,1,'Race A'),(102,34,1,'Race B'),(103,34,1,'Food A'),
      (108,34,1,'Race C'),(104,34,1,'Unassigned'),(105,34,1,'Ambiguous'),(106,34,2,'Retired'),(107,202,1,'Igloo skin fixture'),(111,131,1,'Fixture A'),(112,131,1,'Fixture B'),(113,131,1,'Fixture C');
-   INSERT INTO ref.lor_scene VALUES(25,25),(4,4),(26,26),(40,40),(41,41);
+   INSERT INTO ref.lor_scene VALUES(25,25,'25-Racing Arches-RA'),(4,4,'04-Food Collection-FC'),(26,26,'26-Magic Igloo-MI'),(40,40,'40-Antenna-AF'),(41,41,'41-Antenna-BF');
    INSERT INTO ref.lor_scene_display VALUES(25,101),(25,102),(25,108),(4,103),(25,105),(4,105),(25,106),(26,107),(40,111),(40,112),(41,113);
    INSERT INTO ref.setup_task VALUES(36,'Race work',25,25,true,true),(37,'Food work',4,4,true,true),(38,'Igloo work',26,26,true,true),(40,'Antenna fixture A',40,40,true,true),(41,'Antenna fixture B',41,41,true,true);
    INSERT INTO ops.setup_session_task VALUES(2,36,true),(2,37,true),(2,38,true),(2,40,true),(2,41,true);
    INSERT INTO ref.setup_task_container_support VALUES(38,71);
    INSERT INTO ref.setup_task_display VALUES(36,101),(36,102),(36,108),(37,103),(38,107),(40,111),(40,112),(41,113);
+   -- Real Setup Stage-only material, real child Scene, explicit additive link,
+   -- and extra material source. None of these are manual Takedown assignments.
+   INSERT INTO ref.stage VALUES(42,'42','Stage-only fixture'),(43,'43','Protected fixture');
+   INSERT INTO ref.container VALUES(701,1,'HOME701','Stage-level panel box'),(702,1,'HOME702','Scene panel box'),
+     (703,1,'HOME703','Explicit panel box'),(704,2,'HOME704','Extra material kit'),(705,1,'HOME705','Protected panel box'),(706,1,'HOME706','Not-required panel box');
+   INSERT INTO ref.display VALUES(501,701,1,'Stage-only panel'),(502,702,1,'Child Scene panel'),
+     (503,703,1,'Explicit panel'),(505,705,1,'Protected panel'),(506,706,1,'Not-required panel');
+   INSERT INTO ref.lor_scene VALUES(42,42,'42-Stage-only-ST'),(420,42,'42-Child Scene'),(43,43,'43-Protected-PF');
+   INSERT INTO ref.lor_scene_display VALUES(42,501),(420,502),(43,505);
+   INSERT INTO ref.setup_task VALUES(42,'Stage-only work',42,NULL,true,true),
+     (420,'Child Scene work',42,420,true,true),(43,'Protected Stage-only work',43,NULL,true,true),
+     (421,'No display material',42,420,true,false);
+   INSERT INTO ops.setup_session_task VALUES(2,42,true),(2,420,true),(2,43,true),(2,421,true);
+   INSERT INTO ref.setup_task_display VALUES(420,503),(421,506);
+   INSERT INTO ref.setup_extra_material VALUES(501,true);
+   INSERT INTO ref.setup_task_extra_material VALUES(501,42,501,true);
+   INSERT INTO ref.setup_task_extra_material_source VALUES(501,704,true),(501,705,false);
+
   `);
   await sql('Setup/Database/423_takedown_planning.sql');
   await sql('Setup/Database/423_takedown_loader_progress.sql');
   await sql('Setup/Database/423_takedown_catalog.sql');
   const plan=d=>command('plan_takedown',d);
-  for(const stage_id of [25,4,26,40,41])await plan({action:'PAIR',stage_id});
+  for(const stage_id of [25,4,26,40,41,42,43])await plan({action:'PAIR',stage_id});
   await plan({action:'CREATE',stage_id:26,task_name:'Store frame'});
   const task=async(stage,phase)=>(await q('SELECT * FROM ref.takedown_task WHERE stage_id=$1 AND phase=$2',[stage,phase]))[0];
   const race=await task(25,'PANELS'),food=await task(4,'PANELS'),igloo=await task(26,'OTHER');
@@ -58,10 +80,34 @@ try{
   await schedule(race,'plan_takedown_resources');
   const required=async(t,view='takedown_required')=>(await q('SELECT container_id FROM ops.'+view+' WHERE setup_session_id=2 AND task_id=$1 ORDER BY container_id',[t.task_id])).map(x=>x.container_id);
   assert.deepEqual(await required(race),[34]);
-  // The migration preserves issued demand and existing plan revisions.
+  const stageOnly=await task(42,'PANELS'),stageKit=await task(42,'CORDS'),protectedTask=await task(43,'PANELS');
+  await schedule(stageOnly,'plan_takedown_resources');
+  await schedule(stageKit,'plan_takedown_resources');
+  await schedule(protectedTask,'plan_takedown_resources');
+  const priorStage=await q('SELECT revision,work_date,shift,captain_person_id FROM ops.takedown_plan WHERE setup_session_id=2 AND task_id=$1',[stageOnly.task_id]);
+  // The former query cannot resolve the Stage-only panel or extra source.
+  assert.deepEqual(await required(stageOnly),[703,706]); // old resolver suppressed the real Scene and leaked unchecked material
+  assert.deepEqual(await required(stageKit),[]);
+  assert.deepEqual(await required(protectedTask),[]);
+  // Do not rewrite a protected pre-existing issued scope.
+  await db.exec(`INSERT INTO ops.takedown_check(setup_session_id,container_id) VALUES(2,705)`);
+  // The migration derives the corrected Setup materials for unstarted work.
+  const canonicalHomes=await q('SELECT display_id,container_id FROM ref.display ORDER BY display_id');
   await sql('Setup/Database/423_takedown_materials.sql');
   await sql('Setup/Database/423_takedown_group_pack.sql');
   assert.deepEqual(await required(race),[34]);
+  assert.deepEqual(await required(stageOnly,'takedown_catalog_required'),[701,702,703]);
+  assert.deepEqual(await required(stageKit,'takedown_catalog_required'),[704]);
+  // The unstarted Stage panels and kit inherit without a manual reschedule.
+  assert.deepEqual(await required(stageOnly),[701,702,703]);
+  assert.deepEqual(await required(stageKit),[704]);
+  assert.deepEqual(await q('SELECT display_id,container_id FROM ref.display ORDER BY display_id'),canonicalHomes);
+  assert.deepEqual(await required(protectedTask),[]);
+  assert.deepEqual(await required(protectedTask,'takedown_catalog_required'),[705]);
+  assert.deepEqual(await q('SELECT revision,work_date,shift,captain_person_id FROM ops.takedown_plan WHERE setup_session_id=2 AND task_id=$1',[stageOnly.task_id]),priorStage);
+  assert.deepEqual((await q('SELECT display_id FROM ops.takedown_display_stages WHERE setup_session_id=2 AND stage_id=42 ORDER BY display_id')).map(x=>Number(x.display_id)),[501,502,503]);
+  await db.exec(`DELETE FROM ops.takedown_check WHERE setup_session_id=2 AND container_id=705`); // synthetic fixture only
+
   const edit=async(t,material_ids,email='manager@example.invalid')=>command('plan_takedown_materials',{
     action:'EDIT',task_id:t.task_id,stage_id:t.stage_id,revision:t.revision,task_name:t.task_name,
     instructions:'',equipment:'',active:true,material_ids},email);

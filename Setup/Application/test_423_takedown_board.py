@@ -149,10 +149,16 @@ def test_board_browser():
                 elif data["action"] == "REVIEW_MATERIALS":
                     from setup_scheduling_board_repository import takedown_completion
                     t=next(t for t in tasks if t["task_id"]==data["task_id"])
-                    assert data["apply_issued"] and data["revision"]==t["revision"]
+                    assert data["revision"]==t["revision"]
                     assert data["plan_revision"]==t["plan_revision"]
-                    t.update(material_explicit=True,issued_material_explicit=True,catalog_units=[],units=[])
-                    takedown_completion(t)
+                    selected=data["material_ids"]
+                    t["material_explicit"]=selected is not None
+                    t["catalog_units"]=(t.get("automatic_units",[]) if selected is None else
+                                        [u for u in inventory if u["container_id"] in selected])
+                    if data["apply_issued"]:
+                        assert t.get("scheduled")
+                        t.update(issued_material_explicit=t["material_explicit"],units=t["catalog_units"])
+                        takedown_completion(t)
                 elif data["action"] == "PREREQUISITES":
                     t=next(t for t in tasks if t["task_id"]==data["task_id"])
                     assert data["revision"]==t["revision"]
@@ -223,9 +229,27 @@ def test_board_browser():
         p.wait_for_selector('#td-resource-save:enabled')
         assert p.input_value('#td-resource-quantity')=='2'
         p.keyboard.press('Escape')
+        # Task details remain usable even if the hidden Setup details panel
+        # was not initialized or was removed by navigation.
+        p.evaluate("""() => {
+            window.detachedSetupSections=['setup-resource-section','detail-dependencies'].map(id=>{
+                const node=document.getElementById(id);
+                if(!node)return null;
+                const anchor=document.createComment(id);
+                node.before(anchor);node.remove();return {node,anchor};
+            });
+        }""")
+        p.click('#td-catalog-view [data-td="EDIT"][data-key="2"]')
+        p.wait_for_selector('dialog[open] [data-materials]')
+        assert p.is_visible('dialog[open] [name="task_name"]')
+        assert p.is_visible('dialog[open] #td-resource-select')
+        p.keyboard.press('Escape')
+        p.evaluate("window.detachedSetupSections.filter(Boolean).forEach(({node,anchor})=>anchor.replaceWith(node))")
         # Manager edits physical material independent of resource and phase.
         assert 'material_ids' not in writes[-1]
         p.click('#td-catalog-view [data-td="MATERIAL"][data-key="2"]')
+        assert not p.locator('dialog[open] [data-equipment]').count()
+        assert 'Inherited from Setup' in p.inner_text('dialog[open] [data-issued]')
         p.check('dialog[open] [data-custom]')
         p.click('dialog[open] [data-material-remove="80"]')
         p.fill('dialog[open] [data-material-search]','C202')

@@ -5202,7 +5202,6 @@ async function board205LoadTakedown(view, restore=false, committedBoard=null, sa
     const t = selected || (action==='HERE'?{stage_id:Number(b.dataset.key)}:data.tasks.find(row=>row.task_id===Number(b.dataset.key)) || {});
     if(action==='HERE') action='CREATE';
     const materialOnly=action==='MATERIAL';
-    if(materialOnly)action='EDIT';
     const save = form.querySelector('[type=submit]');
     const message = form.querySelector('[role=alert]');
     const assigned = t.scheduled;
@@ -5212,6 +5211,40 @@ async function board205LoadTakedown(view, restore=false, committedBoard=null, sa
     const verb=b?.textContent || (t.scheduled?'Reschedule':'Schedule');
     dialog.querySelector('h2').textContent = t.task_id ? verb+' · '+t.stage_name+' · '+taskLabel(t) : verb;
     if(action==='SCHEDULE')save.textContent='Save Task '+t.task_id;
+    if(materialOnly){
+      // A Material action is a focused edit, independent of the Equipment
+      // or prerequisite widgets. Never require the user to reopen Setup.
+      form.querySelector('[data-fields]').innerHTML=
+        tdStageMaterialReview({stage_id:t.stage_id},data,esc)+
+        '<fieldset data-materials><legend>Materials from Setup</legend></fieldset>'+
+        (t.scheduled?'<label><input type="checkbox" data-apply-issued checked> Apply to this unstarted scheduled task</label>':'');
+      form.onsubmit=e=>e.preventDefault();
+      if(!dialog.open)dialog.showModal();
+      try{
+        const materials=tdMaterialEditor(form,t,data,esc,'REVIEW_MATERIALS');
+        form.onsubmit=async e=>{
+          e.preventDefault();
+          if(!current()||save.disabled)return;
+          const selected=materials();
+          const material_ids=selected===undefined?(t.material_explicit?(t.catalog_units||[]).filter(u=>u.container_id!=null).map(u=>u.container_id):null):selected;
+          save.disabled=true;
+          try{
+            await api(endpoint,commandOptions('POST',{
+              operation:'TAKEDOWN',season_year:year,action:'REVIEW_MATERIALS',task_id:t.task_id,
+              revision:t.revision,plan_revision:t.plan_revision,material_ids,
+              apply_issued:Boolean(form.querySelector('[data-apply-issued]')?.checked)
+            }));
+            dialog.close();
+            if(current())await board205LoadTakedown(view,true,null,'Material assignment saved.');
+          }catch(err){message.textContent=err.message;save.disabled=false;}
+        };
+      }catch(err){
+        console.error('Takedown material editor failed',err);
+        message.textContent='Could not initialize the material editor: '+err.message;
+        save.disabled=true;
+      }
+      return;
+    }
     const stageField = `<label>Stage<select required name="stage_id"><option value="">Choose Stage</option>
       ${options(data.stages,'stage_id','stage_name',t.stage_id || stage.value)}</select></label>`;
     const fields = action === 'INITIALIZE' ? '<p>Save '+missing+' missing reusable tasks across all Stages, including those outside this filter? Existing edits and schedules will be kept. No dates or crews will be assigned.</p>' :
@@ -5243,9 +5276,21 @@ async function board205LoadTakedown(view, restore=false, committedBoard=null, sa
        ${tdTimeFields(t.minutes)}</div>
        ${action==='EDIT' ? `<label><input type="checkbox" name="active" ${t.active ? 'checked' : ''}> Active for future scheduling</label>` : ''}`;
     form.querySelector('[data-fields]').innerHTML = fields;
-    const dependencies=form.querySelector('[data-prerequisites]')?tdPrerequisiteEditor(form,t,data.tasks,esc,action):null;
-    const equipment=form.querySelector('[data-equipment]')?tdResourceEditor(form,t,esc):null;
-    const materials=form.querySelector('[data-materials]')?tdMaterialEditor(form,t,data,esc,action):null;
+    // Render task details even if one auxiliary widget fails. Failed widgets
+    // are left untouched on save, rather than silently removing assignments.
+    const initSection=(selector,initialize,fallback)=>{
+      const section=form.querySelector(selector);
+      if(!section)return null;
+      try{return initialize();}
+      catch(err){
+        console.error('Takedown task editor '+selector,err);
+        section.innerHTML='<p role="alert">Editor unavailable; existing values will be preserved. '+esc(err.message)+'</p>'+fallback;
+        return null;
+      }
+    };
+    const dependencies=initSection('[data-prerequisites]',()=>tdPrerequisiteEditor(form,t,data.tasks,esc,action),esc(tdRequires(t)));
+    const equipment=initSection('[data-equipment]',()=>tdResourceEditor(form,t,esc),esc(tdEquipment(t)));
+    const materials=initSection('[data-materials]',()=>tdMaterialEditor(form,t,data,esc,action),esc(tdMaterialText(t.catalog_units||[])));
     if (t.staffing_class === 'TECHNICIAN') {
       // A Captain is not a proxy for a specialist. Preserve the separate work lane.
       form.elements.captain_person_id?.closest('label').remove();
@@ -5298,7 +5343,6 @@ async function board205LoadTakedown(view, restore=false, committedBoard=null, sa
     };
     if(!dialog.open) dialog.showModal();
     else form.elements.work_date?.focus();
-    if(materialOnly)form.querySelector('[data-materials]')?.scrollIntoView({block:'start'});
   }
 }
 
@@ -5413,8 +5457,8 @@ function tdMaterialEditor(form,task,data,esc,action){
   let selected=existing.filter(u=>u.container_id!=null).map(u=>u.container_id);
   let explicit=action!=='CREATE'&&Boolean(task.material_explicit);
   let changed=false;
-  host.innerHTML=`<p class="hint">Choose physical units for this reusable task. This does not change Setup or record packing.</p>
-    <label><input type="checkbox" data-custom ${explicit?'checked':''}> Select materials explicitly (uncheck for automatic defaults)</label>
+  host.innerHTML=`<p class="hint">Automatic assignments reuse the existing Setup material relationships. Customize only which existing units this Takedown task handles; this never changes a Display's assigned Container or a Kit's inventory.</p>
+    <label><input type="checkbox" data-custom ${explicit?'checked':''}> Customize task materials (uncheck to use Setup assignments)</label>
     <div data-issued></div><div data-selected></div>
     <div data-material-picker><label>Find Kit or Container<input type="search" data-material-search placeholder="Container ID or description"></label>
     <label>Material<select data-material-options></select></label><button type="button" data-material-add class="secondary">Add material</button></div>`;
@@ -5426,9 +5470,9 @@ function tdMaterialEditor(form,task,data,esc,action){
     host.querySelector('[data-selected]').innerHTML=list.length?list.map(u=>
       '<div class="task-meta">'+esc(tdMaterialLabel(u))+(!u.kit&&u.has_manifest===false?' · No active Display manifest':'')+
       (explicit&&u.container_id!=null?' <button type="button" class="small secondary" data-material-remove="'+u.container_id+'">Remove</button>':'')+'</div>').join(''):
-      '<p>'+ (explicit?'Explicitly no materials':'No automatic material assignment. Review Stage links.') +'</p>';
+      '<p>'+ (explicit?'Explicitly no materials':'No material found in the existing Setup assignments. Review Stage links.') +'</p>';
     if(automatic.some(u=>u.container_id==null)&&explicit)host.querySelector('[data-selected]').insertAdjacentHTML('beforeend','<p class="td-specialist">Missing Display Container remains a packing hold.</p>');
-    host.querySelector('[data-issued]').textContent=task.scheduled?'Issued materials: '+tdMaterialText(task.units||[])+'. Apply catalog changes to unstarted issued work using Review materials, or when rescheduling. Existing physical evidence is protected.':'';
+    host.querySelector('[data-issued]').textContent=(explicit?'Custom task assignment.':'Inherited from Setup.')+(task.scheduled?' Issued materials: '+tdMaterialText(task.units||[])+'. Existing physical evidence is protected.':'');
     const q=search.value.trim().toLowerCase();
     const matches=options.filter(u=>!selected.includes(u.container_id)&&tdMaterialLabel(u).toLowerCase().includes(q));
     select.innerHTML=matches.map(u=>'<option value="'+u.container_id+'">'+esc(tdMaterialLabel(u))+'</option>').join('');
@@ -5484,7 +5528,16 @@ async function tdManageResources(refresh){
 
 function tdResourceEditor(form,task){
   const host=form.querySelector('[data-equipment]');
-  const picker=ensureSetupResourceSection().querySelector('.resource-existing-block').cloneNode(true);
+  const source=ensureSetupResourceSection()?.querySelector('.resource-existing-block');
+  // The Setup resource section can be absent after lazy navigation. Use the
+  // same picker controls on a detached local element; do not block the task.
+  const picker=source?source.cloneNode(true):document.createElement('section');
+  if(!source)picker.innerHTML=`<label>Find existing resource<input id="setup-resource-search" type="search"></label>
+    <span id="setup-resource-search-count"></span><label>Resource<select id="setup-resource-select"></select></label>
+    <label>Quantity<input id="setup-resource-quantity" type="number" min="1" value="1"></label>
+    <label>Requirement<select id="setup-resource-requirement"><option value="REQUIRED">Required</option><option value="PREFERRED">Preferred</option></select></label>
+    <label>Notes<input id="setup-resource-notes"></label><div id="setup-resource-selection-state"></div>
+    <button type="button" id="setup-resource-save">Add Resource to Task</button>`;
   const list=document.createElement('div');
   list.className='resource-list';
   host.append(list,picker);

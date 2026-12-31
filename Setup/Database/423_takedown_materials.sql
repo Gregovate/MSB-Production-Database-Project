@@ -20,22 +20,62 @@ CREATE TABLE IF NOT EXISTS ops.takedown_plan_material (
 REVOKE ALL ON ref.takedown_task_material,ops.takedown_plan_material FROM PUBLIC;
 GRANT SELECT ON ops.takedown_plan_material TO fieldwiring_app;
 
--- Stage evidence remains available even if no Takedown task owns a linked unit.
+-- Resolve exactly the same Display material authority as Setup #206:
+-- explicit task Display relationships PLUS real Scene membership or the
+-- Stage-level LOR group union. A null Scene does not mean no materials.
+-- The reusable Setup field_context owns material scope; the selected annual
+-- session only determines which Setup tasks were included. Never change Home.
+CREATE OR REPLACE VIEW ops.takedown_setup_display_scope AS
+WITH source AS (
+ SELECT a.setup_session_id,t.stage_id,t.setup_task_id,t.lor_scene_id,
+        t.requires_display_material,
+        (btrim(coalesce(ls.scene_name,'')) ~ '^[0-9]{2}[A-Za-z]?-.+$'
+         AND btrim(coalesce(ls.scene_name,'')) !~ '-[A-Za-z]{2}$') AS real_scene
+ FROM ref.setup_task t JOIN ops.setup_session_task a USING(setup_task_id)
+ LEFT JOIN ref.lor_scene ls ON ls.lor_scene_id=t.lor_scene_id
+ WHERE a.included_flag AND t.active_flag
+), display_tasks AS (
+ SELECT * FROM source WHERE requires_display_material AND stage_id IS NOT NULL
+), displays AS (
+ SELECT s.setup_session_id,s.stage_id,d.display_id FROM display_tasks s
+ JOIN ref.setup_task_display d USING(setup_task_id)
+ UNION
+ SELECT s.setup_session_id,s.stage_id,d.display_id FROM display_tasks s
+ JOIN ref.lor_scene_display d USING(lor_scene_id) WHERE s.real_scene
+ UNION
+ SELECT s.setup_session_id,s.stage_id,d.display_id FROM display_tasks s
+ JOIN ref.lor_scene ls ON ls.stage_id=s.stage_id
+ JOIN ref.lor_scene_display d ON d.lor_scene_id=ls.lor_scene_id
+ WHERE NOT s.real_scene
+ AND NOT (btrim(coalesce(ls.scene_name,'')) ~ '^[0-9]{2}[A-Za-z]?-.+$'
+          AND btrim(coalesce(ls.scene_name,'')) !~ '-[A-Za-z]{2}$')
+)
+SELECT DISTINCT a.setup_session_id,a.stage_id,a.display_id,d.container_id
+FROM displays a JOIN ref.display d USING(display_id)
+JOIN ref.display_status st USING(display_status_id) WHERE upper(st.display_status_name)='ACTIVE';
+
+-- Same source for routes, material controls and issued physical requirements.
+CREATE OR REPLACE VIEW ops.takedown_display_stages AS
+SELECT DISTINCT a.setup_session_id,a.display_id,s.stage_id,s.stage_name
+FROM ops.takedown_setup_display_scope a JOIN ref.stage s USING(stage_id);
+
 CREATE OR REPLACE VIEW ops.takedown_stage_material AS
 WITH source AS (
- SELECT a.setup_session_id,t.stage_id,t.setup_task_id,t.lor_scene_id
+ SELECT a.setup_session_id,t.stage_id,t.setup_task_id
  FROM ref.setup_task t JOIN ops.setup_session_task a USING(setup_task_id)
  WHERE a.included_flag AND t.active_flag
-), displays AS (
- SELECT s.setup_session_id,s.stage_id,d.display_id FROM source s JOIN ref.setup_task_display d USING(setup_task_id)
- UNION
- SELECT s.setup_session_id,s.stage_id,d.display_id FROM source s JOIN ref.lor_scene_display d USING(lor_scene_id)
- WHERE NOT EXISTS(SELECT FROM ref.setup_task_display x WHERE x.setup_task_id=s.setup_task_id)
 )
-SELECT s.setup_session_id,s.stage_id,k.container_id FROM source s JOIN ref.setup_task_container_support k USING(setup_task_id)
+SELECT s.setup_session_id,s.stage_id,k.container_id FROM source s
+JOIN ref.setup_task_container_support k USING(setup_task_id)
 UNION
-SELECT a.setup_session_id,a.stage_id,d.container_id FROM displays a JOIN ref.display d USING(display_id)
-JOIN ref.display_status st USING(display_status_id) WHERE upper(st.display_status_name)='ACTIVE';
+SELECT a.setup_session_id,a.stage_id,a.container_id FROM ops.takedown_setup_display_scope a
+UNION
+-- Reuse actual active expected-source Containers already assigned in Setup.
+SELECT s.setup_session_id,s.stage_id,src.container_id::integer FROM source s
+JOIN ref.setup_task_extra_material tm USING(setup_task_id)
+JOIN ref.setup_extra_material m USING(setup_extra_material_id)
+JOIN ref.setup_task_extra_material_source src USING(setup_task_extra_material_id)
+WHERE tm.active_flag AND m.active_flag AND src.active_flag AND src.container_id IS NOT NULL;
 
 CREATE OR REPLACE VIEW ops.takedown_catalog_required AS
 SELECT l.setup_session_id,t.task_id,l.container_id
@@ -48,15 +88,29 @@ SELECT s.setup_session_id,t.task_id,m.container_id
 FROM ref.takedown_task t JOIN ref.takedown_task_material m USING(task_id)
 CROSS JOIN ops.setup_session s WHERE t.material_explicit;
 
--- Backfill precisely the pre-existing effective requirements, once. Do not
--- recreate or update any annual plan, saved pack check, or movement.
-INSERT INTO ops.takedown_plan_material
-SELECT p.setup_session_id,p.task_id,
+-- Correct the old narrower Stage resolver when issuing the initial snapshot.
+-- Unstarted assignments inherit the authoritative Setup set without a manual
+-- material reassignment. Preserve the earlier issued set when labor or any
+-- physical evidence on either set already exists; review such differences.
+-- Installing/reapplying the migration never rewrites an existing snapshot.
+WITH inputs AS (
+ SELECT p.setup_session_id,p.task_id,t.material_explicit,
  ARRAY(SELECT r.container_id FROM ops.takedown_required r
-       WHERE r.setup_session_id=p.setup_session_id AND r.task_id=p.task_id ORDER BY r.container_id),
- t.material_explicit
-FROM ops.takedown_plan p JOIN ref.takedown_task t USING(task_id)
-WHERE p.scheduled ON CONFLICT DO NOTHING;
+       WHERE r.setup_session_id=p.setup_session_id AND r.task_id=p.task_id ORDER BY r.container_id) AS prior,
+ ARRAY(SELECT r.container_id FROM ops.takedown_catalog_required r
+       WHERE r.setup_session_id=p.setup_session_id AND r.task_id=p.task_id ORDER BY r.container_id) AS desired
+ FROM ops.takedown_plan p JOIN ref.takedown_task t USING(task_id)
+ WHERE p.scheduled
+)
+INSERT INTO ops.takedown_plan_material
+SELECT i.setup_session_id,i.task_id,
+ CASE WHEN EXISTS(SELECT FROM ops.takedown_report r WHERE r.setup_session_id=i.setup_session_id AND r.task_id=i.task_id)
+    OR EXISTS(SELECT FROM ops.takedown_check k WHERE k.setup_session_id=i.setup_session_id AND k.container_id=ANY(i.prior||i.desired))
+    OR EXISTS(SELECT FROM ops.setup_movement_event e WHERE e.setup_session_id=i.setup_session_id
+       AND e.container_id=ANY(i.prior||i.desired) AND starts_with(e.notes,'TAKEDOWN'))
+ THEN i.prior ELSE i.desired END,
+ i.material_explicit
+FROM inputs i ON CONFLICT DO NOTHING;
 
 CREATE OR REPLACE VIEW ops.takedown_required AS
 SELECT r.setup_session_id,r.task_id,r.container_id

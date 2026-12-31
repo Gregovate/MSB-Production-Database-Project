@@ -565,3 +565,56 @@ governed reconciliation. Missing Display destinations and non-kit units
 without a manifest still require correction in authoritative inventory and
 must not be declared packed merely to clear a warning. No assumed Igloo or
 controller inventory is created.
+
+
+### December 30 operator correction · inherit Setup material truth
+
+Greg confirmed Technician Work is reportable and the Setup Scheduling Board
+rename passes. Remaining operator blockers: material controls did not enable
+actual Takedown work and reusable task details failed to open. The attached
+operator screenshots were unavailable in the review environment; do not claim
+visual acceptance until a protected disposable review succeeds.
+
+**Data ownership is not changing.** Directus Display/Container forms maintain
+`ref.display.container_id` and the canonical identities, one relationship
+regardless of which form is used. LOR controls programming membership and
+Stage/Scene placement; reconciliation and future LOR imports must preserve
+stable Display identity and must never change its Container assignment (see the
+protected-field policy in LOR2DB/02_Reconciliation/reconciliation/LOR_Display_Reconciliation_SQL_Design.md).
+The post-Takedown #230 maintenance and LOR reconciliation review must demonstrate
+before/after preservation of existing Display IDs and Container IDs for renames,
+UUID changes and unchanged imports.
+Display, Container and Location Manager maintenance UI remains deferred until
+after Takedown, as agreed; the working Directus forms remain the maintenance
+authority. Takedown reads these existing relationships and records physical
+packing/movement evidence, not permanent inventory changes. Do not require
+the operator to recreate any Display/Container links in Takedown.
+
+The Phase 2 material query followed explicit task Display links or a single
+LOR Scene only when no explicit links existed. It omitted Stage-level group
+membership and Setup Extra Material expected-source Containers. Correct the
+projection to mirror the accepted Setup material resolver: honor the
+requires-display-material flag; retain explicit task links in addition to
+exact real Scene membership or Stage-level LOR groups; use only active
+Displays and existing support/Kit and active extra-material source links.
+Use the same Display-to-Stage projection for shared packing stops. Preserve
+ordinary Setup behavior and physical Home identity.
+
+At the initial Phase 3 snapshot, unstarted scheduled work inherits the
+corrected automatic material set with no change to schedule, Captain or
+instructions. Existing labor or physical packing/movement evidence on either
+old or corrected set protects the earlier issued set; display its difference
+for governed reconciliation. The migration is idempotent and does not replace
+an already issued Phase 3 snapshot. The reusable Material control changes only
+which existing units a Takedown task handles when a Manager deliberately
+customizes it; it is not a replacement for inventory assignment or Setup
+maintenance. The default is inherited Setup truth.
+
+The focused Material dialog must open independently of task equipment and
+prerequisites. A failing optional editor must not make task details
+inaccessible, nor erase saved values. Show an actionable failure and preserve
+the affected field. Test a Stage-only no-Scene task, a real child Scene plus an
+explicit link, no-material task, assigned extra source, unstarted snapshot
+repair, protected evidence, and opening task/material details without the
+hidden Setup resource panel. Existing technician reporting is a regression
+gate; acceptance still requires the actual Production-copy operator review.
