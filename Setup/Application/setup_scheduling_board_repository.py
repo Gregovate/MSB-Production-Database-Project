@@ -1637,7 +1637,7 @@ class SetupSchedulingBoardRepository:
             cur.execute("SELECT * FROM ops.takedown_staff WHERE setup_session_id=%s", (sid,))
             staffing = {(str(r["work_date"]),r["shift"],r["captain_key"]):r for r in cur.fetchall()}
             cur.execute("""
-                SELECT task_id,actual_date::text,actual_crew,minutes,percent_done,notes,reporter_name,
+                SELECT task_id,report_id,actual_date::text,actual_crew,minutes,percent_done,notes,reporter_name,
                        work_date::text,shift,captain_person_id,reported_at::text
                 FROM ops.takedown_report WHERE setup_session_id=%s ORDER BY report_id
             """,(sid,))
@@ -1781,7 +1781,10 @@ class SetupSchedulingBoardRepository:
                     LIMIT 1""",(year,cid,data.get("check_revision")))
                 if cur.fetchone():
                     raise SetupSchedulingBoardRepositoryError("Verified on trailer. Refresh before continuing.")
-            if data.get("action") == "GROUP_CONFIRM":
+            if data.get("action") == "REPORT_UNSCHEDULED_NETWORK":
+                cur.execute("SELECT ops.report_takedown_unscheduled_network(%s,%s,%s::jsonb)",
+                            (email,year,Json(data)))
+            elif data.get("action") == "GROUP_CONFIRM":
                 cur.execute("SELECT ops.takedown_confirm_groups(%s,%s,%s::jsonb)", (email,year,Json(data)))
             elif data.get("action") == "SCAN":
                 cur.execute("SELECT ops.takedown_scan_display(%s,%s,%s::jsonb,true)", (email,year,Json(data)))
@@ -1926,4 +1929,4 @@ def takedown_completion(task):
     required = bool(task["units"]) or (not explicit and task["phase"] in ("PANELS","CORDS"))
     ready = bool(task["units"]) and all(u.get("ready") for u in task["units"])
     task.update(progress=progress,packing_required=required,
-                complete=bool(task["scheduled"] and progress==100 and (not required or ready)))
+                complete=bool((task["scheduled"] or task["phase"]=="NETWORK") and progress==100 and (not required or ready)))

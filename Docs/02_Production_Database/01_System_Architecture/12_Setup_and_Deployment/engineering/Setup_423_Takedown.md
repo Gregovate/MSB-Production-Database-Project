@@ -497,3 +497,33 @@ selective and remaining group confirmation, a previously individually scanned
 member, duplicate/stale membership and revision, holds, ambiguous membership,
 non-opted-in Container, unauthorized actor, final check and pickup release.
 Preserve existing Setup unload behavior and individual scan paths.
+
+
+### Phase 3 scheduling and technician reporting · operator correction
+
+Successful Scheduling Board drag/drop, reschedule, unschedule and shift
+reorder must repaint immediately from committed server state, preserving
+filters, board scroll and tablet pane without a browser reload. Request
+a fresh authoritative board in the successful planning command response;
+if that read fails after commit, distinguish saved work from failed refresh,
+and use an uncached refresh without replaying the command.
+
+Expose Crew work and Technician work as visible queue choices, plus a
+Technician AM/PM row even on a day with no technician assignments. Do not
+assign technician tasks to volunteer crews. Scheduling technician work is
+optional; the progress summary must not imply that all network removals
+require an assignment.
+
+Greg clarified that network cables can be removed without scheduled work.
+Perform Work > Takedown Work > Technicians must show active reusable NETWORK
+tasks with no scheduled annual assignment, including partial reports and
+completed work on request. Record actual date, people, elapsed minutes,
+progress, notes and authenticated operator in the existing annual work
+report history. Preserve a task snapshot and optimistic report/catalog
+revision; do not invent a planned date, shift, Captain or material
+movement. Scheduled network reports use the existing assignment path.
+Other unscheduled task types (including controller packing pending its
+separate design) remain governed by existing rules. Keep direct writes
+through the existing authenticated execution-actor boundary; no new
+specialist identity or permission is inferred from a name. Board and
+Perform Work show cumulative network progress whether scheduled or not.

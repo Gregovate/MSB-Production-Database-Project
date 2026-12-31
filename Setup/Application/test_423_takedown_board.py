@@ -29,6 +29,36 @@ def test_manager_boundary(monkeypatch):
     assert posted == [("manager@example.invalid",2026,command)]
 
 
+def test_planning_save_returns_committed_board_without_replaying(monkeypatch):
+    app = Flask(__name__)
+    app.register_blueprint(board_api.setup_scheduling_board_api)
+    posted = []
+    result = {"tasks": [{"task_id": 5, "scheduled": True}]}
+    class Repo:
+        def plan_takedown(self, email, year, data):
+            posted.append((email,year,data.copy()))
+        def takedown_board(self, year):
+            assert posted and year == 2026
+            return result
+    monkeypatch.setattr(board_api, "repo", Repo)
+    monkeypatch.setattr(board_api, "require_manager", lambda: (None,"manager@example.invalid",{}))
+    command=dict(operation="TAKEDOWN",season_year=2026,action="SCHEDULE",return_board=True)
+    client=app.test_client()
+    def post():
+        return client.post("/api/setup/scheduling-board/takedown",json=command,
+                           headers={"X-MSB-Setup-Command":"1"})
+    response=post()
+    assert response.json=={"saved":True,"board":result}
+    assert response.headers["Cache-Control"]=="no-store"
+    assert len(posted)==1 and "return_board" not in posted[0][2]
+    def failed_read(*args):
+        raise RuntimeError("fixture read failure")
+    monkeypatch.setattr(Repo,"takedown_board",failed_read)
+    response=post()
+    assert response.status_code==200 and response.json=={"saved":True,"board_refresh_error":True}
+    assert len(posted)==2 # no retry of either successful write
+
+
 def test_board_browser():
     """Run the production HTML and scripts against local fixtures, with no live writes."""
     pw = pytest.importorskip("playwright.sync_api")
@@ -37,8 +67,12 @@ def test_board_browser():
     stage = dict(stage_id=15,source_count=4,stage_name="15-Church-Bells-CH",stage_key="CH")
     tasks = []
     writes = []
+    board_reads = []
     inventory=[dict(container_id=80,description='Panels',kit=False,has_manifest=True),
                dict(container_id=202,description='Dedicated trailer',kit=False,has_manifest=False)]
+    def board():
+        return dict(session=session,stages=[stage],captains=[dict(person_id=4,display_name="Captain One")],tasks=tasks,
+                    material_catalog_loaded=True,material_options=inventory,stage_materials={15:[80]},setup_tasks={15:[]})
     def route(r):
         path = r.request.url.split("?")[0].split("/")[-1]
         if not r.request.url.startswith("https://test.invalid/"):
@@ -55,8 +89,12 @@ def test_board_browser():
             action=data['action']
             if action=='STAFF':
                 t['planned_count']=data['headcount']
-            elif action=='REPORT':
-                t['reports'].append(dict(**data,reporter_name='Captain One'))
+            elif action in ('REPORT','REPORT_UNSCHEDULED_NETWORK'):
+                if action=='REPORT_UNSCHEDULED_NETWORK':
+                    assert not t.get('scheduled') and t['phase']=='NETWORK'
+                    assert data['report_revision']==(t['reports'][-1]['report_id'] if t['reports'] else 0)
+                    t['units']=[]
+                t['reports'].append(dict(**data,reporter_name='Captain One',report_id=len(t['reports'])+1))
                 t['reports'][-1]['percent_done']=int(data['percent_done'])
             elif action=='BEGIN_CHECK':
                 unit['state']='OPEN'
@@ -123,9 +161,9 @@ def test_board_browser():
                         t['planned_count']=int(data['headcount'])
                     t.update(scheduled=True,captain_person_id=int(data.get('captain_person_id') or 0) or None,work_date=data["work_date"],shift=data["shift"],
                              delivery_date=data["work_date"],task_snapshot=t.copy())
-                return r.fulfill(json={"saved":True})
-            return r.fulfill(json={"board":dict(session=session,stages=[stage],captains=[dict(person_id=4,display_name="Captain One")],tasks=tasks,
-                material_catalog_loaded=True,material_options=inventory,stage_materials={15:[80]},setup_tasks={15:[]})})
+                return r.fulfill(json={"saved":True, **({"board":board()} if data.get('return_board') else {})})
+            board_reads.append(r.request.url)
+            return r.fulfill(json={"board":board()})
         if r.request.method != "GET":
             return r.abort()
         return r.fulfill(json=dict(version="V0.3.147-takedown-materials",access=dict(can_read_setup=True,
@@ -167,7 +205,7 @@ def test_board_browser():
         p.wait_for_selector('dialog[open]',state='detached')
         assert writes[-1]['resources']==[dict(setup_resource_id=10,quantity_required=2,
                                                requirement_type='PREFERRED',notes='West access')]
-        assert 'Boom lift × 2 (preferred) · West access' in p.inner_text('#td-catalog-view')
+        p.locator('#td-catalog-view [data-td-row="2"]:has-text("Boom lift × 2 (preferred) · West access")').wait_for()
         p.click('#td-catalog-view [data-td="EDIT"][data-key="2"]')
         p.wait_for_selector('#td-resource-save:enabled')
         assert p.input_value('#td-resource-quantity')=='2'
@@ -230,16 +268,23 @@ def test_board_browser():
         p.click('[data-td-pane="board"]')
         p.wait_for_selector('#td-board-view .setup-board205-grid')
         p.set_viewport_size({'width':1280,'height':900})
-        p.click("#td-board-view summary")
+        # Empty technician rows and visible queue work with no prior technician assignment.
+        p.click('#td-board-view [data-td="TECH_WORK"]')
         p.get_by_text("Technician · Controllers · Unassigned",exact=True).last.wait_for()
         p.get_by_text("Technician · Network cables · Rich",exact=True).last.wait_for()
-        p.click('#td-board-view [data-td="SCHEDULE"][data-key="3"]')
-        assert not p.locator("dialog[open] [name=captain_person_id]").count()
-        p.fill("dialog[open] [name=work_date]","2027-01-02")
-        p.click("dialog[open] [type=submit]")
-        p.wait_for_selector("dialog[open]",state="detached")
+        tech='[data-slot="2027-01-02"][data-crew="TECH"][data-shift="AM"]'
+        p.wait_for_selector(tech+' [data-add-slot]')
+        p.click(tech+' [data-add-slot]')
+        assert [o.get_attribute('value') for o in p.locator('dialog[open] [name=choice] option').all()]==['3','4']
+        p.click('dialog[open] [data-close]')
+        before_reads=len(board_reads)
+        p.drag_and_drop('#td-board-view aside [data-drag="3"]',tech)
+        p.wait_for_selector(tech+' [data-drag="3"]')
+        assert len(board_reads)==before_reads # committed POST redraw, no browser reload or stale GET
         assert writes[-1]["season_year"]==2026 and writes[-1]["work_date"]=="2027-01-02"
-        assert "captain_person_id" not in writes[-1]
+        assert writes[-1].get("captain_person_id") is None
+        assert p.input_value('#td-board-view [data-td-work-type]')=='TECH'
+        p.select_option('#td-board-view [data-td-work-type]','CREW')
         assert p.locator("#td-board-view aside .td-task").count()==2
         assert p.locator('[data-work-day]').count()==10
         assert not p.locator('[data-work-day="2027-01-03"]').count()
@@ -300,8 +345,10 @@ def test_board_browser():
         p.select_option('dialog[open] [name=shift]','PM')
         assert p.is_enabled('dialog[open] [type=submit]')
         p.click('dialog[open] [data-close]')
+        before_reads=len(board_reads)
         p.drag_and_drop(pm+' [data-drag="1"]',am)
         p.wait_for_selector(am+' [data-drag="1"]')
+        assert len(board_reads)==before_reads
         p.click(pm+' [data-add-slot]')
         p.select_option('dialog[open] select[name="choice"]','2')
         p.click('dialog[open] [type=submit]')
@@ -416,6 +463,26 @@ def test_board_browser():
         p.click('#td-execution [data-reload]')
         p.wait_for_selector('[data-ready] summary:has-text("1 awaiting Workshop receipt")',state='detached')
         assert '0 park-wide' in p.inner_text('[data-ready]')
+        # Network removal is reportable from technician work without a plan.
+        p.click('[data-view="td-board"]')
+        p.wait_for_selector('[data-work-day="2027-01-02"] [data-drag="3"]')
+        p.click('[data-work-day="2027-01-02"] [data-drag="3"] [data-td="UNSCHEDULE"]')
+        p.click('dialog[open] [type=submit]')
+        p.wait_for_selector('[data-work-day="2027-01-02"] [data-drag="3"]',state='detached')
+        p.click('#td-board-view [data-td="TECH_REPORT"]')
+        p.wait_for_selector('[data-job="3"] [data-report]')
+        assert p.input_value(captain)=='TECH'
+        assert 'Network removal · no schedule required' in p.inner_text('#td-execution [data-work]')
+        p.uncheck('#td-execution [data-completed]')
+        p.click('[data-job="3"] [data-report]')
+        p.fill('#td-execution [name="actual_date"]','2027-01-02')
+        for field,value in [('actual_crew','1'),('hours','0'),('minutes','20'),('percent_done','100')]:
+            p.fill(f'#td-execution [name="{field}"]',value)
+        p.click('#td-execution dialog [type=submit]')
+        p.wait_for_selector('#td-execution [data-job="3"]',state='detached')
+        assert not next(t for t in tasks if t['task_id']==3)['scheduled']
+        p.check('#td-execution [data-completed]')
+        assert 'Complete' in p.inner_text('[data-job="3"]')
         p.click('#next-qc-work-tab')
         assert not p.is_visible('#td-execution')
         browser.close()

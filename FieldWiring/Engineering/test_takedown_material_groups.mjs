@@ -53,7 +53,7 @@ try{
   const schedule=async(t,writer='plan_takedown_materials')=>{
     const prior=(await q('SELECT revision FROM ops.takedown_plan WHERE setup_session_id=2 AND task_id=$1',[t.task_id]))[0];
     return command(writer,{action:'SCHEDULE',task_id:t.task_id,stage_id:t.stage_id,revision:t.revision,
-      plan_revision:prior?.revision||0,work_date:'2027-01-02',shift:'AM',captain_person_id:2});
+      plan_revision:prior?.revision||0,work_date:'2027-01-02',shift:'AM',captain_person_id:t.staffing_class==='TECHNICIAN'?null:2});
   };
   await schedule(race,'plan_takedown_resources');
   const required=async(t,view='takedown_required')=>(await q('SELECT container_id FROM ops.'+view+' WHERE setup_session_id=2 AND task_id=$1 ORDER BY container_id',[t.task_id])).map(x=>x.container_id);
@@ -153,6 +153,35 @@ try{
   await sql('Setup/Database/423_takedown_materials.sql');await sql('Setup/Database/423_takedown_group_pack.sql');
   assert.deepEqual(await required(race),[34]);
   assert.equal((await q('SELECT count(*)::int n FROM ops.takedown_group_pack_event'))[0].n,4);
+  // A scheduled report survives the new migration. Network work can then
+  // be reported without a fabricated plan, with optimistic continuation.
+  await field(food,'REPORT',34,{actual_date:'2027-01-02',actual_crew:2,minutes:30,percent_done:50});
+  await sql('Setup/Database/423_takedown_unscheduled_network.sql');
+  await plan({action:'NETWORK_ALL'});
+  const network=await task(25,'NETWORK');
+  const report=async(t,pct,rev=0,extra={})=>command('report_takedown_unscheduled_network',{
+    task_id:t.task_id,task_revision:t.revision,plan_revision:0,report_revision:rev,
+    actual_date:'2027-01-01',actual_crew:1,minutes:20,percent_done:pct,notes:'Network fixture',...extra
+  },'captain@example.invalid');
+  await assert.rejects(()=>report(race,50),/Only active network/);
+  await report(network,50);
+  const first=(await q('SELECT * FROM ops.takedown_report WHERE task_id=$1',[network.task_id]))[0];
+  assert.equal(first.plan_revision,null);assert.equal(first.work_date,null);assert.equal(first.shift,null);
+  assert.equal(first.captain_person_id,null);assert.equal(first.reporter,2);
+  assert.equal(first.task_snapshot.task_name,network.task_name);
+  assert.equal((await q('SELECT count(*)::int n FROM ops.takedown_plan WHERE task_id=$1',[network.task_id]))[0].n,0);
+  await assert.rejects(()=>report(network,100),/Network report changed/);
+  await assert.rejects(()=>report(network,20,first.report_id),/cannot reduce/);
+  await report(network,100,first.report_id);
+  await assert.rejects(()=>schedule(network),/Reported work is protected/);
+  const networkScheduled=await task(40,'NETWORK');
+  await schedule(networkScheduled);
+  await assert.rejects(()=>report(networkScheduled,50),/assignment changed/);
+  await field(networkScheduled,'REPORT',34,{actual_date:'2027-01-02',actual_crew:1,minutes:15,percent_done:100});
+  await sql('Setup/Database/423_takedown_unscheduled_network.sql');
+  assert.equal((await q('SELECT count(*)::int n FROM ops.takedown_report WHERE plan_revision IS NULL'))[0].n,2);
+  assert.equal((await q('SELECT count(*)::int n FROM ops.takedown_report WHERE plan_revision IS NOT NULL'))[0].n,2);
+  console.log('Network reports: existing scheduled history, unscheduled actuals, stale revisions and completion PASS');
   // The read-only controller coverage report describes candidates, not a
   // confirmed Home map. Fixture-only controller inventory and observations.
   await db.exec(`

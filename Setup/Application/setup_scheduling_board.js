@@ -4640,7 +4640,7 @@ if (document.getElementById('schedule-view')?.classList.contains('active-view'))
 // never enter Setup's drag, assignment or completion handlers.
 let tdRequest = 0;
 let tdStage = '';
-async function board205LoadTakedown(view, restore=false) {
+async function board205LoadTakedown(view, restore=false, committedBoard=null, savedMessage='') {
   const root = document.getElementById(view + '-view');
   const year = Number(appState.seasonYear);
   const token = ++tdRequest;
@@ -4655,14 +4655,19 @@ async function board205LoadTakedown(view, restore=false) {
     pane:root.querySelector('[data-tablet-pane]').dataset.tabletPane,
     sort:root.querySelector('[data-sort]').value,empty:root.querySelector('[data-empty]').checked,
     find:root.querySelector('[data-find]').value,query:root.querySelector('[data-query]').value,
-    tech:Boolean(root.querySelector('[data-list] details[open]'))
+    workType:root.querySelector('[data-td-work-type]')?.value||'CREW'
   }:null;
   if(!prior) root.textContent = 'Loading Takedown planning…';
   let data;
   try {
-    data = (await api(endpoint + '?season_year=' + year + (catalog && appState.access?.can_manage_setup?'&catalog=1':''))).board;
+    data = committedBoard || (await api(endpoint + '?season_year=' + year + (catalog && appState.access?.can_manage_setup?'&catalog=1':''),{cache:'no-store'})).board;
   } catch (error) {
-    if (current()) root.textContent = 'Takedown planning unavailable. ' + error.message;
+    if (current()) {
+      root.textContent = (savedMessage?'Work saved; board refresh failed. ':'Takedown planning unavailable. ') + error.message+' ';
+      const retry=document.createElement('button');
+      retry.type='button';retry.textContent='Refresh board';retry.onclick=()=>board205LoadTakedown(view);
+      root.append(retry);
+    }
     return;
   }
   if (!current()) return;
@@ -4709,12 +4714,13 @@ async function board205LoadTakedown(view, restore=false) {
       <div class="setup-board205-main" data-tablet-pane="board">
       <aside class="card setup-board205-backlog"><div class="eyebrow">Current reusable Catalog</div><h3>Needs Scheduling</h3>
       <div class="setup-board205-filters setup-board205-finder"><div class="setup-board205-primary-filters">${stagePicker}
+      <label>Work type<select data-td-work-type><option value="CREW">Crew work</option><option value="TECH">Technician work</option></select></label>
       <label>Sort<select data-sort><option>Plan order</option><option>Task name</option><option>Minimum crew</option></select></label></div>
       <label class="setup-board205-search">Task name${searchBox}</label>${button('CLEAR','Clear')}</div>
       <div class="setup-board205-queue" data-queue></div></aside>
       <div class="setup-board205-right"><section class="card setup-board205-planning-header">
       ${header}<p role="status" data-summary></p><strong data-placement role="alert"></strong>
-      <div class="setup-board205-actions">${button('SWITCH','Open Takedown catalog')}${button('PICKS','Takedown Pick List')}${button('WORK','Perform Work')}${button('REFRESH','Refresh')}
+      <div class="setup-board205-actions">${button('SWITCH','Open Takedown catalog')}${button('PICKS','Takedown Pick List')}${button('WORK','Perform Work')}${button('TECH_WORK','Technician work')}${button('TECH_REPORT','Report network work')}${button('REFRESH','Refresh')}
       <label><input type="checkbox" checked data-empty> Empty days</label></div></section>
       <section class="card setup-board205-board"><div class="setup-board205-board-heading"><div class="setup-board205-board-title-row">
       <h3>Rolling Work Days</h3><strong class="setup-board205-current-day" data-current-day></strong><label class="setup-board205-scheduled-search">Find scheduled task<input data-find type="search" placeholder="Stage, task name, or Captain"></label></div></div>
@@ -4763,9 +4769,9 @@ async function board205LoadTakedown(view, restore=false) {
     pending=true;
     feedback.textContent='Saving shift order…';
     try{
-      await api(endpoint,commandOptions('POST',{operation:'TAKEDOWN',season_year:year,action:'REORDER',
+      const result=await api(endpoint,commandOptions('POST',{operation:'TAKEDOWN',season_year:year,action:'REORDER',return_board:true,
         task_id:t.task_id,rows:rows.map(x=>({id:x.task_id,revision:x.plan_revision}))}));
-      if(current())await board205LoadTakedown(view,true);
+      if(current())await board205LoadTakedown(view,true,result.board,'Shift order saved.');
     }catch(err){feedback.textContent=err.message;}
     finally{pending=false;}
   }
@@ -4788,6 +4794,7 @@ async function board205LoadTakedown(view, restore=false) {
       <div class="setup-board205-meta">${esc(details.join(' · '))}</div>
       ${warnings?`<strong class="td-specialist">${esc(warnings)}</strong>`: ''}
       ${task.instructions?`<div class="setup-board205-meta"><strong>Reusable notes:</strong> ${esc(task.instructions)}</div>`:''}
+      ${!assigned && specialist ? `<strong>${esc(tdStatus(t))}</strong><div>${t.phase==='NETWORK'?'Scheduling optional · Report without scheduling':'Schedule technician work'}</div>` : ''}
       ${assigned ? `<strong>${esc(tdStatus(t))}</strong>${specialist?'':'<div>Planned crew incl. Captain · '+(t.planned_count||'TBD')+'</div>'}<div>${specialist ? 'No volunteer crew' : esc(captain(t.captain_person_id)) + ' · Deliver by ' + esc(t.delivery_date)}</div>
         ${task.revision !== t.revision ? '<strong>Catalog changed since scheduling</strong>' : ''}
         ${tdMaterialChanged(t)?'<strong>Issued materials differ from catalog</strong>':''}` : ''}
@@ -4816,7 +4823,7 @@ async function board205LoadTakedown(view, restore=false) {
     const regular = tasks.filter(t => t.staffing_class!=='TECHNICIAN');
     const planned = regular.filter(t => t.scheduled);
     root.querySelector('[data-summary]').textContent = catalog ? tasks.length + ' saved reusable tasks · ' + missing + ' suggested across all Stages' :
-      planned.length + ' regular tasks scheduled · ' + (regular.length - planned.length) + ' need scheduling · ' + technicians.filter(t=>t.scheduled).length + '/' + technicians.length + ' technician tasks scheduled · '+ tasks.filter(t=>t.complete).length+' complete · '+tasks.filter(t=>t.progress===100&&!t.complete).length+' awaiting packing';
+      planned.length + ' regular tasks scheduled · ' + (regular.length - planned.length) + ' need scheduling · ' + technicians.filter(t=>t.complete).length + '/' + technicians.length + ' technician tasks complete · ' + technicians.filter(t=>t.scheduled).length + ' scheduled · '+ tasks.filter(t=>t.complete).length+' complete · '+tasks.filter(t=>t.progress===100&&!t.complete).length+' awaiting packing';
     const suggestions = starters.filter(s=>!tdStage || String(s.stage_id)===tdStage);
     const seed = !suggestions.length ? '' : `<section class="td-day"><h3>Suggested Stage tasks · not saved</h3>
       <p>Cords are listed first for planning. Cords and panels can be scheduled separately or together. Network work is separate. Add controller work where needed.</p>
@@ -4852,13 +4859,12 @@ async function board205LoadTakedown(view, restore=false) {
     }
     const days = [...new Set([...calendar,...data.tasks.filter(t=>t.scheduled).map(t=>t.work_date)])].sort();
     const sort=root.querySelector('[data-sort]').value;
-    const queue=regular.filter(t=>!t.scheduled);
+    const techQueue=root.querySelector('[data-td-work-type]').value==='TECH';
+    const queue=(techQueue?technicians:regular).filter(t=>!t.scheduled && !t.complete);
     if(sort==='Task name') queue.sort((a,b)=>a.task_name.localeCompare(b.task_name));
     if(sort==='Minimum crew') queue.sort((a,b)=>(a.crew??Infinity)-(b.crew??Infinity));
-    root.querySelector('[data-queue]').innerHTML=seed+queue.map(card).join('')+(queue.length?'':'No matching unscheduled tasks.');
+    root.querySelector('[data-queue]').innerHTML=(techQueue?'<p class="hint">Network removal can be reported without a schedule. Assign a day only when useful.</p>':seed)+queue.map(card).join('')+(queue.length?'':'No matching unscheduled tasks.');
     const find=root.querySelector('[data-find]').value.trim().toLowerCase();
-    const specialistLane=`<details class="next-scope-group" ${list.querySelector('details[open]')?'open':''}><summary>Technician work · Network cables and controllers · ${technicians.length}</summary>
-      ${technicians.map(t=>(t.scheduled?esc(t.work_date)+' · '+esc(t.shift):'Needs scheduling')+card(t)).join('')}</details>`;
     // Count each Captain once in each shift, even across several Stage assignments.
     function crewField(work,key,h){
       const t=work.find(t=>t.shift===h && t.staffing_class!=='TECHNICIAN' && (t.captain_person_id||'TBD')===key);
@@ -4871,11 +4877,12 @@ async function board205LoadTakedown(view, restore=false) {
       const sizes=[...counts.values()];
       return h+' · '+tasks.length+' tasks · '+(sizes.length && !sizes.some(Boolean)?'Crew TBD':sizes.reduce((n,x)=>n+(x||0),0)+' volunteers'+(sizes.some(x=>!x)?' · staffing incomplete':''));
     }
-    list.innerHTML=specialistLane+days.map((day,i)=>{
+    list.innerHTML=days.map((day,i)=>{
       const work=tasks.filter(t=>t.scheduled && t.work_date===day && matches(t,find));
       if(!work.length && (find || !root.querySelector('[data-empty]').checked)) return '';
       const shifts=['AM','PM'];
-      const groups=[...new Set(work.map(group))];
+      const groups=[...new Set(work.filter(t=>t.staffing_class!=='TECHNICIAN').map(group))];
+      if(work.some(t=>t.staffing_class==='TECHNICIAN') || (writable && technicians.some(t=>t.active && !t.complete)))groups.push('TECH');
       function group(t){return t.staffing_class==='TECHNICIAN'?'TECH':t.captain_person_id||'TBD';}
       const weekday=new Date(day+'T12:00:00Z').toLocaleDateString('en-US',{weekday:'short',timeZone:'UTC'}).toUpperCase();
       return `<section class="setup-board205-day" data-work-day="${day}" data-day-label="TAKEDOWN DAY ${i+1} · ${weekday} · ${day}">
@@ -4892,7 +4899,7 @@ async function board205LoadTakedown(view, restore=false) {
           <strong>${key==='TECH'?'Technicians':'Crew '+letter+' · '+esc(captain(key))}</strong>
           ${key==='TECH'?'':`<div class="setup-board205-crew-counts">${shifts.map(h=>crewField(work,key,h)).join('')}</div><small role="status"></small>`}</div>
           ${shifts.map(h=>`<div class="setup-board205-cell" data-crew-letter="${letter}" data-slot="${day}" data-shift="${h}" data-crew="${key}">
-            ${writable?`<button type="button" class="small secondary" data-add-slot>+ ${h} task</button>`:''}
+            ${writable?`<button type="button" class="small secondary" data-add-slot>+ ${h} ${key==='TECH'?'technician ':''}task</button>`:''}
             ${work.filter(t=>group(t)===key && t.shift===h).sort(tdOrder).map(card).join('')}</div>`).join('')}</div>`;
         }).join('')}</div></div></section>`;
     }).join('');
@@ -4905,13 +4912,12 @@ async function board205LoadTakedown(view, restore=false) {
   };
   const query=root.querySelector('[data-query]');
   query.oninput=render;
-  for(const node of root.querySelectorAll('[data-sort],[data-empty],[data-find]')) node.oninput=render;
+  for(const node of root.querySelectorAll('[data-sort],[data-empty],[data-find],[data-td-work-type]')) node.oninput=render;
   // Share Setup edge scrolling. Keep the dragged Takedown ID out of Setup's assignment state.
   let dragged=null, target=null, pending=false;
   const feedback=root.querySelector('[data-placement]');
   function accepts(slot,t){
-    return slot && t && (!slot.dataset.crew ||
-      (slot.dataset.crew==='TECH')===(t.staffing_class==='TECHNICIAN'));
+    return slot && t && !t.complete && (slot.dataset.crew==='TECH')===(t.staffing_class==='TECHNICIAN');
   }
   function highlight(slot){
     if(target===slot)return;
@@ -5050,7 +5056,7 @@ async function board205LoadTakedown(view, restore=false) {
     // A same-day shift move must not change an earlier material request.
     const delivery=t.scheduled && t.delivery_date<t.work_date && t.delivery_date<=day ? t.delivery_date : null;
     return {work_date:day,shift:slot.dataset.shift,delivery_date:delivery,
-      captain_person_id:key ? (Number(key)||null) : (t.captain_person_id||null)};
+      captain_person_id:t.staffing_class==='TECHNICIAN'?null:key ? (Number(key)||null) : (t.captain_person_id||null)};
   }
   function openSlot(slot,t){
     editTask(null,'SCHEDULE',t);
@@ -5090,10 +5096,10 @@ async function board205LoadTakedown(view, restore=false) {
     pending=true;
     feedback.textContent='Saving '+t.task_name+'…';
     try{
-      await api(endpoint,commandOptions('POST',{operation:'TAKEDOWN',season_year:year,
+      const result=await api(endpoint,commandOptions('POST',{operation:'TAKEDOWN',season_year:year,
         action:'SCHEDULE',task_id:t.task_id,stage_id:t.stage_id,revision:t.revision,
-        plan_revision:t.plan_revision,...dest}));
-      if(current())await board205LoadTakedown(view,true);
+        plan_revision:t.plan_revision,...dest,return_board:true}));
+      if(current())await board205LoadTakedown(view,true,result.board,t.task_name+' scheduled.');
     }catch(error){
       feedback.textContent=error.message;
     }finally{pending=false;}
@@ -5105,15 +5111,16 @@ async function board205LoadTakedown(view, restore=false) {
     root.querySelector('[data-find]').value=prior.find;
     root.querySelector('[data-sort]').value=prior.sort;
     root.querySelector('[data-empty]').checked=prior.empty;
+    root.querySelector('[data-td-work-type]').value=prior.workType;
     root.querySelector('[data-td-pane="'+prior.pane+'"]').click();
   }
   render();
   if(prior){
-    list.querySelector('details').open=prior.tech;
     board.scrollTop=prior.board;
     root.querySelector('.setup-board205-backlog').scrollTop=prior.queue;
     updateDay();
   }
+  if(savedMessage && feedback)feedback.textContent=savedMessage;
   root.querySelector('[data-close]').onclick = () => dialog.close();
   // Save against the version opened. Never replay an edit across a season change.
   root.onclick = event => {
@@ -5167,7 +5174,15 @@ async function board205LoadTakedown(view, restore=false) {
       try { window.print(); } finally {other.forEach(d=>d.hidden=false);closed.forEach(d=>d.open=false);}
       return;
     }
-    if(action==='WORK'){
+    if(action==='TECH_WORK'){
+      root.querySelector('[data-td-work-type]').value='TECH';stage.value=query.value='';
+      root.querySelector('[data-td-pane="tasks"]').click();render();return;
+    }
+    if(action==='WORK'||action==='TECH_REPORT'){
+      if(action==='TECH_REPORT'){
+        const access=appState.access||{};
+        tdWorkFilter={key:JSON.stringify([year,access.authenticated_email||'',Number(access.captain_person_id||0)]),choice:'TECH'};
+      }
       void navigateSetupView('perform').then(ok=>{if(ok)document.getElementById('td-perform-tab')?.click();});
       return;
     }
@@ -5269,9 +5284,10 @@ async function board205LoadTakedown(view, restore=false) {
       save.disabled = true;
       for(const node of form.querySelectorAll('[data-fields] input,[data-fields] select')) node.disabled=true;
       try {
-        await api(endpoint, commandOptions('POST',payload));
+        if(!catalog)payload.return_board=true;
+        const result=await api(endpoint, commandOptions('POST',payload));
         dialog.close();
-        if (current()) await board205LoadTakedown(view,true);
+        if (current()) await board205LoadTakedown(view,true,result.board,'Changes saved.');
       } catch (error) {
         message.textContent = error.message;
         for(const node of form.querySelectorAll('[data-fields] input,[data-fields] select')) node.disabled=false;
@@ -5538,7 +5554,7 @@ function tdOrder(a,b){
 function tdStatus(t){
   if(t.complete)return 'Complete';
   if(t.progress===100)return 'Work reported · awaiting packing';
-  return t.progress ? t.progress+'% · In progress' : 'Scheduled';
+  return t.progress ? t.progress+'% · In progress' : t.scheduled?'Scheduled':t.phase==='NETWORK'?'Available to report':'Unscheduled';
 }
 async function tdFieldSave(year,t,action,fields){
   const result=await api('api/setup/scheduling-board/takedown/field',commandOptions('POST',{
@@ -5562,7 +5578,7 @@ async function tdRenderWork(host){
   host.innerHTML='<p>Loading Takedown work…</p>';
   let board;
   async function load(){
-    const data=(await api('api/setup/scheduling-board/takedown?season_year='+year)).board;
+    const data=(await api('api/setup/scheduling-board/takedown?season_year='+year,{cache:'no-store'})).board;
     if(!current())return;
     if(Number(data.session?.season_year)!==year)throw new Error('Check the season before reporting.');
     board=data;
@@ -5576,13 +5592,15 @@ async function tdRenderWork(host){
     if(t.scheduled && t.captain_person_id && !reportingCaptains.has(t.captain_person_id))
       reportingCaptains.set(t.captain_person_id,t.captain_display_name||'Person '+t.captain_person_id);
   }
-  const owner=t=>t.staffing_class==='TECHNICIAN'?t.task_snapshot.specialist||'Technician':
+  const workTask=t=>t.scheduled?t.task_snapshot:t;
+  const unscheduledNetwork=t=>t.phase==='NETWORK'&&!t.scheduled&&(t.active||t.reports?.length);
+  const owner=t=>t.staffing_class==='TECHNICIAN'?workTask(t).specialist||(t.phase==='NETWORK'&&year===2026?'Rich':'Technician'):
     reportingCaptains.get(t.captain_person_id)||'Captain TBD';
   host.innerHTML=`<div class="section-title"><h2>Perform Takedown Work · ${year} show</h2>
     <button type="button" data-reload>Refresh</button></div>
-    <div class="next-perform-toolbar"><label>Captain<select data-filter><option value="">All scheduled work</option>
+    <div class="next-perform-toolbar"><label>Work / Captain<select data-filter><option value="">All scheduled work</option>
       ${[...reportingCaptains].map(([id,name])=>`<option value="${id}">${esc(name)}</option>`).join('')}
-      <option value="TECH">Technicians</option><option value="TBD">Captain TBD</option></select></label>
+      <option value="TECH">Technicians · includes unscheduled network work</option><option value="TBD">Captain TBD</option></select></label>
       <label><input type="checkbox" data-completed> Show completed</label>
       <label>Find task or Stage<input type="search" data-search></label></div>
     <p data-count role="status"></p><div data-ready></div><div data-work></div>
@@ -5602,13 +5620,13 @@ async function tdRenderWork(host){
   show.checked=Boolean(completed);
   const unitText=u=>u.workshop_received?'Received at Workshop':u.trailer_loaded?'On return trailer':u.ready?'Ready for pickup':u.issue?'Exception':u.state==='READY'?'Recheck required':u.state==='CHECKED'?'Awaiting release':u.state==='OPEN'?'Checking':'Check packing';
   function render(){
-    const tasks=board.tasks.filter(t=>t.scheduled);
+    const tasks=board.tasks.filter(t=>t.scheduled||(filter.value==='TECH'&&unscheduledNetwork(t)));
     const done=tasks.filter(t=>t.complete).length;
     const waiting=tasks.filter(t=>!t.complete&&t.progress===100).length;
     const visible=tasks.filter(t=>(show.checked||!t.complete)&&(!filter.value||filter.value===String(t.staffing_class==='TECHNICIAN'?'TECH':t.captain_person_id||'TBD'))&&
-      [t.stage_name,t.task_snapshot.task_name,owner(t),t.work_date,...(t.units||[]).map(u=>code(u.container_id))].join(' ').toLowerCase().includes(search.value.trim().toLowerCase()))
-      .sort((a,b)=>(a.work_date+a.shift).localeCompare(b.work_date+b.shift)||tdOrder(a,b));
-    get('[data-count]').textContent=tasks.length+' scheduled · '+done+' complete · '+(tasks.length-done)+' remaining · '+waiting+' awaiting packing · '+visible.length+' shown';
+      [t.stage_name,workTask(t).task_name,owner(t),t.work_date,...(t.units||[]).map(u=>code(u.container_id))].join(' ').toLowerCase().includes(search.value.trim().toLowerCase()))
+      .sort((a,b)=>(a.scheduled? a.work_date+a.shift:'9999').localeCompare(b.scheduled? b.work_date+b.shift:'9999')||tdOrder(a,b));
+    get('[data-count]').textContent=tasks.filter(t=>t.scheduled).length+' scheduled · '+tasks.filter(unscheduledNetwork).length+' unscheduled network tasks · '+done+' complete · '+(tasks.length-done)+' remaining · '+waiting+' awaiting packing · '+visible.length+' shown';
     // Keep one physical unit across all shared assignments and Captain filters.
     const ready=new Map(), loaded=new Map();
     for(const t of tasks)for(const u of t.units||[]){
@@ -5626,7 +5644,7 @@ async function tdRenderWork(host){
       ${[...loaded.values()].map(u=>`<p><strong>${code(u.container_id)}</strong> ${esc(u.description)}</p>`).join('')}</details>`);
     let last='';
     get('[data-work]').innerHTML=visible.map(t=>{
-      const stamp=t.work_date+' · '+t.shift;
+      const stamp=t.scheduled?t.work_date+' · '+t.shift:'Network removal · no schedule required';
       const title=last===stamp?'':`<h3>${stamp}</h3>`;
       last=stamp;
       // Packing and work reports are independent. A checked unit still needs release.
@@ -5635,31 +5653,31 @@ async function tdRenderWork(host){
       const hold=t.packing_required&&(!units.length||left.some(u=>!u.container_id||u.issue||
         u.unexpected?.length||(!u.kit&&!u.expected?.length)||['READY','CHECKED'].includes(u.state)&&!u.accurate));
       const release=left.some(u=>u.state==='CHECKED'&&u.accurate);
-      const state=t.complete?'COMPLETE':hold?'HOLD':release?'RELEASE':t.progress===100?'PACK':t.progress?'IN_PROGRESS':'SCHEDULED';
+      const state=t.complete?'COMPLETE':hold?'HOLD':release?'RELEASE':t.progress===100?'PACK':t.progress?'IN_PROGRESS':t.scheduled?'SCHEDULED':'AVAILABLE';
       const status=hold?'Packing hold':release?'Checked · awaiting pickup release':tdStatus(t);
       const action=hold?'Review packing':release?'Review for pickup':'Check Packing';
       const currentUnits=units.filter(u=>u.container_id);
       return title+`<details class="next-perform-task next-perform-assignment" data-job="${t.task_id}" data-state="${state}">
-        <summary><strong>${esc(t.stage_name)} · ${esc(t.task_snapshot.task_name)}</strong>
+        <summary><strong>${esc(t.stage_name)} · ${esc(workTask(t).task_name)}</strong>
           <span class="td-owner">${esc(owner(t))}</span>
           <span class="next-perform-assignment-pills">
             <span class="pill setup-work-status" data-work-status="${state}">${esc(status)}</span>
             ${units.length?`<span class="td-unit-count">${units.length-left.length}/${units.length} ready</span>`:''}
           </span>
           <span class="td-work-actions">
-            ${canWrite && t.progress!==100?'<button type="button" class="small" data-report>Report Work</button>':''}
-            ${canWrite&&t.packing_required&&currentUnits.length&&left.length?`<button type="button" class="small" data-pack="">${action}</button>`:''}
+            ${canWrite && t.progress!==100 && (t.scheduled||t.active)?'<button type="button" class="small" data-report>Report Work</button>':''}
+            ${canWrite&&t.scheduled&&t.packing_required&&currentUnits.length&&left.length?`<button type="button" class="small" data-pack="">${action}</button>`:''}
           </span></summary>
-        <p>${esc(t.task_snapshot.instructions)}</p>
-        ${tdRequires(t.task_snapshot)?'<p>'+esc(tdRequires(t.task_snapshot))+'</p>':''}
-        ${tdEquipment(t.task_snapshot)?'<p><strong>Equipment</strong> '+esc(tdEquipment(t.task_snapshot))+'</p>':''}
-        <p>Planned crew ${t.planned_count||'—'} · ${tdDuration(t.task_snapshot.minutes)} estimated</p>
+        <p>${esc(workTask(t).instructions)}</p>
+        ${tdRequires(workTask(t))?'<p>'+esc(tdRequires(workTask(t)))+'</p>':''}
+        ${tdEquipment(workTask(t))?'<p><strong>Equipment</strong> '+esc(tdEquipment(workTask(t)))+'</p>':''}
+        <p>Planned crew ${t.planned_count||'—'} · ${tdDuration(workTask(t).minutes)} estimated</p>
         ${(t.reports||[]).map(r=>`<p>${esc(r.actual_date)} · ${esc(r.reporter_name)} · ${r.actual_crew} people · ${tdDuration(r.minutes)} · ${r.percent_done}% · ${esc(r.notes)}</p>`).join('')}
 
         ${t.packing_required&&!t.units?.length?'<p>Hold · No material assignment for this Stage. Review with a Manager.</p>':''}
-        ${(t.units||[]).map(u=>u.container_id?`<p><button type="button" class="secondary" data-pack="${u.container_id}">${code(u.container_id)} · ${unitText(u)}</button> ${esc(u.description)}</p>`:'<p>Hold · Display without a Container.</p>').join('')}
+        ${(t.units||[]).map(u=>u.container_id&&t.scheduled?`<p><button type="button" class="secondary" data-pack="${u.container_id}">${code(u.container_id)} · ${unitText(u)}</button> ${esc(u.description)}</p>`:'<p>Hold · Display without a Container.</p>').join('')}
         </details>`;
-    }).join('')||'<p>No matching scheduled work. Try Show completed or All scheduled work.</p>';
+    }).join('')||'<p>No matching work. Try Show completed, All scheduled work or Technicians.</p>';
   }
   filter.onchange=()=>{tdWorkFilter={key,choice:filter.value};render();};
   show.onchange=search.oninput=render;
@@ -5672,7 +5690,7 @@ async function tdRenderWork(host){
     fields.onclick=fields.onkeydown=null;
     dialog.classList.remove('td-scanning');
     get('[data-close]').textContent='Close';
-    get('dialog h2').textContent=t.stage_name+' · '+t.task_snapshot.task_name;
+    get('dialog h2').textContent=t.stage_name+' · '+workTask(t).task_name;
     error.textContent='';
     submit.hidden=false;
     form.onsubmit=e=>e.preventDefault();
@@ -5686,8 +5704,8 @@ async function tdRenderWork(host){
     if(e.target.closest('[data-report]')){
       open(t);
       fields.innerHTML=`<div class="setup-board205-form-grid">
-        <label>Actual work date<input name="actual_date" required type="date" value="${t.work_date}"></label>
-        <label>Actual crew including Captain<input name="actual_crew" required type="number" min="1"></label>
+        <label>Actual work date<input name="actual_date" required type="date" value="${t.scheduled?t.work_date:new Date().toLocaleDateString('en-CA',{timeZone:'America/Chicago'})}"></label>
+        <label>${t.staffing_class==='TECHNICIAN'?'Actual technicians':'Actual crew including Captain'}<input name="actual_crew" required type="number" min="1"></label>
         ${tdTimeFields(null,true)}
         <label>Overall percent done<input type="number" name="percent_done" required min="${t.progress||1}" max="100"></label></div>
         <label>Notes or remaining work<textarea name="notes" maxlength="2000"></textarea></label>
@@ -5703,7 +5721,8 @@ async function tdRenderWork(host){
         }
         busy=submit.disabled=true;
         try{
-          await tdFieldSave(year,t,'REPORT',report);
+          if(unscheduledNetwork(t))await tdFieldSave(year,t,'REPORT_UNSCHEDULED_NETWORK',{...report,task_revision:t.revision,report_revision:t.reports?.at(-1)?.report_id||0});
+          else await tdFieldSave(year,t,'REPORT',report);
           dialog.close();
           await tdRenderWork(host);
         }catch(err){error.textContent=err.message;}
