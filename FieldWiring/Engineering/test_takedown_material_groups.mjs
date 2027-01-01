@@ -130,23 +130,34 @@ try{
     CREATE FUNCTION ref.setup_browser_capabilities(text) RETURNS TABLE(can_manage_setup boolean,can_move_setup_assets boolean)
       LANGUAGE sql AS $$ SELECT $1='manager@example.invalid', $1 IN ('manager@example.invalid','mhayon@sheboyganlights.org') $$;
     CREATE FUNCTION ops.workshop_acl_existing_fixture() RETURNS integer LANGUAGE sql AS $$ SELECT 1 $$;`);
+  // Install the exact pre-existing guard omitted in the small synthetic fixture.
+  // Reproduce Greg's actual ref.season columns and operational dates.
+  await db.exec(`CREATE TABLE ref.season(season_year integer PRIMARY KEY,season_start_date date,season_end_date date,active_flag boolean);
+    INSERT INTO ref.season VALUES(2025,NULL,DATE '2026-01-16',false),(2026,DATE '2026-01-16',NULL,true);`);
+  const oldGuard=fs.readFileSync('Setup/Database/017_enforce_setup_session_year_and_admin_promotion.sql','utf8')
+      .match(/CREATE OR REPLACE FUNCTION ops\.enforce_setup_movement_event_session_year\(\)[\s\S]*?REVOKE ALL ON FUNCTION ops\.enforce_setup_movement_event_session_year\(\) FROM fieldwiring_app;/)[0];
+  await db.exec(oldGuard);
+  const guardAcl=()=>q("SELECT proacl::text FROM pg_proc WHERE oid='ops.enforce_setup_movement_event_session_year()'::regprocedure");
+  const priorGuardAcl=await guardAcl();
   const workshopRelease=JSON.parse(execFileSync(python,['Setup/Acceptance/test_setup_506_release.py'],{encoding:'utf8'}));
+  const workshopPre=workshopRelease.pre.replaceAll("pg_get_userbyid(p.proowner)='msbadmin'","pg_get_userbyid(p.proowner)=current_user");
   const workshopPost=workshopRelease.post.replaceAll("pg_get_userbyid(p.proowner)='msbadmin'","pg_get_userbyid(p.proowner)=current_user");
   const signature='ops.takedown_workshop_pick(text,integer,integer,integer,uuid,text,boolean,text)';
   const acl=()=>q(`SELECT has_function_privilege('directus_app',$1,'EXECUTE') AS directus,
     has_function_privilege('fieldwiring_app',$1,'EXECUTE') AS fieldwiring`,[signature]);
   const defaults=()=>q('SELECT defaclacl::text FROM pg_default_acl ORDER BY oid');
   const priorDefaults=await defaults();
-  assert.equal((await q('SELECT '+workshopRelease.pre+' AS ok'))[0].ok,true);
+  assert.equal((await q('SELECT '+workshopPre+' AS ok'))[0].ok,true);
   await db.exec('BEGIN;'+workshopRelease.scripts.replace('FROM PUBLIC, directus_app;', 'FROM PUBLIC;'));
   assert.deepEqual(await acl(),[{directus:true,fieldwiring:true}]);
   assert.equal((await q('SELECT '+workshopPost+' AS ok'))[0].ok,false);
   await db.exec('ROLLBACK;');
-  assert.equal((await q('SELECT '+workshopRelease.pre+' AS ok'))[0].ok,true);
+  assert.equal((await q('SELECT '+workshopPre+' AS ok'))[0].ok,true);
   await db.exec('BEGIN;'+workshopRelease.scripts);
   assert.deepEqual(await acl(),[{directus:false,fieldwiring:true}]);
   assert.equal((await q('SELECT '+workshopPost+' AS ok'))[0].ok,true);
   assert.deepEqual(await defaults(),priorDefaults);
+  assert.deepEqual(await guardAcl(),priorGuardAcl);
   assert.equal((await q("SELECT has_function_privilege('directus_app','ops.workshop_acl_existing_fixture()','EXECUTE') AS ok"))[0].ok,true);
   // Any other unauthorized grantee must still be rejected by the release gate.
   await db.exec('GRANT EXECUTE ON FUNCTION '+signature+' TO PUBLIC;');
@@ -158,7 +169,8 @@ try{
   // or location required. Confirmed loading, not an invented home return.
   // Keep the calendar-limited production function deterministic after this season.
   await db.exec(fs.readFileSync('Setup/Database/423_takedown_workshop_loading.sql','utf8')
-    .replace("(statement_timestamp() AT TIME ZONE 'America/Chicago')::date","DATE '2027-01-01'"));
+    .replace("(statement_timestamp() AT TIME ZONE 'America/Chicago')::date","DATE '2027-01-01'")
+    .replace("picked_at := clock_timestamp();","picked_at := timestamptz '2027-01-01 09:00 America/Chicago';"));
   await db.exec("BEGIN;");
   await db.exec(`CREATE OR REPLACE FUNCTION ref.setup_movement_actor(text)
     RETURNS TABLE(directus_user_id uuid,person_id integer,display_name text) LANGUAGE sql AS $$
@@ -174,6 +186,7 @@ try{
   const mark='mhayon@sheboyganlights.org';
   const offered=await workshopPick(mark,144);
   assert.equal(offered.unlinked,true);
+  assert.equal(offered.default_stage_id,4);
   assert.ok(offered.stages.some(x=>x.stage_id===4));
   assert.equal((await q('SELECT count(*)::int n FROM ops.takedown_override WHERE container_id=144'))[0].n,0);
   assert.match((await workshopPick('volunteer@example.invalid',144)).blocked_reason,/permission/);
@@ -181,8 +194,30 @@ try{
   await db.exec('SAVEPOINT invalid_destination');
   await assert.rejects(()=>workshopPick(mark,144,999,'aaaaaaaa-0000-4000-8000-000000000001'),/destination/);
   await db.exec('ROLLBACK TO SAVEPOINT invalid_destination');
+  // Old year guard would reject the actual Jan 1 pick. With the replaced guard,
+  // ordinary Setup remains rejected and only the Takedown schedule is accepted.
+  for(const [when,note,status] of [
+    ['2027-01-01 09:00 America/Chicago','ordinary Setup','ACTIVE'],
+    ['2028-01-01 09:00 America/Chicago','TAKEDOWN | WORKSHOP_PICK','ACTIVE'],
+    ['2027-01-01 09:00 America/Chicago','TAKEDOWN | WORKSHOP_PICK','COMPLETE']]) {
+    await db.exec('SAVEPOINT guard_reject');
+    await q('UPDATE ops.setup_session SET session_status=$1 WHERE setup_session_id=2',[status]);
+    await assert.rejects(()=>q("INSERT INTO ops.setup_movement_event(setup_session_id,event_type,container_id,occurred_at,notes) VALUES(2,'PICKED',144,$1::timestamptz,$2)",[when,note]),/Setup movement occurrence/);
+    await db.exec('ROLLBACK TO SAVEPOINT guard_reject');
+  }
+  // A closed or inactive season must not authorize following-year movements,
+  // even though the annual plan still exists.
+  for(const change of ["UPDATE ref.season SET season_end_date=DATE '2026-12-31' WHERE season_year=2026",
+                       "UPDATE ref.season SET active_flag=false WHERE season_year=2026"]) {
+    await db.exec('SAVEPOINT closed_season');
+    await db.exec(change);
+    assert.match((await workshopPick(mark,144)).blocked_reason,/season dates/);
+    await assert.rejects(()=>q("INSERT INTO ops.setup_movement_event(setup_session_id,event_type,container_id,occurred_at,notes) VALUES(2,'PICKED',144,'2027-01-01 09:00 America/Chicago','TAKEDOWN | WORKSHOP_PICK')"),/Setup movement occurrence/);
+    await db.exec('ROLLBACK TO SAVEPOINT closed_season');
+  }
   const picked=await workshopPick(mark,144,4,'aaaaaaaa-0000-4000-8000-000000000002','MANUAL_ENTRY');
   assert.equal(picked.movement_action,'PICKED');
+  assert.equal((await q("SELECT (occurred_at AT TIME ZONE 'America/Chicago')::date::text AS day FROM ops.setup_movement_event WHERE container_id=144"))[0].day,'2027-01-01');
   assert.deepEqual(await q('SELECT stage_id,scan_picker_name FROM ops.takedown_override WHERE container_id=144'),[{stage_id:4,scan_picker_name:'Mark Hayon'}]);
   assert.deepEqual(await q('SELECT capture_method,source_location_code,event_type FROM ops.setup_movement_event WHERE container_id=144'),[{capture_method:'MANUAL_ENTRY',source_location_code:'WORKSHOP',event_type:'PICKED'}]);
   assert.match((await workshopPick(mark,144)).blocked_reason,/already exists/);

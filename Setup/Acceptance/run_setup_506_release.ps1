@@ -31,11 +31,11 @@ if ($LASTEXITCODE -ne 0) { throw 'STOP: Approved release commit unavailable.' }
 & git -C $Primary merge-base --is-ancestor $ReleaseSha origin/main
 if ($LASTEXITCODE -ne 0) { throw 'STOP: Release SHA is not merged into main.' }
 
-# This tool release must retain the exact PR506 accepted application target.
+# This tool release must retain the exact PR507 accepted application target.
 $ReleaseSource = (& git -C $Primary show "$($ReleaseSha):Setup/Acceptance/setup_506_release.py")
 if ($LASTEXITCODE -ne 0 -or
-    -not ($ReleaseSource -join "`n").Contains('83fea4ce715def9b9a85deffd7469391b111a4f5')) {
-    throw 'STOP: Release profile is missing the approved PR506 target.'
+    -not ($ReleaseSource -join "`n").Contains('e2cbaaa1a28c66c0f75b3537807d09c80970dbaf')) {
+    throw 'STOP: Release profile is missing the approved PR507 target.'
 }
 
 $Review = Join-Path ([System.IO.Path]::GetTempPath()) ('MSB506-release-' + [guid]::NewGuid().ToString('N'))
@@ -56,8 +56,8 @@ try {
 
     Write-Host 'Release authority: #122 / Server Management database-change runbook'
     Write-Host "Exact tooling: $ReleaseSha"
-    Write-Host 'Accepted application: 83fea4ce715def9b9a85deffd7469391b111a4f5'
-    Write-Host 'Exact Setup source target: 83fea4ce715def9b9a85deffd7469391b111a4f5'
+    Write-Host 'Accepted application: e2cbaaa1a28c66c0f75b3537807d09c80970dbaf'
+    Write-Host 'Exact Setup source target: e2cbaaa1a28c66c0f75b3537807d09c80970dbaf'
     Write-Host 'Migration: 423 authorized Workshop function only'
     Write-Host 'Production remains ONLINE during preflight.'
     if ($Deploy) {
@@ -78,9 +78,9 @@ try {
         throw "HOLD: Release runner returned $LASTEXITCODE. Retain remote report; do not retry or change maintenance state."
     }
     if ($Deploy) {
-        Write-Host 'PR506 REMOTE RUNNER PASS — retain snapshot and report; protected live check remains.'
+        Write-Host 'PR507 REMOTE RUNNER PASS — retain snapshot and report; protected live check remains.'
     } else {
-        Write-Host 'PR506 PREFLIGHT PASS — Production unchanged.'
+        Write-Host 'PR507 PREFLIGHT PASS — Production unchanged.'
     }
 } finally {
     if ($OwnReview) {

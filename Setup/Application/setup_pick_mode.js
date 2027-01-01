@@ -353,7 +353,9 @@
       line('p',offer.description);
       if (offer.verify_workshop) line('p','Is this unit physically at the Workshop and being loaded now? The previous location is from Setup. This records the pick and keeps the scheduled destination.');
       else line('p','Confirm only if you are physically loading this unit at the Workshop for the park now. This records the pick.');
-      if (offer.unlinked) line('p','No Stage is assigned to this pick. Choose its destination below.');
+      const preferred = offer.stages.find(stage => Number(stage.stage_id) === Number(offer.default_stage_id));
+      if (preferred) line('p','Default destination: '+preferred.stage_name+'. Change only if needed.');
+      else if (offer.unlinked) line('p','No Stage is assigned to this pick. Choose its destination below.');
       function button(label, id) {
         const b = line('button',label);
         b.type = 'button';
@@ -367,11 +369,14 @@
         select.append(new Option('Choose destination Stage',''));
         for (const stage of offer.stages) select.append(new Option(stage.stage_name,stage.stage_id));
         const confirm = button('Add & Pick',null);
-        confirm.disabled = true;
-        select.onchange=()=>{confirm.disabled=!select.value;};
+        if (preferred) select.value=String(preferred.stage_id);
+        const updateConfirm=()=>{confirm.disabled=!select.value;confirm.style.background=select.value?'#15643d':'#49566a';};
+        updateConfirm();
+        select.onchange=updateConfirm;
         confirm.onclick=()=>{if (select.value) {choice=Number(select.value);dialog.close();}};
       } else {
-        for (const stage of offer.stages) button((offer.verify_workshop ? 'Confirm Workshop & Pick · ' : 'Add & Pick · ') + stage.stage_name,stage.stage_id);
+        const ordered = preferred ? [preferred,...offer.stages.filter(stage=>stage!==preferred)] : offer.stages;
+        for (const stage of ordered) button((offer.verify_workshop ? 'Confirm Workshop & Pick · ' : 'Add & Pick · ') + stage.stage_name,stage.stage_id);
       }
       const cancel = button('Cancel',null);
       cancel.autofocus = true;
@@ -416,7 +421,11 @@
         headers:{'Content-Type':'application/json','X-MSB-Setup-Command':'1'},
         body:JSON.stringify({confirm_workshop:true,operation:'TAKEDOWN',stage_id,client_event_id,device_id,
           captured_operator_email,capture_method,season_year})});
-      const {movement} = await response.json();
+      const {movement,error:failure} = await response.json();
+      if (!response.ok && response.status>=400 && response.status<500) {
+        setFeedback('blocked',identity.identity+' · '+(failure || 'Workshop pick rejected')+' · check and refresh');
+        return true;
+      }
       if (!response.ok || !movement?.setup_movement_event_id || movement.asset_id !== id ||
           movement.asset_type !== 'CONTAINER' || movement.movement_action !== 'PICKED') throw new Error();
       setFeedback('success',identity.identity+(verify?' · Workshop confirmed and picked for park transport':' · Added and picked for park transport'));

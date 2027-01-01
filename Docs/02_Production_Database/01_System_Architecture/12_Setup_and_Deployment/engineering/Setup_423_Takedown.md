@@ -770,3 +770,8 @@ observed default function ACL because the standard restore strips it.
 Validation checks function definition/owner/search path/exact grants and
 Mark's real account before the preview opens. Never include the fixture in
 the Production migration manifest.
+
+
+### 2027-01-01 emergency Workshop loading
+
+PR506 stopped without committing at the inherited Directus function ACL gate; Production returned to V0.3.147 ONLINE. The real disposable clone subsequently proved that the original #017 calendar-year trigger rejected an actual January 2027 movement for the 2026 show. Preserve the recorded local timestamp and the existing season identity (ops.setup_session references ref.season). Greg confirmed ref.season is the authoritative operational calendar: 2025 ended 2026-01-16 and is inactive; 2026 began 2026-01-16, has no end date, and is active. For following-calendar-year Takedown use that active season's start/end dates (null end = still open), and retain the existing Takedown following-year scope. Do not use an individual Container/task schedule or hard-coded January date. Recognize only existing Takedown movement types/markers, retain the ordinary Setup year guard, and do not write any new season/calendar records. The Workshop offer resolves Food Collection by the existing Stage identity, retaining scheduled and existing override destinations. Mark retains his limited Workshop scan-picker grant; no Manager promotion.

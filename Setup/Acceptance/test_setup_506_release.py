@@ -40,11 +40,16 @@ def test_function_gate_and_transaction():
     obj.apply_migrations()
     assert calls[-1].count('BEGIN;')==1 and calls[-1].count('COMMIT;')==1
     assert 'Workshop function validation failed' in calls[-1]
+    assert any('directus_app=X/msbadmin' in sql for sql in calls[:-1])
+    assert release.PREVIEW_FIXTURE not in release.MANIFEST['migrations']
     obj.capture()
     assert 'to_jsonb(t)::text' in calls[-1] and 'existing_function_acl_and_definition' in calls[-1]
+    assert 'default_acl' in calls[-1] and 'pg_default_acl' in calls[-1]
     obj.sql=lambda s:'f'
     with pytest.raises(Stop):
         obj.database_gate(True)
+    with pytest.raises(Stop,match='default function ACL'):
+        obj.default_acl_gate()
 
 
 if __name__ == '__main__':
