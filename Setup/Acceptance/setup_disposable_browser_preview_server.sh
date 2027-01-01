@@ -885,6 +885,40 @@ SQL
 echo "Established Setup disposable read boundary + Production command ACL replay: PASS"
 
 echo
+# Permission-sensitive #504 acceptance: the general clone read boundary above
+# is intentionally broader than Production. Recreate ONLY this reference
+# table's effective Production SELECT boundary before the exact grant migration.
+# Never revoke or grant anything on the Production connection.
+for rel in "${MIGRATIONS[@]}"; do
+    if [[ "$rel" == "Setup/Database/423_takedown_storage_location_read.sql" ]]; then
+        echo "--- Mirror Production storage-location SELECT boundary (disposable only) ---"
+        STORAGE_READ_GRANT="$(sudo docker exec "$PROD_CONTAINER" psql -X -qAt -v ON_ERROR_STOP=1 -U "$DB_ACTOR" -d "$PROD_DB" -c "
+            BEGIN READ ONLY;
+            SELECT CASE
+              WHEN has_table_privilege('fieldwiring_app','ref.storage_location','SELECT')
+              THEN 'GRANT SELECT ON TABLE ref.storage_location TO fieldwiring_app;'
+              ELSE coalesce(
+                'GRANT SELECT (' || string_agg(format('%I',a.attname),',' ORDER BY a.attnum)
+                  FILTER (WHERE has_column_privilege('fieldwiring_app',a.attrelid,a.attnum,'SELECT'))
+                  || ') ON TABLE ref.storage_location TO fieldwiring_app;',
+                '-- No existing storage-location SELECT grants'
+              )
+            END
+            FROM pg_attribute a
+            WHERE a.attrelid='ref.storage_location'::regclass AND a.attnum>0 AND NOT a.attisdropped;
+            ROLLBACK;
+        ")"
+        [[ -n "$STORAGE_READ_GRANT" ]] || { echo "FAIL: missing Production storage reference read boundary"; exit 23; }
+        [[ "$TEST_DB" == "msb_setup_browser_preview" && "$TEST_CONTAINER" == msb-setup-browser-preview-* ]] || {
+            echo "FAIL: storage reference ACL replay requires the disposable container"; exit 23;
+        }
+        psql_test -c 'REVOKE SELECT ON TABLE ref.storage_location FROM fieldwiring_app;'
+        printf '%s\n' "$STORAGE_READ_GRANT" | psql_test -q
+        echo "PASS: exact Production storage reference SELECT boundary restored in disposable clone"
+        break
+    fi
+done
+
 echo "--- Apply candidate migrations to disposable clone only ---"
 for rel in "${MIGRATIONS[@]}"; do
     [[ -z "$rel" ]] && continue
