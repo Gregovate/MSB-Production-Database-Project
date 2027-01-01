@@ -15,6 +15,9 @@ CREATE TABLE ref.display_status(display_status_id integer, display_status_name t
 CREATE TABLE ops.takedown_trailer_units(container_id integer);
 CREATE TABLE ops.takedown_pack_groups(container_id integer,stage_id integer,stage_name text,display_ids integer[]);
 CREATE TABLE ops.takedown_plan(setup_session_id bigint,task_id bigint,scheduled boolean,revision integer,captain_person_id bigint);
+CREATE TABLE ref.person(person_id bigint,first_name text,last_name text);
+CREATE TABLE ref.stage(stage_id integer,stage_name text);
+CREATE TABLE ref.takedown_task(task_id bigint,stage_id integer);
 CREATE TABLE ops.takedown_check(setup_session_id bigint,container_id integer,revision integer,state text,seen integer[],holds jsonb,issue text,pickup_spot text,checker integer,kit_confirmed boolean);
 CREATE TABLE ops.takedown_check_event(setup_session_id bigint,container_id integer,revision integer,task_id bigint,event_type text,display_id integer,note text,actor bigint,actor_name text,occurred_at timestamptz);
 CREATE TABLE ops.setup_movement_event(setup_session_id bigint,container_id integer,event_type text,notes text,destination_location_note text,setup_movement_event_id integer,occurred_at timestamptz);
@@ -29,7 +32,11 @@ INSERT INTO ref.container_type VALUES(5,'Wood Pallet');
 INSERT INTO ref.display_status VALUES(1,'ACTIVE');
 INSERT INTO ref.display VALUES(1,'Wrap red','Red',false,44,1),(2,'Wrap green','Green',false,44,1),(3,'Sign','White',true,44,1),(4,'Panel','White',true,14,1);
 INSERT INTO ops.takedown_required VALUES(2,44,1),(2,120,1),(2,14,1);
-INSERT INTO ops.takedown_plan VALUES(2,1,true,3,17);
+INSERT INTO ops.takedown_plan VALUES(2,1,true,3,17),(2,2,true,1,18),(2,3,false,1,19);
+INSERT INTO ref.person VALUES(17,'Assigned','Captain'),(18,'Shared','Captain'),(19,'Unscheduled','Captain');
+INSERT INTO ref.stage VALUES(4,'04-Food Collection-FC'),(5,'05-Shared'),(6,'06-Unscheduled');
+INSERT INTO ref.takedown_task VALUES(1,4),(2,5),(3,6);
+INSERT INTO ops.takedown_required VALUES(2,44,2),(2,44,3);
 INSERT INTO ops.takedown_check VALUES(2,44,1,'OPEN',ARRAY[3],'[]',NULL,NULL,NULL,false),
 (2,120,1,'OPEN','{}','[]',NULL,NULL,NULL,false),(2,14,1,'OPEN',ARRAY[4],'[]',NULL,NULL,NULL,false);
 `);
@@ -58,6 +65,10 @@ const q1=movement.slice(movement.indexOf('SELECT c.container_id,c.description,c.
 const receipt=(await db.query(q1)).rows[0];
 assert.equal(receipt.can_verify,false);
 assert.equal(receipt.bulk_count_evidence.counts.Red,1);
+assert.deepEqual(receipt.packing_captains,[
+  {name:'Assigned Captain',stage:'04-Food Collection-FC'},
+  {name:'Shared Captain',stage:'05-Shared'}
+]);
 const scheduling=fs.readFileSync(new URL('Setup/Application/setup_scheduling_board_repository.py',root),'utf8');
 const pos=scheduling.indexOf('SELECT r.task_id,r.container_id,k.description');
 const q2=scheduling.slice(pos,scheduling.indexOf('""",(sid,))',pos)).replace('%s','2');
