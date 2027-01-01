@@ -1,0 +1,14 @@
+{
+  "profile": "510-bulk-counts",
+  "release_tag": "PR510-504",
+  "candidate": "8aae402f1ef950cc90bd23648d84183324165fc4",
+  "target": "8aae402f1ef950cc90bd23648d84183324165fc4",
+  "tree": "7d344345cfaaea88bf3fddb2e4ad327a85124156",
+  "old_setup": "1eeddda507fade4a41fb65222ded6fa96742ccfa",
+  "shared": "b463f10d852d30b24aacf8e9657622ef93ed08de",
+  "version": "V0.3.156-bulk-trailer-load",
+  "old_version": "V0.3.155-compact-park-staging",
+  "migrations": [
+    "Setup/Database/423_takedown_captain_bulk_counts.sql"
+  ]
+}
