@@ -1694,21 +1694,29 @@
           // a Workshop receipt does not imply an earlier trailer load.
           return await receive('');
         }
+        const captainNotice = () => {
+          const captains = unit.packing_captains || [];
+          return captains.length ? '<p><strong>Assigned Captain' + (captains.length>1?'s':'') + '</strong></p>' +
+            captains.map(c=>'<div>'+esc(c.name||'Captain not assigned')+
+              (c.stage?' · '+esc(c.stage):'')+'</div>').join('') :
+            '<p>No scheduled packing Captain found.</p>';
+        };
         // A usable manifest must still be verified in the park. The only
         // exception is an explicit physical observation when inventory cannot
         // be checked (missing labels, no manifest, or unmanageable inventory).
         const addInventoryException = () => {
-          if (dedicated || unit.inventory_exception_allowed===false) return;
+          if (dedicated || unit.inventory_exception_allowed!==true) return;
           const button = document.createElement('button');
           button.type = 'button';
           button.dataset.unusableInventory = '';
-          button.textContent = 'Inventory cannot be verified';
+          button.textContent = unit.bulk_items?.length ? 'Load unverified · inventory review' : 'Inventory cannot be verified';
           button.onclick = () => {
             if (session.busy) return;
             session.stopVideo?.();
-            fields.innerHTML = '<p>Use only when labels or inventory are missing or unusable. ' +
-              'If the normal manifest can be checked, pause and verify it at the park.</p>' +
-              '<p>Confirm only if this container is physically loaded on the return trailer. ' +
+            fields.innerHTML = '<p>' + (unit.bulk_items?.length ?
+              'Use when the Captain cannot finish the bulk count or release before transport.' :
+              'Use only when labels or inventory are missing or unusable. If the normal manifest can be checked, pause and verify it at the park.') + '</p>' +
+              captainNotice() + '<p>Confirm only if this container is physically loaded on the return trailer. ' +
               'The assigned Captain owns the count. Packing remains unverified and requires inventory review.</p>' +
               '<button type="button" class="primary" data-confirm-unverified>Confirm physical load · inventory review</button>';
             close.textContent = 'Cancel / rescan';
@@ -1722,13 +1730,13 @@
         }
         if (loading) {
           if (!dedicated && unit.bulk_items?.length) {
-            fields.innerHTML = '<p>Assigned Captain must count the unlabelled contents in Check Packing and release this container before loading.</p>' +
-              (unit.bulk_count_evidence ? '<p>Captain count recorded. Packing release pending.</p>' : '<p>Captain count pending.</p>');
+            fields.innerHTML = '<p>Assigned Captain normally counts the unlabelled contents in Check Packing and releases this container. If that cannot be completed now, set aside or record the physical load for inventory review.</p>' +
+              (unit.bulk_count_evidence ? '<p>Captain count recorded. Packing release pending.</p>' : '<p>Captain count pending.</p>') + captainNotice();
             if (unit.inventory_exception_allowed) addInventoryException();
             close.textContent = 'Pause / Set Aside';
             return;
           }
-          fields.innerHTML = dedicated ? '<p>Check material placed on this trailer. No return-trailer movement is recorded.</p>' : packingNotice(unit.packing) + 'Hold for packing release. ';
+          fields.innerHTML = dedicated ? '<p>Check material placed on this trailer. No return-trailer movement is recorded.</p>' : packingNotice(unit.packing) + 'Hold for packing release. ' + captainNotice();
           if (!unit.can_verify || !unit.expected?.length) {
             fields.append(dedicated&&!unit.expected?.length?'No active Display inventory recorded for this trailer. Review the existing inventory before confirming packing.':'Set aside for packing review. Check the manifest, kit status or open issues.');
             addInventoryException();
@@ -1737,6 +1745,7 @@
           close.textContent = 'Pause / Set Aside';
           fields.innerHTML += '<p>Resume saved checks or set aside for Pack. Scan any missing displays.</p>' +
             '<button type="button" class="primary" data-verify>Verify now</button>';
+          addInventoryException();
           const startVerification = () => {
             // Reuse the physical container scan. Save each observation separately from the load.
             const expected = new Map(unit.expected.map(d => [d.id,d.name]));
