@@ -33,3 +33,5 @@ or reopen blindly. After ONLINE verify V0.3.150 in protected browser, have
 Mark refresh the tablet and verify the **next actual** Workshop pick; do not
 create test Production movement records. Verify schedule and individual print.
 Record actual PASS/remaining items in #504 and the deployment log.
+
+2027-01-01: PR507 ONLINE preflight stopped before maintenance, migration or promotion. Greg's live read-only query proved the existing #017 calendar function has MD5 9328f7d7ae7ef1c16234628fa1803eda, exactly the CRLF representation of the repository body (LF 6416c8f0e732467a2a9883325a0f68b1). The release tooling accepts only these exact pre-existing hashes, still verifies the exact new installed body, and preserves owner, ACL, search path and enabled trigger gates. No change to accepted application, database migration or preview acceptance.

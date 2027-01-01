@@ -104,9 +104,18 @@ class WorkshopRelease(TakedownRelease):
         calendar_source=self.scripts() if installed else self.git('show',OLD+':'+CALENDAR_BASELINE)
         calendar_body=re.search(r'CREATE OR REPLACE FUNCTION ops\.enforce_setup_movement_event_session_year\(\).*?AS (\$function\$)(.*?)\1;',calendar_source,re.S)
         require(calendar_body is not None,'Existing calendar guard definition missing')
-        calendar_digest=hashlib.md5(calendar_body.group(2).encode()).hexdigest()
+        body=calendar_body.group(2)
+        calendar_digest=hashlib.md5(body.encode()).hexdigest()
+        # Production #017 was installed with Windows CRLF line endings
+        # (verified live hash 9328f7d7ae7ef1c16234628fa1803eda). Permit only the
+        # two exact representations of the OLD function. The new installed
+        # body remains pinned to the exact accepted migration bytes.
+        calendar_digests=[calendar_digest]
+        if not installed:
+            calendar_digests.append(hashlib.md5(body.replace('\n','\r\n').encode()).hexdigest())
+        allowed_digests=','.join("'" + digest + "'" for digest in calendar_digests)
         checks.append(f"""EXISTS(SELECT FROM pg_proc p WHERE p.oid=to_regprocedure('{CALENDAR_SIGNATURE}')
-                    AND p.prosecdef AND md5(p.prosrc)='{calendar_digest}' AND pg_get_userbyid(p.proowner)='msbadmin'
+                    AND p.prosecdef AND md5(p.prosrc) IN ({allowed_digests}) AND pg_get_userbyid(p.proowner)='msbadmin'
                     AND EXISTS(SELECT FROM unnest(p.proconfig) s WHERE replace(s,' ','')='search_path=pg_catalog,ops')
                     AND EXISTS(SELECT FROM pg_trigger t WHERE t.tgfoid=p.oid
                       AND t.tgrelid='ops.setup_movement_event'::regclass

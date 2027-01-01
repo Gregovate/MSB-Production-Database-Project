@@ -31,6 +31,11 @@ def test_function_gate_and_transaction():
     obj=runner()
     pre,post=obj.database_conditions(False),obj.database_conditions(True)
     assert f"to_regprocedure('{release.SIGNATURE}') IS NULL" in pre
+    # Exact Production CRLF body and exact repository LF body; no wildcard,
+    # no arbitrary whitespace rewriting, no relaxation of the post gate.
+    assert "md5(p.prosrc) IN ('6416c8f0e732467a2a9883325a0f68b1','9328f7d7ae7ef1c16234628fa1803eda')" in pre
+    assert "9328f7d7ae7ef1c16234628fa1803eda" not in post
+    assert "6416c8f0e732467a2a9883325a0f68b1" not in post
     assert 'md5(p.prosrc)' in post and "can_move_setup_assets" in post
     assert "has_function_privilege('fieldwiring_app',p.oid,'EXECUTE')" in post
     assert 'aclexplode' in post and 'NOT has_table_privilege' in post
