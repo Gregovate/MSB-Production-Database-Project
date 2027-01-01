@@ -701,8 +701,15 @@ def test_bulk_captain_gate_and_inventory_exception_browser():
         p.click('#movement-scanner-toggle')
         p.click('#choose-mode button[value=load]')
         def scan(code):
-            # The mode dialog closes asynchronously; wait for actual hardware capture readiness.
-            p.wait_for_selector('#movement-scanner-status:has-text("Scanner ready")')
+            # Both mode selection and tool close complete asynchronously. A hidden
+            # dialog alone does not mean the close handler has reset the scanner.
+            p.wait_for_function("""() =>
+                document.getElementById('movement-scanner-status').textContent.includes('Scanner ready') &&
+                !document.getElementById('container-tool').open &&
+                !document.getElementById('change-mode').disabled &&
+                document.getElementById('movement-manual-input').value === '' &&
+                !document.activeElement.matches('input, textarea, select, [contenteditable=true]')
+            """)
             p.keyboard.type(code)
             p.keyboard.press('Enter')
         scan('CONT:44')
