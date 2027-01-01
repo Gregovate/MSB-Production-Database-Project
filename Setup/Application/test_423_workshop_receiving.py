@@ -549,7 +549,7 @@ def test_missed_storage_receipt_browser():
     calls=[]
     unit=dict(container_id=93,description="Kits for inside Santa's Station",ready=False,
               received=False,trailer_loaded=False,revision=0,home='RA01-B-01',
-              receipt_without_release=True,storage_locations=['RA01-B-01','RB02-C-02'])
+              receipt_without_release=True,storage_locations=['RA01-B-01','RA01-C-01','RB02-C-02','Z-BLDG-C'])
     def respond(r):
         url=r.request.url.split('?')[0]
         if url.endswith('/record-location/'): return r.fulfill(path=root/'record_location.html')
@@ -581,7 +581,15 @@ def test_missed_storage_receipt_browser():
         assert 'RA01-B-01' in page.inner_text('#container-tool')
         assert not calls
         assert page.is_disabled('[data-store]')
+        assert page.input_value('[data-storage-rack]')=='RA01'
+        assert page.input_value('[data-actual-storage]')==''
         assert page.locator('[data-actual-storage] option').count()==3
+        page.select_option('[data-storage-rack]','Z')
+        assert page.locator('[data-actual-storage] option').count()==2
+        assert page.locator('[data-actual-storage] option').last.get_attribute('value')=='Z-BLDG-C'
+        page.select_option('[data-storage-rack]','RB02')
+        assert page.is_disabled('[data-store]')
+        assert page.locator('[data-actual-storage] option').count()==2
         page.select_option('[data-actual-storage]','RB02-C-02')
         assert page.is_enabled('[data-store]')
         page.click('[data-store]')

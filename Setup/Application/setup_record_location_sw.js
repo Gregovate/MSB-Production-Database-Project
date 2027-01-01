@@ -1,11 +1,11 @@
 'use strict';
 
-const CACHE_NAME = 'msb-setup-record-location-v45-storage-dropdown';
+const CACHE_NAME = 'msb-setup-record-location-v46-storage-rack-selector';
 const SHELL = [
   './',
-  'assets/setup_record_location.css?v=2027-01-01.152',
+  'assets/setup_record_location.css?v=2027-01-01.153',
   'assets/setup_pack_scanner.js?v=2026-12-30.147.3',
-  'assets/setup_record_location.js?v=2027-01-01.152',
+  'assets/setup_record_location.js?v=2027-01-01.153',
   'location-references.json'
 ];
 

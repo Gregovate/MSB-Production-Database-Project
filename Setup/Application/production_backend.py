@@ -43,7 +43,7 @@ from setup_display_ownership import install_setup_display_ownership
 from setup_assignment_layer import install_setup_assignment_layer
 from setup_kit_box_catalog_fix import install_setup_kit_box_catalog_fix
 
-PRODUCTION_VERSION = "V0.3.152-storage-location-dropdown"
+PRODUCTION_VERSION = "V0.3.153-storage-rack-selector"
 
 # #222 lightweight Production request instrumentation.
 #

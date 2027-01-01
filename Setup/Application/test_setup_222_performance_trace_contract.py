@@ -96,4 +96,4 @@ def test_setup_performance_trace_summarizes_fast_gets_and_keeps_exceptions() -> 
 
 def test_setup_performance_trace_version_is_distinct() -> None:
     text = source()
-    assert 'PRODUCTION_VERSION = "V0.3.152-storage-location-dropdown"' in text
+    assert 'PRODUCTION_VERSION = "V0.3.153-storage-rack-selector"' in text

@@ -1807,18 +1807,34 @@
         if (unit.receipt_without_release) {
           const missed = 'Packing release not recorded; physical receipt confirmed';
           const locations = Array.isArray(unit.storage_locations) ? unit.storage_locations : [];
+          // Storage codes have the canonical R<row><column>-<shelf>-<slot>
+          // or Z-<zone> format. Group by actual rack without guessing a slot.
+          const rackFor = loc => loc.startsWith('Z-') ? 'Z' : loc.split('-')[0];
+          const racks = [...new Set(locations.map(rackFor))];
           fields.innerHTML = '<p>Earlier packing release not recorded. Confirm where this unit actually is. ' +
             'Contents will remain unverified.</p><strong>Assigned Home · ' + esc(unit.home || 'Not assigned') +
             '</strong><p>If already in storage, select the actual rack or storage location.</p>' +
-            '<label>Actual storage location <select data-actual-storage><option value="">Select location…</option>' +
-            locations.map(loc => '<option value="' + esc(loc) + '">' + esc(loc) + '</option>').join('') +
-            '</select></label>' +
+            '<label>Rack / zone <select data-storage-rack><option value="">Select rack or zone…</option>' +
+            racks.map(rack => '<option value="' + esc(rack) + '">' + esc(rack === 'Z' ? 'Zones / non-rack locations' : rack) + '</option>').join('') +
+            '</select></label><label>Actual shelf / slot or zone <select data-actual-storage><option value="">Select location…</option></select></label>' +
             (locations.includes(unit.home) ? '<button type="button" data-at-home>Confirm physically at Home · ' + esc(unit.home) + '</button>' : '') +
             '<button type="button" class="primary" data-store disabled>Record actual storage location</button>' +
             '<button type="button" data-arrival>At Workshop, not yet put away</button>';
           const atHome = get('[data-at-home]');
           if (atHome) atHome.onclick = () => void receive(missed, undefined, unit.home);
+          const rackSelect = get('[data-storage-rack]');
           const storageSelect = get('[data-actual-storage]');
+          const fillSlots = () => {
+            storageSelect.innerHTML = '<option value="">Select location…</option>' +
+              locations.filter(loc => rackFor(loc) === rackSelect.value)
+                .map(loc => '<option value="' + esc(loc) + '">' + esc(loc) + '</option>').join('');
+            storageSelect.disabled = !rackSelect.value;
+            get('[data-store]').disabled = true;
+          };
+          rackSelect.onchange = fillSlots;
+          const homeRack = unit.home ? rackFor(unit.home) : '';
+          if (racks.includes(homeRack)) rackSelect.value = homeRack;
+          fillSlots();
           storageSelect.onchange = () => { get('[data-store]').disabled = !locations.includes(storageSelect.value); };
           get('[data-store]').onclick = () => {
             const actual = storageSelect.value;
