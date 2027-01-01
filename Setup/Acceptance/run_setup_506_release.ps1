@@ -34,7 +34,7 @@ if ($LASTEXITCODE -ne 0) { throw 'STOP: Release SHA is not merged into main.' }
 # This tool release must retain the exact PR507 accepted application target.
 $ReleaseSource = (& git -C $Primary show "$($ReleaseSha):Setup/Acceptance/setup_506_release.py")
 if ($LASTEXITCODE -ne 0 -or
-    -not ($ReleaseSource -join "`n").Contains('e2cbaaa1a28c66c0f75b3537807d09c80970dbaf')) {
+    -not ($ReleaseSource -join "`n").Contains('07a1c519d65007eb0c30a9a2f1a5cfcafdfb640f')) {
     throw 'STOP: Release profile is missing the approved PR507 target.'
 }
 
@@ -56,9 +56,9 @@ try {
 
     Write-Host 'Release authority: #122 / Server Management database-change runbook'
     Write-Host "Exact tooling: $ReleaseSha"
-    Write-Host 'Accepted application: e2cbaaa1a28c66c0f75b3537807d09c80970dbaf'
-    Write-Host 'Exact Setup source target: e2cbaaa1a28c66c0f75b3537807d09c80970dbaf'
-    Write-Host 'Migration: 423 authorized Workshop function only'
+    Write-Host 'Accepted application: 07a1c519d65007eb0c30a9a2f1a5cfcafdfb640f'
+    Write-Host 'Exact Setup source target: 07a1c519d65007eb0c30a9a2f1a5cfcafdfb640f'
+    Write-Host 'Migration: 423 Workshop function and existing movement calendar guard'
     Write-Host 'Production remains ONLINE during preflight.'
     if ($Deploy) {
         Write-Host 'AUTHORIZED DATABASE-CHANGING RELEASE: controller freeze, snapshot, migration, validation, ONLINE.'

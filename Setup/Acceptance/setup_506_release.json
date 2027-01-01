@@ -1,9 +1,9 @@
 {
   "profile": "506-workshop",
   "release_tag": "PR507-504",
-  "candidate": "e2cbaaa1a28c66c0f75b3537807d09c80970dbaf",
-  "target": "e2cbaaa1a28c66c0f75b3537807d09c80970dbaf",
-  "tree": "8aa7edb93f06fcbae8cb3a57986796ac831da526",
+  "candidate": "07a1c519d65007eb0c30a9a2f1a5cfcafdfb640f",
+  "target": "07a1c519d65007eb0c30a9a2f1a5cfcafdfb640f",
+  "tree": "ee3d694eb6693430f75a2860f7c5199d35b29a81",
   "old_setup": "9d2357505e5fbe0930acad276e3bbe00a1a0018f",
   "shared": "b463f10d852d30b24aacf8e9657622ef93ed08de",
   "version": "V0.3.150-workshop-destination",

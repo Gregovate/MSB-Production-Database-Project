@@ -11,8 +11,8 @@ import setup_maintenance_deploy as orchestrator
 from setup_maintenance_deploy import require, SETUP
 from setup_503_release import TakedownRelease, PICKER
 
-CANDIDATE = 'e2cbaaa1a28c66c0f75b3537807d09c80970dbaf'
-TREE = '8aa7edb93f06fcbae8cb3a57986796ac831da526'
+CANDIDATE = '07a1c519d65007eb0c30a9a2f1a5cfcafdfb640f'
+TREE = 'ee3d694eb6693430f75a2860f7c5199d35b29a81'
 OLD = '9d2357505e5fbe0930acad276e3bbe00a1a0018f'
 SHARED = 'b463f10d852d30b24aacf8e9657622ef93ed08de'
 VERSION = 'V0.3.150-workshop-destination'
@@ -72,7 +72,7 @@ class WorkshopRelease(TakedownRelease):
           WHERE n.nspname IN ('ref','ops','stage') AND p.oid IS DISTINCT FROM
             to_regprocedure('ops.takedown_workshop_pick(text,integer,integer,integer,uuid,text,boolean,text)');
           SELECT json_build_object('existing_trigger_definitions',md5(coalesce(string_agg(
-              t.tgrelid::regclass::text||':'||t.tgname||':'||t.tgenabled||':'||pg_get_triggerdef(t.oid),
+              t.tgrelid::regclass::text||':'||t.tgname||':'||t.tgenabled::text||':'||pg_get_triggerdef(t.oid),
               ',' ORDER BY t.oid),'')))
           FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace
           WHERE n.nspname IN ('ref','ops','stage') AND NOT t.tgisinternal;
