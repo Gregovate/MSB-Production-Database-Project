@@ -9,11 +9,11 @@ import setup_maintenance_deploy as orchestrator
 from setup_maintenance_deploy import require, SETUP, PYTHON
 from setup_503_release import TakedownRelease, PICKER
 
-CANDIDATE = '66af067dc7af19f582fd02443937d01740cacb48'
-TREE = '028a43498af7ab2fa55bbec10afbdba4083f76a8'
+CANDIDATE = '1eeddda507fade4a41fb65222ded6fa96742ccfa'
+TREE = 'a3ea42d38e50bd8efebaa519e0d20328e6a81175'
 OLD = '07a1c519d65007eb0c30a9a2f1a5cfcafdfb640f'
 SHARED = 'b463f10d852d30b24aacf8e9657622ef93ed08de'
-VERSION = 'V0.3.154-active-scan-season'
+VERSION = 'V0.3.155-compact-park-staging'
 OLD_VERSION = 'V0.3.150-workshop-destination'
 MIGRATION = 'Setup/Database/423_takedown_storage_location_read.sql'
 MANIFEST = dict(profile='509-storage',release_tag='PR509-504',candidate=CANDIDATE,
