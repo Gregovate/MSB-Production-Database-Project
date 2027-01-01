@@ -760,3 +760,13 @@ an existing function grant and the default ACL. It also retests Mark's off-list
 and manual/HID workflow, protected holds, duplicate rejection, and unchanged
 Display/Container master assignments. The already accepted UI/function body
 and V0.3.149 identity are unchanged; pin the corrected candidate separately.
+
+For the corrected current-Production browser clone, run the existing preview
+with `Setup/Database/validation/423_workshop_acl_preview_fixture.sql` first
+and the actual Workshop migration second, then the existing
+`Setup/Acceptance/423_workshop_loading_preview.sql` validation. The fixture
+is explicitly guarded to the disposable preview database and recreates the
+observed default function ACL because the standard restore strips it.
+Validation checks function definition/owner/search path/exact grants and
+Mark's real account before the preview opens. Never include the fixture in
+the Production migration manifest.
