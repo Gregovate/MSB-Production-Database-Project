@@ -95,6 +95,8 @@ def test_workshop_scanner():
             return route.fulfill(path=root/'record_location.html')
         if '/assets/' in url:
             return route.fulfill(path=root/url.split('/')[-1])
+        if url.endswith('/seasons'):
+            return route.fulfill(json=dict(seasons=[dict(season_year=2026, active_flag=True, setup_session_id=2, session_status='PLANNING')]))
         if url.endswith('/access'):
             return route.fulfill(json={'access': dict(can_move_setup_assets=True, authenticated_email='test@example.org')})
         if '/expected/' in url:
@@ -327,6 +329,8 @@ def test_direct_trailer_loading(cid,description):
         url=r.request.url.split('?')[0]
         if url.endswith('/record-location/'): return r.fulfill(path=root/'record_location.html')
         if '/assets/' in url: return r.fulfill(path=root/url.split('/')[-1])
+        if url.endswith('/seasons'):
+            return r.fulfill(json=dict(seasons=[dict(season_year=2026, active_flag=True, setup_session_id=2, session_status='PLANNING')]))
         if url.endswith('/access'):
             return r.fulfill(json={'access':dict(can_move_setup_assets=True,authenticated_email='fixture@example.org')})
         if '/trailer/' in url:
@@ -448,6 +452,8 @@ def test_integral_label_browser_one_scan(mode):
         url=r.request.url.split('?')[0]
         if url.endswith('/record-location/'): return r.fulfill(path=root/'record_location.html')
         if '/assets/' in url: return r.fulfill(path=root/url.split('/')[-1])
+        if url.endswith('/seasons'):
+            return r.fulfill(json=dict(seasons=[dict(season_year=2026, active_flag=True, setup_session_id=2, session_status='PLANNING')]))
         if url.endswith('/access'): return r.fulfill(json={'access':dict(can_move_setup_assets=True,authenticated_email='loader@example.org')})
         if ('/trailer/' if mode=='load' else '/workshop/') in url:
             assert url.endswith('/215'), 'No second synthetic Display scan request'
@@ -554,6 +560,8 @@ def test_missed_storage_receipt_browser():
         url=r.request.url.split('?')[0]
         if url.endswith('/record-location/'): return r.fulfill(path=root/'record_location.html')
         if '/assets/' in url: return r.fulfill(path=root/url.split('/')[-1])
+        if url.endswith('/seasons'):
+            return r.fulfill(json=dict(seasons=[dict(season_year=2026, active_flag=True, setup_session_id=2, session_status='PLANNING')]))
         if url.endswith('/access'): return r.fulfill(json={'access':dict(can_move_setup_assets=True,authenticated_email='handler@example.org')})
         if '/workshop/' in url:
             assert url.endswith('/93')

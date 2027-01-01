@@ -52,6 +52,7 @@
   const DEVICE_KEY = 'msb.setup.movement.device-id';
   const ACCESS_CACHE_KEY = 'msb.setup.movement.access';
   const REFERENCE_CACHE_KEY = 'msb.setup.record-location.references';
+  const SEASON_CACHE_KEY = 'msb.setup.record-location.verified-seasons';
   const GPS_CURRENT_MS = 15000;
   const SCAN_RESET_MS = 5000;
 
@@ -63,6 +64,9 @@
   let watchId = null;
   // One explicit mode per run. Lock it while an asset is under review.
   const movementMode = el('movement-mode');
+  const seasonSelect = el('movement-season');
+  let activeSeasonYear = null;
+  let verifiedSeasons = [];
   const parkStaging = () => movementMode.value === 'park';
   let pendingIdentity = null;
   let pendingCaptureMethod = 'HID_SCAN';
@@ -89,8 +93,55 @@
   let barcodeDetector = null;
 
   function seasonYear() {
-    const raw = Number(new URLSearchParams(location.search).get('season_year'));
-    return Number.isInteger(raw) && raw > 2000 ? raw : Number(new Intl.DateTimeFormat('en-US', {timeZone: 'America/Chicago', year: 'numeric'}).format(new Date()));
+    return activeSeasonYear;
+  }
+
+  // The show season is a database identity, not the local calendar year.
+  // January Takedown remains in the previous year's active Setup Session.
+  function setSeason(year) {
+    if (!verifiedSeasons.some(row => Number(row.season_year) === year))
+      throw new Error('Select an available Setup season.');
+    activeSeasonYear = year;
+    seasonSelect.value = String(year);
+    const url = new URL(location.href);
+    url.searchParams.set('season_year', String(year));
+    history.replaceState(null, '', url);
+    renderScannerLayoutState();
+  }
+
+  async function resolveSeason() {
+    const requested = Number(pageParams.get('season_year'));
+    let seasons;
+    try {
+      const data = await apiJson('../api/setup/seasons', {cache:'no-store'});
+      if (!Array.isArray(data.seasons)) throw new Error('Setup season list unavailable.');
+      seasons = data.seasons;
+      localStorage.setItem(SEASON_CACHE_KEY, JSON.stringify(seasons));
+    } catch (error) {
+      // Offline work may use only a previously verified explicit season.
+      // Never guess the current show or treat a network failure as an empty list.
+      if (navigator.onLine || !Number.isInteger(requested) || requested <= 2000) throw error;
+      seasons = JSON.parse(localStorage.getItem(SEASON_CACHE_KEY) || '[]');
+    }
+    verifiedSeasons = seasons.filter(row => Number.isInteger(Number(row.season_year))
+      && Number(row.season_year) > 2000 && row.setup_session_id
+      && row.session_status && !['COMPLETE','HISTORICAL_VERIFICATION'].includes(row.session_status));
+    seasonSelect.replaceChildren(new Option('Select show season…',''));
+    for (const row of verifiedSeasons) {
+      const year = Number(row.season_year);
+      seasonSelect.add(new Option(year + (row.active_flag ? ' — Active' : ' — ' + row.session_status), String(year)));
+    }
+    const explicit = verifiedSeasons.find(row => Number(row.season_year) === requested);
+    const active = verifiedSeasons.filter(row => row.active_flag);
+    const selected = explicit || (navigator.onLine && active.length === 1 ? active[0] : null);
+    if (selected) {
+      setSeason(Number(selected.season_year));
+      if (requested && requested !== activeSeasonYear)
+        setFeedback('ready', 'Using active show season ' + activeSeasonYear + ' — previous season unavailable.');
+    } else {
+      setFeedback('blocked', 'Choose an available Setup season before starting the scanner.');
+    }
+    renderScannerLayoutState();
   }
 
   function uuid() {
@@ -132,7 +183,10 @@
       Boolean(scannerActive && pendingIdentity)
     );
 
-    movementMode.disabled = scannerActive || Boolean(cameraStream) || Boolean(pendingIdentity) || recording || reviewing;
+    const seasonLocked = scannerActive || Boolean(cameraStream) || Boolean(pendingIdentity) || recording || reviewing;
+    seasonSelect.disabled = seasonLocked || !verifiedSeasons.length;
+    movementMode.disabled = seasonLocked || !seasonYear();
+    scannerToggle.disabled = !seasonYear() && !scannerActive;
     el('active-mode').textContent = movementMode.value
       ? modeNames[movementMode.value].toUpperCase() + ' · ' + seasonYear() : '';
     el('mode-preselect').hidden = scannerActive;
@@ -1503,6 +1557,7 @@
   const canPack = () => access && (access.can_manage_setup || access.role_name === 'Production Crew'
     || access.policy_names?.includes('Production Crew'));
   function modeAllowed(mode = movementMode.value) {
+    if (!seasonYear()) return false;
     if (mode === 'inquiry') return Boolean(access?.can_read_setup || access?.can_move_setup_assets);
     if (['load','receive'].includes(mode)) return access?.can_move_setup_assets && !trainingMode;
     if (mode === 'pack') return canPack() && !trainingMode;
@@ -2506,6 +2561,7 @@
   // A hardware scanner, camera, search or manual entry shares one session.
   // Opening the page never assumes the previous user's choice.
   async function chooseMode(changing = false) {
+    if (!seasonYear()) { setFeedback('blocked','Choose an available Setup season first.'); return false; }
     if (!changing && movementMode.value) return true;
     const dialog = el('choose-mode');
     if (dialog.open) return false;
@@ -2567,6 +2623,24 @@
     movementMode.blur();
     setFeedback('ready', parkStaging() ? 'PARK STAGING · ' + seasonYear() + ' · scan a Container or Kit' : (modeNames[value] || 'Choose mode') + ' · ready');
   }
+
+  seasonSelect.addEventListener('change', function () {
+    if (scannerActive || cameraStream || pendingIdentity || recording || reviewing) {
+      seasonSelect.value = String(seasonYear() || '');
+      return;
+    }
+    resetAssetEntryForNextScan();
+    if (!seasonSelect.value) {
+      activeSeasonYear = null;
+      movementMode.value = '';
+      renderScannerLayoutState();
+      setFeedback('blocked','Choose an available Setup season first.');
+      return;
+    }
+    setSeason(Number(seasonSelect.value));
+    setMode(movementMode.value);
+    setFeedback('ready', 'Show season ' + seasonYear() + ' — ready');
+  });
 
   movementMode.addEventListener('change', function () {
     resetAssetEntryForNextScan();
@@ -2666,6 +2740,7 @@
     void registerServiceWorker();
     try {
       await loadAccess();
+      await resolveSeason();
     } catch (error) {
       setFeedback('blocked', error.message || error);
       return;
@@ -2674,7 +2749,7 @@
     if (navigator.onLine && !trainingMode) void syncQueue();
 
     const requested = pageParams.get('asset');
-    if (requested) {
+    if (requested && seasonYear()) {
       const identity = parseIdentity(requested);
       if (identity) {
         await handleIdentity(requested, 'TOUCH_SELECT');

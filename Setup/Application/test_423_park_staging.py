@@ -31,6 +31,8 @@ def test_park_browser():
             return route.fulfill(path=root/'record_location.html')
         if '/assets/' in url:
             return route.fulfill(path=root/url.split('/')[-1])
+        if url.endswith('/seasons'):
+            return route.fulfill(json=dict(seasons=[dict(season_year=2026, active_flag=True, setup_session_id=2, session_status='PLANNING')]))
         if url.endswith('/access'):
             return route.fulfill(json={'access': dict(can_move_setup_assets=True, authenticated_email='test@example.org')})
         if url.endswith('/locate/references'):
@@ -203,6 +205,8 @@ def test_inquiry_and_shared_pack_browser():
             return r.fulfill(path=root/'record_location.html')
         if '/assets/' in path:
             return r.fulfill(path=root/path.split('/')[-1])
+        if path.endswith('/seasons'):
+            return r.fulfill(json=dict(seasons=[dict(season_year=2026, active_flag=True, setup_session_id=2, session_status='PLANNING')]))
         if path.endswith('/access'):
             return r.fulfill(json={'access': dict(can_read_setup=True, can_manage_setup=True, can_move_setup_assets=True)})
         if path.endswith('/state'):

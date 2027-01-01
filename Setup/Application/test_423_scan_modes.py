@@ -23,6 +23,8 @@ def test_shared_round_trip():
             return r.fulfill(path=root/'record_location.html')
         if '/assets/' in path:
             return r.fulfill(path=root/path.split('/')[-1])
+        if path.endswith('/seasons'):
+            return r.fulfill(json=dict(seasons=[dict(season_year=2026, active_flag=True, setup_session_id=2, session_status='PLANNING')]))
         if path.endswith('/access'):
             return r.fulfill(json=dict(access=dict(can_manage_setup=True, can_move_setup_assets=True,
                                                    authenticated_email='test@example.org')))
