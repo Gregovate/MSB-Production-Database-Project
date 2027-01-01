@@ -15,7 +15,11 @@ def test_actual_record_location_decisions_review_and_payload():
     if node is None:
         pytest.skip('Node unavailable; run the guided workflow check on the engineering workstation')
     source = (APP / 'setup_record_location.js').read_text(encoding='utf-8')
-    exports = '''globalThis.workflow = {
+    # This harness deliberately bypasses initialize(); emulate the verified
+    # 2026 show session from the existing seasons endpoint, not a calendar guess.
+    exports = '''activeSeasonYear=2026;
+    verifiedSeasons=[{season_year:2026,active_flag:true,setup_session_id:2,session_status:"PLANNING"}];
+    globalThis.workflow = {
       parseIdentity, renderContentsDecision, reconciliationPayload, priorLocationText,
       controller: () => {pendingIdentity={asset_type:"CONTROLLER",asset_id:1001,identity:"CTRL:1001"};pendingStateRow={label:"Controller 1001"};pendingContents=null;access={can_move_setup_assets:true,authenticated_email:"operator@example.org"};},
       movementPayload, recordPending, renderRecordReadiness, applyQueuedContainerContext,
@@ -66,7 +70,7 @@ def test_actual_record_location_decisions_review_and_payload():
     assert.equal(w.parseIdentity('CONT:1001').asset_type,'CONTAINER');
     w.controller();w.gps();assert.equal(w.needsDisplayPlacement(),false);
     await w.recordPending(false);
-    assert.equal(saved.asset_type,'CONTROLLER');assert.equal(saved.movement_action,'CONTROLLER_MOVE');
+    assert.equal(saved.season_year,2026);assert.equal(saved.asset_type,'CONTROLLER');assert.equal(saved.movement_action,'CONTROLLER_MOVE');
     assert.equal(saved.reconciliation,undefined);assert.deepEqual(saved.unloaded_display_ids,[]);
     globalThis.saved=undefined;
 

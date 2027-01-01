@@ -9,6 +9,11 @@ import psycopg2
 from psycopg2.extras import RealDictCursor, Json
 
 
+# A bounded movement-only exception for a physically present unit with no
+# earlier packing observations. It is not permission to release packing.
+MISSED_RECEIPT = "Packing release not recorded; physical receipt confirmed"
+
+
 class SetupMovementRepositoryError(RuntimeError):
     pass
 
@@ -731,7 +736,10 @@ class SetupMovementRepository:
                      'display_ids',g.display_ids) ORDER BY g.stage_name,g.stage_id)
                      FROM ops.takedown_pack_groups g WHERE g.container_id=c.container_id),'[]'::jsonb) AS pack_groups,
                    manifest.expected,coalesce(k.seen,'{}'::integer[]) AS seen,
-                   coalesce(k.holds,'[]'::jsonb) AS holds,coalesce(k.accurate,false) AS accurate,
+                   CASE WHEN cardinality(manifest.ids)=1 AND
+                       ct.container_type_name IN ('Standalone Display','Display Pallet','Display-Pallet')
+                        THEN manifest.ids[1] END AS integral_display_id,
+                   coalesce(k.holds,'[]'::jsonb) AS holds,coalesce(k.accurate,false) AS accurate,k.issue,
                    (c.container_type_id IS DISTINCT FROM 2 AND cardinality(manifest.ids)>0
                     AND k.issue IS NULL AND (coalesce(k.state,'NEW') IN ('NEW','OPEN')
                       OR (k.state='CHECKED' AND k.accurate))) AS can_verify,
@@ -752,8 +760,15 @@ class SetupMovementRepository:
                      AND e.event_type='CONTAINER_MOVE'
                      AND split_part(e.notes,' | ',1)='TAKEDOWN'
                      AND split_part(e.notes,' | ',2)='WORKSHOP_RECEIPT'
-                     AND split_part(e.notes,' | ',3)=coalesce(k.revision,0)::text) AS received
+                     AND split_part(e.notes,' | ',3)=coalesce(k.revision,0)::text) AS received,
+                   (SELECT e.destination_location_note FROM ops.setup_movement_event e
+                    WHERE e.setup_session_id=s.setup_session_id AND e.container_id=c.container_id
+                      AND e.event_type='CONTAINER_MOVE'
+                      AND e.notes='TAKEDOWN | WORKSHOP_RECEIPT | ' || coalesce(k.revision,0)::text ||
+                         ' | Exception: Packing release not recorded; physical receipt confirmed | STORAGE'
+                    ORDER BY e.setup_movement_event_id DESC LIMIT 1) AS receipt_storage
             FROM ops.setup_session s CROSS JOIN ref.container c
+            LEFT JOIN ref.container_type ct ON ct.container_type_id=c.container_type_id
             LEFT JOIN ops.takedown_pack_status k USING(setup_session_id,container_id)
             -- Unscheduled units may have no packing row. Use the same active manifest as Pack.
             CROSS JOIN LATERAL (
@@ -772,13 +787,39 @@ class SetupMovementRepository:
         unit = dict(row)
         # The actual loaded manifest is separate evidence from a Captain's park release.
         unit['ready'] = unit['ready'] or (unit['verified_load'] and not unit['holds'])
+        # Reuse Setup #88's integral physical identity, not a hard-coded list
+        # of Container IDs. Only one active Display, with no conflicting
+        # observations or open issues, can be verified by its Container label.
+        did = unit.get('integral_display_id')
+        unit['single_label_load'] = bool(
+            did is not None and unit['can_verify'] and not unit['holds']
+            and all(seen == did for seen in unit['seen']) and not unit['dedicated_trailer']
+        )
+        # A missing record and a conflicting record are different. Only the
+        # former can be reconciled by a movement operator without a manager.
+        unit['receipt_without_release'] = bool(
+            not unit['ready'] and not unit['trailer_loaded'] and not unit['received']
+            and unit['state'] in ('NEW', 'OPEN') and not unit['seen']
+            and not unit['holds'] and not unit.get('issue')
+        )
         return unit
 
-    def receiving_unit(self, year, cid):
+    @staticmethod
+    def _storage_locations(cur):
+        """Use the canonical active rack/zone codes, including empty slots."""
+        cur.execute("""
+            SELECT location_code FROM ref.storage_location
+            WHERE is_active ORDER BY location_code
+        """)
+        return [row['location_code'] for row in cur.fetchall()]
+
+    def receiving_unit(self, year, cid, *, include_storage=False):
         with self.connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
             unit = self._receiving_unit(cur, year, cid)
             if not (unit["ready"] or unit["received"] or unit["trailer_loaded"]):
                 unit["packing"] = self._packing_progress(cur, year, cid)
+            if include_storage and unit['receipt_without_release']:
+                unit['storage_locations'] = self._storage_locations(cur)
             return unit
 
     def save_loader_scan(self, year, cid, email, revision, display_id, action):
@@ -807,7 +848,7 @@ class SetupMovementRepository:
             conn.commit()
             return unit
 
-    def receive_workshop(self, year, cid, email, event_id, method, device, revision, home, exception, *, loading=False, verified_ids=None):
+    def receive_workshop(self, year, cid, email, event_id, method, device, revision, home, exception, *, loading=False, verified_ids=None, observed_storage=None):
         """Serialize double scans across tablets. #88 records location only, never an unload."""
         with self.write_connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
             # A competing scan may affect a different container in the same season.
@@ -818,6 +859,44 @@ class SetupMovementRepository:
                 raise SetupMovementConflictError("This is the trailer itself. Confirm its packing, not a load onto the return trailer.")
             if revision != unit['revision'] or home != unit['home']:
                 raise SetupMovementConflictError("Packing or Home changed. Scan again.")
+            # Physical arrival can be recorded despite an absent earlier check.
+            # The fixed exception is not a manager override for discrepancies.
+            # A storage location is an observation, never an assignment update.
+            missed = exception == MISSED_RECEIPT
+            if observed_storage is not None and (loading or not missed or not isinstance(observed_storage,str)
+                    or not observed_storage.strip() or len(observed_storage)>120
+                    or any(ord(ch)<32 for ch in observed_storage)):
+                raise SetupMovementConflictError("Enter the actual storage location.")
+            if missed and (loading or (not unit.get('receipt_without_release') and not unit['received'])):
+                raise SetupMovementConflictError("Packing evidence changed. Rescan and review.")
+            if missed and method not in ('HID_SCAN','CAMERA_SCAN'):
+                raise SetupMovementConflictError("Scan the physical Container label.")
+            if observed_storage is not None:
+                # Never trust a client-supplied option. Recheck the same live
+                # reference list immediately before recording physical storage.
+                observed_storage = observed_storage.strip()
+                if observed_storage not in self._storage_locations(cur):
+                    raise SetupMovementConflictError("Select a valid active storage location. Rescan to refresh the list.")
+            integral_id = None
+            # The integral object has one physical barcode (the Container).
+            # Derive the Display from live canonical type/manifest, not the
+            # client's assertion. Make the existing loader observation and
+            # physical load one transaction; a failed transfer rolls back both.
+            if loading and not unit['ready'] and not unit['received'] and not unit['trailer_loaded'] and (
+                    verified_ids is None and unit.get('single_label_load') and not exception):
+                did = integral_id = unit['integral_display_id']
+                if method not in ('HID_SCAN', 'CAMERA_SCAN'):
+                    raise SetupMovementConflictError("Scan the physical Container label.")
+                if not unit['accurate']:
+                    cur.execute("SELECT ops.takedown_scan_display(%s,%s,%s::jsonb,false)",
+                                (email, year, Json(dict(container_id=cid, check_revision=revision,
+                                                       display_id=did, action='SCAN'))))
+                    unit = self._receiving_unit(cur, year, cid)
+                    if (unit['revision'] != revision + 1 or unit['home'] != home
+                            or unit.get('integral_display_id') != did or not unit.get('single_label_load')):
+                        raise SetupMovementConflictError("Integral Display or packing changed. Rescan the Container.")
+                    revision = unit['revision']
+                verified_ids = [did]
             if verified_ids is not None:
                 expected = [d['id'] for d in unit['expected']]
                 if (not loading or not unit['can_verify'] or not expected
@@ -833,7 +912,14 @@ class SetupMovementRepository:
                     return unit
             elif unit['received']:
                 return unit
-            if not loading and not unit['ready'] and not exception:
+            if not loading and not unit['ready'] and not exception and unit.get('single_label_load'):
+                # An integral object's actual arrival is independently verifiable
+                # by its one label. Never reconstruct a missed trailer load or
+                # create a fictitious Trailer Loading check at the Workshop.
+                if method not in ('HID_SCAN', 'CAMERA_SCAN'):
+                    raise SetupMovementConflictError("Scan the physical Container label.")
+                integral_id = unit['integral_display_id']
+            if not loading and not unit['ready'] and not exception and integral_id is None:
                 raise SetupMovementConflictError("Manager review required for missing packing release.")
             # A load is a physical observation, not a trailer departure or inferred receipt.
             if loading:
@@ -841,9 +927,12 @@ class SetupMovementRepository:
                 evidence = "Loaded" if verified_ids is None else "VERIFIED | " + ",".join(map(str,expected))
                 note = f"TAKEDOWN | TRAILER_LOAD | {revision} | {evidence}"
             else:
-                destination = "Workshop receiving"
+                destination = observed_storage.strip() if observed_storage is not None else "Workshop receiving"
                 marker = f"TAKEDOWN | WORKSHOP_RECEIPT | {revision} | "
-                note = marker + ("Exception: " + exception if exception else "Received")
+                note = marker + ("Exception: " + exception if exception else
+                                 f"Received | INTEGRAL | {integral_id}" if integral_id is not None else "Received")
+                if observed_storage is not None:
+                    note += " | STORAGE"
             cur.execute("""
                 SELECT * FROM ops.record_setup_movement_event(
                     %s,%s,%s::uuid,'CONTAINER',%s,'CONTAINER_MOVE',clock_timestamp(),
@@ -854,11 +943,15 @@ class SetupMovementRepository:
             if result.get('duplicate_event'):
                 raise SetupMovementConflictError("Event already used. Rescan to check receipt.")
             saved = self._receiving_unit(cur, year, cid)
+            if integral_id is not None and (saved.get('integral_display_id') != integral_id or not saved.get('single_label_load')):
+                raise SetupMovementConflictError("Integral Display identity changed. Rescan the Container.")
             if verified_ids is not None and not (saved['verified_load'] and saved['can_verify']):
                 raise SetupMovementConflictError("Packing changed during verification. Scan again.")
             if loading and not saved['ready']:
                 raise SetupMovementConflictError("Release changed. Check packing again.")
             if not saved['trailer_loaded' if loading else 'received'] or saved['revision'] != revision or saved['home'] != home:
                 raise SetupMovementConflictError("Transfer changed during save. Scan again.")
+            if observed_storage is not None and saved.get('receipt_storage') != observed_storage.strip():
+                raise SetupMovementConflictError("Storage receipt unconfirmed. Scan again.")
             conn.commit()
             return saved

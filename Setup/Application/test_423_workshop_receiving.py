@@ -48,6 +48,12 @@ def test_receipt_guard(monkeypatch):
     path = '/api/setup/movements/workshop/80'
     assert post(verified_display_ids=[7,8]).status_code >= 400
     assert saved[0][:3] == (2026,80,'crew@example.org')
+    # A physical missed receipt is a narrow movement action, not a manager role.
+    from setup_movement_repository import MISSED_RECEIPT
+    assert post(exception=MISSED_RECEIPT, observed_storage='RA02-B-01').status_code == 200
+    assert post(exception='Unrecorded load', observed_storage='RA02-B-01').status_code >= 400
+    assert post(observed_storage='RA02-B-01').status_code >= 400
+    assert post(exception=MISSED_RECEIPT, observed_storage='').status_code >= 400
     path = '/api/setup/movements/trailer/80/scan'
     data = dict(season_year=2026,revision=3,display_id=670,action='SCAN',capture_method='HID_SCAN')
     assert post(action='READY').status_code >= 400
@@ -89,6 +95,8 @@ def test_workshop_scanner():
             return route.fulfill(path=root/'record_location.html')
         if '/assets/' in url:
             return route.fulfill(path=root/url.split('/')[-1])
+        if url.endswith('/seasons'):
+            return route.fulfill(json=dict(seasons=[dict(season_year=2026, active_flag=True, setup_session_id=2, session_status='PLANNING')]))
         if url.endswith('/access'):
             return route.fulfill(json={'access': dict(can_move_setup_assets=True, authenticated_email='test@example.org')})
         if '/expected/' in url:
@@ -321,6 +329,8 @@ def test_direct_trailer_loading(cid,description):
         url=r.request.url.split('?')[0]
         if url.endswith('/record-location/'): return r.fulfill(path=root/'record_location.html')
         if '/assets/' in url: return r.fulfill(path=root/url.split('/')[-1])
+        if url.endswith('/seasons'):
+            return r.fulfill(json=dict(seasons=[dict(season_year=2026, active_flag=True, setup_session_id=2, session_status='PLANNING')]))
         if url.endswith('/access'):
             return r.fulfill(json={'access':dict(can_move_setup_assets=True,authenticated_email='fixture@example.org')})
         if '/trailer/' in url:
@@ -379,4 +389,222 @@ def test_direct_trailer_loading(cid,description):
         page.wait_for_selector('#workshop-home:has-text("Trailer packing verified")')
         assert [w['action'] for w in writes]==['GROUP_CONFIRM','GROUP_CONFIRM','SCAN','FINISH_TRAILER_PACK']
         assert not errors, errors
+        browser.close()
+
+
+def test_integral_label_load_transaction():
+    """C215 and DISP:668 are one object. The label produces one audited load."""
+    from unittest.mock import MagicMock
+    from setup_movement_repository import SetupMovementRepository, SetupMovementConflictError
+    repo = SetupMovementRepository('fixture')
+    conn = MagicMock()
+    repo.write_connect = MagicMock()
+    repo.write_connect.return_value.__enter__.return_value = conn
+    cursor = conn.cursor.return_value.__enter__.return_value
+    unit = dict(container_id=215,ready=False,received=False,trailer_loaded=False,revision=0,home='A',
+                expected=[dict(id=668,name='CF50')],seen=[],holds=[],accurate=False,can_verify=True,
+                integral_display_id=668,single_label_load=True)
+    checked = dict(unit,revision=1,seen=[668],accurate=True)
+    loaded = dict(checked,ready=True,verified_load=True,trailer_loaded=True)
+    repo._receiving_unit = MagicMock(side_effect=[unit,checked,loaded])
+    repo._one = MagicMock(return_value=dict(duplicate_event=False))
+    result = repo.receive_workshop(2026,215,'loader@example.org',uuid4(),'HID_SCAN','tablet',0,'A','',loading=True)
+    assert result['trailer_loaded']
+    commands=cursor.execute.call_args_list
+    check=commands[-2]
+    assert 'ops.takedown_scan_display' in check.args[0]
+    assert check.args[1][2].adapted == dict(container_id=215,check_revision=0,display_id=668,action='SCAN')
+    assert 'ops.record_setup_movement_event' in commands[-1].args[0]
+    assert commands[-1].args[1][-1]=='TAKEDOWN | TRAILER_LOAD | 1 | VERIFIED | 668'
+    conn.commit.assert_called_once()
+
+    # A normal pallet with one removable Display is not eligible. Holds,
+    # wrong items, missing identity and stale reviews likewise cannot bypass.
+    for rejected in (dict(unit,integral_display_id=None,single_label_load=False),
+                     dict(unit,holds=[dict(id=668,container=85)],single_label_load=False),
+                     dict(unit,revision=1),dict(unit,seen=[999],single_label_load=False)):
+        conn.commit.reset_mock()
+        cursor.execute.reset_mock()
+        repo._receiving_unit.side_effect=None
+        repo._receiving_unit.return_value=rejected
+        with pytest.raises(SetupMovementConflictError):
+            repo.receive_workshop(2026,215,'loader@example.org',uuid4(),'HID_SCAN','tablet',0,'A','',loading=True)
+        conn.commit.assert_not_called()
+        assert not any('takedown_scan_display' in c.args[0] for c in cursor.execute.call_args_list)
+
+    # A physical verification that changes identity during the write cannot commit.
+    repo._receiving_unit.side_effect=[unit,dict(checked,integral_display_id=669)]
+    with pytest.raises(SetupMovementConflictError,match='Integral Display'):
+        repo.receive_workshop(2026,215,'loader@example.org',uuid4(),'HID_SCAN','tablet',0,'A','',loading=True)
+    conn.commit.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["load", "receive"])
+def test_integral_label_browser_one_scan(mode):
+    """No physical or synthetic DISP: barcode is required on the integral object."""
+    pw=pytest.importorskip('playwright.sync_api')
+    root=Path(__file__).parent
+    calls=[]
+    unit=dict(container_id=215,description='FC lane flood CF50',ready=False,received=False,
+              trailer_loaded=False,revision=0,home='A',expected=[dict(id=668,name='CF50')],
+              seen=[],holds=[],accurate=False,can_verify=True,integral_display_id=668,single_label_load=True)
+    def respond(r):
+        url=r.request.url.split('?')[0]
+        if url.endswith('/record-location/'): return r.fulfill(path=root/'record_location.html')
+        if '/assets/' in url: return r.fulfill(path=root/url.split('/')[-1])
+        if url.endswith('/seasons'):
+            return r.fulfill(json=dict(seasons=[dict(season_year=2026, active_flag=True, setup_session_id=2, session_status='PLANNING')]))
+        if url.endswith('/access'): return r.fulfill(json={'access':dict(can_move_setup_assets=True,authenticated_email='loader@example.org')})
+        if ('/trailer/' if mode=='load' else '/workshop/') in url:
+            assert url.endswith('/215'), 'No second synthetic Display scan request'
+            if r.request.method=='POST':
+                data=r.request.post_data_json
+                assert data['capture_method']=='HID_SCAN' and 'verified_display_ids' not in data
+                calls.append(data)
+                if mode=='load':
+                    unit.update(ready=True,trailer_loaded=True,revision=1,seen=[668],accurate=True)
+                else:
+                    unit.update(received=True)
+            return r.fulfill(json=dict(manager=False,unit=unit))
+        return r.fulfill(json={})
+    with pw.sync_playwright() as engine:
+        exe=os.getenv('MSB_TEST_CHROMIUM') or engine.chromium.executable_path
+        if not Path(exe).exists(): pytest.skip('Chromium unavailable')
+        browser=engine.chromium.launch(executable_path=exe)
+        page=browser.new_page(service_workers='block',viewport=dict(width=820,height=1024))
+        page.set_default_timeout(4000)
+        page.route('**/*',respond)
+        page.goto('https://test.invalid/setup/record-location/?season_year=2026')
+        page.click('#movement-scanner-toggle')
+        page.click(f'#choose-mode button[value={mode}]')
+        page.wait_for_selector('#running-mode')
+        page.keyboard.type('CONT:215');page.keyboard.press('Enter')
+        page.wait_for_selector('#workshop-home:has-text("' + ('Loaded on return trailer' if mode=='load' else 'Received at Workshop') + '")')
+        if mode=='receive':
+            assert 'Home · A' in page.inner_text('#workshop-home')
+        assert len(calls)==1
+        assert page.is_hidden('#container-tool')
+        page.keyboard.type('CONT:215');page.keyboard.press('Enter')
+        page.wait_for_selector('#workshop-home:has-text("' + ('Already loaded' if mode=='load' else 'Already received') + '")')
+        assert len(calls)==1
+        browser.close()
+
+
+def test_integral_workshop_receipt_without_load():
+    """An actual integral-object receipt does not invent a trailer loading scan."""
+    from unittest.mock import MagicMock
+    from setup_movement_repository import SetupMovementRepository, SetupMovementConflictError
+    repo = SetupMovementRepository('fixture')
+    conn = MagicMock()
+    repo.write_connect = MagicMock()
+    repo.write_connect.return_value.__enter__.return_value = conn
+    cur = conn.cursor.return_value.__enter__.return_value
+    unit = dict(container_id=215,ready=False,received=False,trailer_loaded=False,revision=0,home='A',
+                expected=[dict(id=668,name='CF50')],seen=[],holds=[],accurate=False,can_verify=True,
+                integral_display_id=668,single_label_load=True)
+    repo._one = MagicMock(return_value=dict(duplicate_event=False))
+    repo._receiving_unit = MagicMock(side_effect=[unit,dict(unit,received=True)])
+    result=repo.receive_workshop(2026,215,'loader@example.org',uuid4(),'HID_SCAN','tablet',0,'A','')
+    assert result['received'] and not result['trailer_loaded']
+    assert cur.execute.call_args_list[-1].args[1][-1]=='TAKEDOWN | WORKSHOP_RECEIPT | 0 | Received | INTEGRAL | 668'
+    assert not any('takedown_scan_display' in c.args[0] for c in cur.execute.call_args_list)
+    conn.commit.assert_called_once()
+    conn.commit.reset_mock()
+    repo._receiving_unit.side_effect=None
+    repo._receiving_unit.return_value=dict(unit,holds=[dict(id=668,container=82)],single_label_load=False)
+    with pytest.raises(SetupMovementConflictError,match='Manager review'):
+        repo.receive_workshop(2026,215,'loader@example.org',uuid4(),'HID_SCAN','tablet',0,'A','')
+    conn.commit.assert_not_called()
+
+
+def test_missed_storage_receipt_transaction():
+    """C093 may be reconciled by a non-manager with the actual storage location."""
+    from unittest.mock import MagicMock
+    from setup_movement_repository import SetupMovementRepository, SetupMovementConflictError, MISSED_RECEIPT
+    repo = SetupMovementRepository('fixture')
+    conn = MagicMock()
+    repo.write_connect = MagicMock()
+    repo.write_connect.return_value.__enter__.return_value = conn
+    cur = conn.cursor.return_value.__enter__.return_value
+    unit = dict(container_id=93,ready=False,received=False,trailer_loaded=False,revision=0,home='A',
+                receipt_without_release=True,expected=[],seen=[],holds=[],accurate=False,can_verify=False)
+    repo._one = MagicMock(return_value=dict(duplicate_event=False))
+    repo._storage_locations = MagicMock(return_value=['A','B'])
+    repo._receiving_unit = MagicMock(side_effect=[unit,dict(unit,received=True,receipt_storage='B')])
+    result=repo.receive_workshop(2026,93,'handler@example.org',uuid4(),'HID_SCAN','tablet',0,'A',MISSED_RECEIPT,observed_storage='B')
+    assert result['received'] and not result['trailer_loaded'] and result['home']=='A'
+    assert cur.execute.call_args_list[-1].args[1][-2:] == ('B','TAKEDOWN | WORKSHOP_RECEIPT | 0 | Exception: '+MISSED_RECEIPT+' | STORAGE')
+    assert not any('takedown_scan_display' in c.args[0] for c in cur.execute.call_args_list)
+    conn.commit.assert_called_once()
+    conn.commit.reset_mock()
+    repo._receiving_unit.side_effect=None
+    repo._receiving_unit.return_value=unit
+    with pytest.raises(SetupMovementConflictError,match='valid active storage location'):
+        repo.receive_workshop(2026,93,'handler@example.org',uuid4(),'HID_SCAN','tablet',0,'A',MISSED_RECEIPT,observed_storage='INVALID')
+    conn.commit.assert_not_called()
+    repo._receiving_unit.return_value=dict(unit,receipt_without_release=False)
+    with pytest.raises(SetupMovementConflictError,match='Packing evidence changed'):
+        repo.receive_workshop(2026,93,'handler@example.org',uuid4(),'HID_SCAN','tablet',0,'A',MISSED_RECEIPT,observed_storage='B')
+    conn.commit.assert_not_called()
+
+
+def test_missed_storage_receipt_browser():
+    """The physical label is sufficient and neither rack needs a barcode."""
+    pw=pytest.importorskip('playwright.sync_api')
+    root=Path(__file__).parent
+    calls=[]
+    unit=dict(container_id=93,description="Kits for inside Santa's Station",ready=False,
+              received=False,trailer_loaded=False,revision=0,home='RA01-B-01',
+              receipt_without_release=True,storage_locations=['RA01-B-01','RA01-C-01','RB02-C-02','Z-BLDG-C'])
+    def respond(r):
+        url=r.request.url.split('?')[0]
+        if url.endswith('/record-location/'): return r.fulfill(path=root/'record_location.html')
+        if '/assets/' in url: return r.fulfill(path=root/url.split('/')[-1])
+        if url.endswith('/seasons'):
+            return r.fulfill(json=dict(seasons=[dict(season_year=2026, active_flag=True, setup_session_id=2, session_status='PLANNING')]))
+        if url.endswith('/access'): return r.fulfill(json={'access':dict(can_move_setup_assets=True,authenticated_email='handler@example.org')})
+        if '/workshop/' in url:
+            assert url.endswith('/93')
+            if r.request.method=='POST':
+                data=r.request.post_data_json
+                assert data['capture_method']=='HID_SCAN'
+                assert data['observed_storage']=='RB02-C-02'
+                calls.append(data)
+                unit.update(received=True,receipt_storage=data['observed_storage'])
+            return r.fulfill(json=dict(manager=False,unit=unit))
+        return r.fulfill(json={})
+    with pw.sync_playwright() as engine:
+        exe=os.getenv('MSB_TEST_CHROMIUM') or engine.chromium.executable_path
+        if not Path(exe).exists(): pytest.skip('Chromium unavailable')
+        browser=engine.chromium.launch(executable_path=exe)
+        page=browser.new_page(service_workers='block',viewport=dict(width=820,height=1024))
+        page.set_default_timeout(4000)
+        page.route('**/*',respond)
+        page.goto('https://test.invalid/setup/record-location/?season_year=2026')
+        page.click('#movement-scanner-toggle')
+        page.click('#choose-mode button[value=receive]')
+        page.wait_for_selector('#running-mode')
+        page.keyboard.type('CONT:93');page.keyboard.press('Enter')
+        page.wait_for_selector('[data-actual-storage]')
+        assert 'RA01-B-01' in page.inner_text('#container-tool')
+        assert not calls
+        assert page.is_disabled('[data-store]')
+        assert page.input_value('[data-storage-rack]')=='RA01'
+        assert page.input_value('[data-actual-storage]')==''
+        assert page.locator('[data-actual-storage] option').count()==3
+        page.select_option('[data-storage-rack]','Z')
+        assert page.locator('[data-actual-storage] option').count()==2
+        assert page.locator('[data-actual-storage] option').last.get_attribute('value')=='Z-BLDG-C'
+        page.select_option('[data-storage-rack]','RB02')
+        assert page.is_disabled('[data-store]')
+        assert page.locator('[data-actual-storage] option').count()==2
+        page.select_option('[data-actual-storage]','RB02-C-02')
+        assert page.is_enabled('[data-store]')
+        page.click('[data-store]')
+        page.wait_for_selector('#workshop-home:has-text("RB02-C-02")')
+        assert 'Different from Home' in page.inner_text('#workshop-home')
+        assert len(calls)==1
+        page.keyboard.type('CONT:93');page.keyboard.press('Enter')
+        page.wait_for_selector('#workshop-home:has-text("Already received")')
+        assert len(calls)==1
         browser.close()

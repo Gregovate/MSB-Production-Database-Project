@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>MSB Setup — Record Location</title>
-  <link rel="stylesheet" href="assets/setup_record_location.css?v=2026-12-30.146.1">
+  <link rel="stylesheet" href="assets/setup_record_location.css?v=2027-01-01.155">
 </head>
 <body>
 <header class="page-header">
@@ -39,6 +39,10 @@
   <section id="workshop-home" class="panel" aria-live="polite" hidden></section>
   <section class="panel">
     <div id="mode-preselect">
+    <label for="movement-season">Show season</label>
+    <select id="movement-season" autocomplete="off" disabled>
+      <option value="">Checking active season…</option>
+    </select>
     <label for="movement-mode">Scan mode</label>
     <select id="movement-mode" autocomplete="off">
       <option value="">Choose at scanner start</option>
@@ -208,9 +212,9 @@
     <button id="movement-review-confirm" type="button" class="primary">Confirm and record</button>
   </div>
 </dialog>
-<footer class="muted">V0.3.147-takedown-materials · Updated 2026-12-30</footer>
+<footer class="muted">V0.3.155-compact-park-staging · Updated 2027-01-01</footer>
 
 <script src="assets/setup_pack_scanner.js?v=2026-12-30.147.3"></script>
-<script src="assets/setup_record_location.js?v=2026-12-30.146.13.1"></script>
+<script src="assets/setup_record_location.js?v=2027-01-01.155"></script>
 </body>
 </html>

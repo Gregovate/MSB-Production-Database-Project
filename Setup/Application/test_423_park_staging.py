@@ -31,6 +31,8 @@ def test_park_browser():
             return route.fulfill(path=root/'record_location.html')
         if '/assets/' in url:
             return route.fulfill(path=root/url.split('/')[-1])
+        if url.endswith('/seasons'):
+            return route.fulfill(json=dict(seasons=[dict(season_year=2026, active_flag=True, setup_session_id=2, session_status='PLANNING')]))
         if url.endswith('/access'):
             return route.fulfill(json={'access': dict(can_move_setup_assets=True, authenticated_email='test@example.org')})
         if url.endswith('/locate/references'):
@@ -76,7 +78,13 @@ def test_park_browser():
         assert 'Next stop · Next Stage' in p.inner_text('#packing-progress')
         assert '1 left · Unscheduled' in p.inner_text('#packing-progress')
         assert not posted
-        assert p.locator('#movement-record-here').evaluate('e=>e.getBoundingClientRect().bottom<=window.innerHeight-60')
+        # A location-only move must never reserve a fixed footer or separate the action
+        # from its evidence, even when the preview banner occupies the viewport bottom.
+        assert p.locator('.record-dock').evaluate("e=>getComputedStyle(e).position==='static'")
+        assert not p.locator('body.record-location-dock-visible').count()
+        assert p.locator('.record-dock').evaluate(
+            "e=>e.getBoundingClientRect().top-document.querySelector('#movement-review-location').getBoundingClientRect().bottom<=24")
+        assert p.locator('#movement-record-here').is_visible()
         assert not p.locator('#movement-gps-candidate-buttons button').count()
         p.click('#movement-record-here')
         assert p.is_hidden('#movement-return-home')
@@ -95,6 +103,7 @@ def test_park_browser():
         assert p.is_disabled('#movement-record-here')
         p.select_option('#movement-known-reference','04-Food Collection-FC')
         assert p.is_enabled('#movement-record-here')
+        assert p.locator('.record-dock').evaluate("e=>getComputedStyle(e).position==='static'")
         p.click('.location-note-details summary')
         p.fill('#movement-location-note', 'Food Collection west lot')
         p.click('#movement-record-here')
@@ -114,6 +123,8 @@ def test_park_browser():
         scan('CONT:80')
         p.wait_for_selector('#movement-pending')
         assert contents and 'Empty' in p.inner_text('#movement-unload-groups')
+        assert p.locator('.record-dock').evaluate("e=>getComputedStyle(e).position==='fixed'")
+        assert p.locator('body.record-location-dock-visible').count() == 1
         p.click('#packing-progress button:has-text("Record current location")')
         p.wait_for_selector('#packing-progress:has-text("Confirm the actual location")')
         assert p.input_value('#movement-mode')=='park' and len(posted)==2
@@ -203,6 +214,8 @@ def test_inquiry_and_shared_pack_browser():
             return r.fulfill(path=root/'record_location.html')
         if '/assets/' in path:
             return r.fulfill(path=root/path.split('/')[-1])
+        if path.endswith('/seasons'):
+            return r.fulfill(json=dict(seasons=[dict(season_year=2026, active_flag=True, setup_session_id=2, session_status='PLANNING')]))
         if path.endswith('/access'):
             return r.fulfill(json={'access': dict(can_read_setup=True, can_manage_setup=True, can_move_setup_assets=True)})
         if path.endswith('/state'):

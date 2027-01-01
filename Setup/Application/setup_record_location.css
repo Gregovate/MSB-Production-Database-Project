@@ -193,7 +193,7 @@ body.record-location-dock-visible main{padding-bottom:calc(18rem + env(safe-area
 .scan-mode-grid button:hover,.scan-mode-grid button:focus-visible{background:#175891}
 #active-mode{color:#9fc6ff}
 #container-tool [data-fields] button{margin:.35rem .4rem .35rem 0}
-#container-tool input{width:100%;display:block;margin:.5rem 0}
+#container-tool input,#container-tool select{width:100%;max-width:100%;display:block;margin:.5rem 0}
 #container-tool [role=alert]{color:#ffd887}
 #container-tool .td-manifest>div,#container-tool li{line-height:1.6;overflow-wrap:anywhere}
 #container-tool [data-command=READY]{background:#08633e;color:white}
@@ -204,3 +204,14 @@ body.record-location-dock-visible main{padding-bottom:calc(18rem + env(safe-area
 
 /* The disposable preview reserves 60px for its fixed test database banner. */
 #msb-preview-warning ~ main .record-dock{bottom:60px}
+
+/* Park Staging records one physical location, not a long Setup checklist.
+   Keep Review and Clear beside the evidence instead of pinning them at the
+   bottom of the viewport. No fixed-dock spacer is needed in this mode. */
+body.record-location-park-staging .record-dock{
+  position:static;transform:none;width:100%;padding:0;
+  background:transparent;border:0;border-radius:0;box-shadow:none
+}
+body.record-location-park-staging .unload-groups:empty{display:none}
+body.record-location-park-staging .selection-summary{display:none}
+body.record-location-park-staging .record-actions{margin-top:.5rem}

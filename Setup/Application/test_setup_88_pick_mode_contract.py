@@ -432,8 +432,8 @@ def test_release_identity_and_offline_shells_are_synchronized():
     location_sw = read("setup_record_location_sw.js")
     location_html = read("record_location.html")
 
-    assert 'PRODUCTION_VERSION = "V0.3.150-workshop-destination"' in backend
-    assert "const CLIENT_BUILD = 'V0.3.150-workshop-destination';" in guard
+    assert 'PRODUCTION_VERSION = "V0.3.155-compact-park-staging"' in backend
+    assert "const CLIENT_BUILD = 'V0.3.155-compact-park-staging';" in guard
     assert "msb-setup-pick-mode-v32-workshop-destination" in pick_sw
     assert "setup_pick_mode.css?v=2026-10-01.5" in pick_sw
     assert "setup_pick_mode.css?v=2026-10-01.5" in pick_html
@@ -441,11 +441,11 @@ def test_release_identity_and_offline_shells_are_synchronized():
     assert "setup_pick_list.js?v=2026-12-30.428" in pick_html
     assert "setup_pick_mode.js?v=2027-01-01.150" in pick_sw
     assert "setup_pick_mode.js?v=2027-01-01.150" in pick_html
-    assert "msb-setup-record-location-v43-trailer-type" in location_sw
-    assert "setup_record_location.css?v=2026-12-30.146.1" in location_sw
-    assert "setup_record_location.css?v=2026-12-30.146.1" in location_html
-    assert "setup_record_location.js?v=2026-12-30.146.13.1" in location_sw
-    assert "setup_record_location.js?v=2026-12-30.146.13.1" in location_html
+    assert "msb-setup-record-location-v48-compact-park-staging" in location_sw
+    assert "setup_record_location.css?v=2027-01-01.155" in location_sw
+    assert "setup_record_location.css?v=2027-01-01.155" in location_html
+    assert "setup_record_location.js?v=2027-01-01.155" in location_sw
+    assert "setup_record_location.js?v=2027-01-01.155" in location_html
 
 
 def test_movement_state_upserts_use_named_constraints_to_avoid_plpgsql_output_ambiguity():
