@@ -193,7 +193,7 @@ body.record-location-dock-visible main{padding-bottom:calc(18rem + env(safe-area
 .scan-mode-grid button:hover,.scan-mode-grid button:focus-visible{background:#175891}
 #active-mode{color:#9fc6ff}
 #container-tool [data-fields] button{margin:.35rem .4rem .35rem 0}
-#container-tool input{width:100%;display:block;margin:.5rem 0}
+#container-tool input,#container-tool select{width:100%;max-width:100%;display:block;margin:.5rem 0}
 #container-tool [role=alert]{color:#ffd887}
 #container-tool .td-manifest>div,#container-tool li{line-height:1.6;overflow-wrap:anywhere}
 #container-tool [data-command=READY]{background:#08633e;color:white}

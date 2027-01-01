@@ -637,7 +637,7 @@ def api_workshop_receiving(cid, loading=False):
             optional_text(data["device_id"]), data["revision"], data["home"], exception, loading=loading,
             verified_ids=verified_ids, observed_storage=observed_storage)
     else:
-        unit = repo().receiving_unit(positive_int(request.args.get("season_year"),"season_year"), cid)
+        unit = repo().receiving_unit(positive_int(request.args.get("season_year"),"season_year"), cid, include_storage=not loading)
     response = jsonify(unit=unit, manager=manager)
     response.headers["Cache-Control"] = "no-store"
     return response

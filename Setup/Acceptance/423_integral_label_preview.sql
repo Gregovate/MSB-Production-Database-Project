@@ -23,4 +23,6 @@ SELECT c.container_id,c.description,t.container_type_name,c.location_code,
              WHERE d.container_id=c.container_id AND upper(s.display_status_name)='ACTIVE' ORDER BY d.display_id) active_displays
 FROM ref.container c JOIN ref.container_type t USING(container_type_id)
 WHERE c.container_id IN (93,215) ORDER BY c.container_id;
+SELECT count(*) AS active_location_options FROM ref.storage_location WHERE is_active;
+SELECT location_code FROM ref.storage_location WHERE is_active AND location_code='RC02-B-01';
 ROLLBACK;

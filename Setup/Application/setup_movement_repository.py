@@ -804,11 +804,22 @@ class SetupMovementRepository:
         )
         return unit
 
-    def receiving_unit(self, year, cid):
+    @staticmethod
+    def _storage_locations(cur):
+        """Use the canonical active rack/zone codes, including empty slots."""
+        cur.execute("""
+            SELECT location_code FROM ref.storage_location
+            WHERE is_active ORDER BY location_code
+        """)
+        return [row['location_code'] for row in cur.fetchall()]
+
+    def receiving_unit(self, year, cid, *, include_storage=False):
         with self.connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
             unit = self._receiving_unit(cur, year, cid)
             if not (unit["ready"] or unit["received"] or unit["trailer_loaded"]):
                 unit["packing"] = self._packing_progress(cur, year, cid)
+            if include_storage and unit['receipt_without_release']:
+                unit['storage_locations'] = self._storage_locations(cur)
             return unit
 
     def save_loader_scan(self, year, cid, email, revision, display_id, action):
@@ -860,6 +871,12 @@ class SetupMovementRepository:
                 raise SetupMovementConflictError("Packing evidence changed. Rescan and review.")
             if missed and method not in ('HID_SCAN','CAMERA_SCAN'):
                 raise SetupMovementConflictError("Scan the physical Container label.")
+            if observed_storage is not None:
+                # Never trust a client-supplied option. Recheck the same live
+                # reference list immediately before recording physical storage.
+                observed_storage = observed_storage.strip()
+                if observed_storage not in self._storage_locations(cur):
+                    raise SetupMovementConflictError("Select a valid active storage location. Rescan to refresh the list.")
             integral_id = None
             # The integral object has one physical barcode (the Container).
             # Derive the Display from live canonical type/manifest, not the

@@ -523,6 +523,7 @@ def test_missed_storage_receipt_transaction():
     unit = dict(container_id=93,ready=False,received=False,trailer_loaded=False,revision=0,home='A',
                 receipt_without_release=True,expected=[],seen=[],holds=[],accurate=False,can_verify=False)
     repo._one = MagicMock(return_value=dict(duplicate_event=False))
+    repo._storage_locations = MagicMock(return_value=['A','B'])
     repo._receiving_unit = MagicMock(side_effect=[unit,dict(unit,received=True,receipt_storage='B')])
     result=repo.receive_workshop(2026,93,'handler@example.org',uuid4(),'HID_SCAN','tablet',0,'A',MISSED_RECEIPT,observed_storage='B')
     assert result['received'] and not result['trailer_loaded'] and result['home']=='A'
@@ -531,6 +532,10 @@ def test_missed_storage_receipt_transaction():
     conn.commit.assert_called_once()
     conn.commit.reset_mock()
     repo._receiving_unit.side_effect=None
+    repo._receiving_unit.return_value=unit
+    with pytest.raises(SetupMovementConflictError,match='valid active storage location'):
+        repo.receive_workshop(2026,93,'handler@example.org',uuid4(),'HID_SCAN','tablet',0,'A',MISSED_RECEIPT,observed_storage='INVALID')
+    conn.commit.assert_not_called()
     repo._receiving_unit.return_value=dict(unit,receipt_without_release=False)
     with pytest.raises(SetupMovementConflictError,match='Packing evidence changed'):
         repo.receive_workshop(2026,93,'handler@example.org',uuid4(),'HID_SCAN','tablet',0,'A',MISSED_RECEIPT,observed_storage='B')
@@ -544,7 +549,7 @@ def test_missed_storage_receipt_browser():
     calls=[]
     unit=dict(container_id=93,description="Kits for inside Santa's Station",ready=False,
               received=False,trailer_loaded=False,revision=0,home='RA01-B-01',
-              receipt_without_release=True)
+              receipt_without_release=True,storage_locations=['RA01-B-01','RB02-C-02'])
     def respond(r):
         url=r.request.url.split('?')[0]
         if url.endswith('/record-location/'): return r.fulfill(path=root/'record_location.html')
@@ -575,7 +580,10 @@ def test_missed_storage_receipt_browser():
         page.wait_for_selector('[data-actual-storage]')
         assert 'RA01-B-01' in page.inner_text('#container-tool')
         assert not calls
-        page.fill('[data-actual-storage]','RB02-C-02')
+        assert page.is_disabled('[data-store]')
+        assert page.locator('[data-actual-storage] option').count()==3
+        page.select_option('[data-actual-storage]','RB02-C-02')
+        assert page.is_enabled('[data-store]')
         page.click('[data-store]')
         page.wait_for_selector('#workshop-home:has-text("RB02-C-02")')
         assert 'Different from Home' in page.inner_text('#workshop-home')

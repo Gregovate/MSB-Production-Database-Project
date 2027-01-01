@@ -1803,21 +1803,26 @@
           return;
         }
         // Physical reconciliation when earlier Takedown scans never occurred.
-        // Require a deliberate storage observation; do not pre-confirm Home.
+        // Require a deliberate storage observation using existing active codes.
         if (unit.receipt_without_release) {
           const missed = 'Packing release not recorded; physical receipt confirmed';
+          const locations = Array.isArray(unit.storage_locations) ? unit.storage_locations : [];
           fields.innerHTML = '<p>Earlier packing release not recorded. Confirm where this unit actually is. ' +
             'Contents will remain unverified.</p><strong>Assigned Home · ' + esc(unit.home || 'Not assigned') +
-            '</strong><p>If already in storage, enter the actual rack or storage location (no rack barcode required).</p>' +
-            '<label>Actual storage location <input data-actual-storage maxlength="120" autocomplete="off" autocapitalize="characters"></label>' +
-            (unit.home ? '<button type="button" data-at-home>Confirm physically at Home · ' + esc(unit.home) + '</button>' : '') +
-            '<button type="button" class="primary" data-store>Record actual storage location</button>' +
+            '</strong><p>If already in storage, select the actual rack or storage location.</p>' +
+            '<label>Actual storage location <select data-actual-storage><option value="">Select location…</option>' +
+            locations.map(loc => '<option value="' + esc(loc) + '">' + esc(loc) + '</option>').join('') +
+            '</select></label>' +
+            (locations.includes(unit.home) ? '<button type="button" data-at-home>Confirm physically at Home · ' + esc(unit.home) + '</button>' : '') +
+            '<button type="button" class="primary" data-store disabled>Record actual storage location</button>' +
             '<button type="button" data-arrival>At Workshop, not yet put away</button>';
           const atHome = get('[data-at-home]');
           if (atHome) atHome.onclick = () => void receive(missed, undefined, unit.home);
+          const storageSelect = get('[data-actual-storage]');
+          storageSelect.onchange = () => { get('[data-store]').disabled = !locations.includes(storageSelect.value); };
           get('[data-store]').onclick = () => {
-            const actual = get('[data-actual-storage]').value.trim().toUpperCase();
-            if (!actual) { error.textContent = 'Enter the actual rack or storage location.'; return; }
+            const actual = storageSelect.value;
+            if (!locations.includes(actual)) { error.textContent = 'Select the actual storage location.'; return; }
             void receive(missed, undefined, actual);
           };
           get('[data-arrival]').onclick = () => void receive(missed);
