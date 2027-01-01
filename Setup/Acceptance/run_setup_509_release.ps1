@@ -34,7 +34,7 @@ if ($LASTEXITCODE -ne 0) { throw 'STOP: Release SHA is not merged into main.' }
 # This tool release must retain the exact PR509 accepted application target.
 $ReleaseSource = (& git -C $Primary show "$($ReleaseSha):Setup/Acceptance/setup_509_release.py")
 if ($LASTEXITCODE -ne 0 -or
-    -not ($ReleaseSource -join "`n").Contains('de5f00510b8d3cbf279dce4988d27b5644056200')) {
+    -not ($ReleaseSource -join "`n").Contains('4f1dd87aca0f0a9b8eaf5b225b992af2af2e7045')) {
     throw 'STOP: Release profile is missing the approved PR509 target.'
 }
 
@@ -56,8 +56,8 @@ try {
 
     Write-Host 'Release authority: #122 / Server Management database-change runbook'
     Write-Host "Exact tooling: $ReleaseSha"
-    Write-Host 'Accepted application: de5f00510b8d3cbf279dce4988d27b5644056200'
-    Write-Host 'Exact Setup source target: de5f00510b8d3cbf279dce4988d27b5644056200'
+    Write-Host 'Accepted application: 4f1dd87aca0f0a9b8eaf5b225b992af2af2e7045'
+    Write-Host 'Exact Setup source target: 4f1dd87aca0f0a9b8eaf5b225b992af2af2e7045'
     Write-Host 'Migration: 423 read-only storage location reference columns'
     Write-Host 'Production remains ONLINE during preflight.'
     if ($Deploy) {

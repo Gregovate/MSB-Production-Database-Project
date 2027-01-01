@@ -9,8 +9,8 @@ import setup_maintenance_deploy as orchestrator
 from setup_maintenance_deploy import require, SETUP, PYTHON
 from setup_503_release import TakedownRelease, PICKER
 
-CANDIDATE = 'de5f00510b8d3cbf279dce4988d27b5644056200'
-TREE = 'bec3bba80b68a48e8286478921eef6476b20b0b2'
+CANDIDATE = '4f1dd87aca0f0a9b8eaf5b225b992af2af2e7045'
+TREE = '77ed62a659d35f4b14343749f2f46194791dfa26'
 OLD = '07a1c519d65007eb0c30a9a2f1a5cfcafdfb640f'
 SHARED = 'b463f10d852d30b24aacf8e9657622ef93ed08de'
 VERSION = 'V0.3.153-storage-rack-selector'
