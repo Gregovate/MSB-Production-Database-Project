@@ -531,6 +531,9 @@ def test_board_browser():
         p.wait_for_selector('[data-work-day="2027-01-02"] [data-drag="3"]',state='detached')
         p.click('#td-board-view [data-td="WORK"]')
         p.wait_for_selector('#td-execution [data-td-work-mode="TECH"]')
+        # Perform Work can still contain the prior rendered DOM while the new GET completes.
+        # Wait for the committed count, not merely an already-present mode button.
+        p.locator('#td-execution [data-count]').filter(has_text='1 unscheduled network tasks').wait_for()
         assert '1 unscheduled network tasks' in p.inner_text('#td-execution [data-count]')
         p.click('#td-execution [data-td-work-mode="TECH"]')
         p.wait_for_selector('[data-job="3"] [data-report]')
