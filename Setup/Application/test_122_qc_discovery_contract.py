@@ -62,7 +62,7 @@ def test_theme_safe_qc_and_fresh_asset_pins():
     assert ".next-qc-row" in CSS
     assert 'setup_next_pass.js?v=2026-12-30.147' in HTML
     assert 'setup_next_pass.css?v=2026-11-14.123.1' in HTML
-    assert "V0.3.147-takedown-materials" in (APP / "production_backend.py").read_text()
+    assert "V0.3.148-takedown-printing" in (APP / "production_backend.py").read_text()
 
 
 def test_final_qc_regex_and_multiword_search_are_executable_javascript_patterns():

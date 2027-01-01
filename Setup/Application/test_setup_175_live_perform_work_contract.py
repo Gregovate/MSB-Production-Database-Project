@@ -256,7 +256,7 @@ def test_perform_work_asset_pins_are_refreshed() -> None:
     assert "setup_next_pass.js?v=2026-12-30.147" in html
     assert "setup_acceptance_fixes.css?v=2026-09-26.1" in html
     assert "setup_acceptance_fixes.js?v=2026-11-12.122.3" in html
-    assert "setup_scheduling_board.css?v=2026-12-30.147.2" in html
+    assert "setup_scheduling_board.css?v=2027-01-01.148" in html
     assert "setup_stage_order.js?v=2026-09-25.1" in html
 
 

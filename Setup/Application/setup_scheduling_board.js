@@ -4821,6 +4821,8 @@ async function board205LoadTakedown(view, restore=false, committedBoard=null, sa
     root.tdEvents=new AbortController();
     for(const type of ['resize','scroll']) window.addEventListener(type,updateDay,{passive:true,signal:root.tdEvents.signal});
   }
+  // Keep the exact rendered date/task selection for printing, independent of scroll position.
+  let printedDays=[];
   function render() {
     tdStage = stage.value;
     const tasks = data.tasks.filter(t => matches(t,query.value.trim().toLowerCase()) && (!tdStage || String(t.stage_id) === tdStage) && (catalog || t.active || t.scheduled));
@@ -4885,6 +4887,7 @@ async function board205LoadTakedown(view, restore=false, committedBoard=null, sa
       const sizes=[...counts.values()];
       return h+' · '+tasks.length+' tasks · '+(sizes.length && !sizes.some(Boolean)?'Crew TBD':sizes.reduce((n,x)=>n+(x||0),0)+' volunteers'+(sizes.some(x=>!x)?' · staffing incomplete':''));
     }
+    printedDays=[];
     list.innerHTML=days.map((day,i)=>{
       const work=tasks.filter(t=>t.scheduled && t.work_date===day && matches(t,find));
       if(!work.length && (find || !root.querySelector('[data-empty]').checked)) return '';
@@ -4893,6 +4896,7 @@ async function board205LoadTakedown(view, restore=false, committedBoard=null, sa
       if(work.some(t=>t.staffing_class==='TECHNICIAN') || (writable && technicians.some(t=>t.active && !t.complete)))groups.push('TECH');
       function group(t){return t.staffing_class==='TECHNICIAN'?'TECH':t.captain_person_id||'TBD';}
       const weekday=new Date(day+'T12:00:00Z').toLocaleDateString('en-US',{weekday:'short',timeZone:'UTC'}).toUpperCase();
+      printedDays.push({label:'TAKEDOWN DAY '+(i+1)+' · '+weekday+' · '+day,work});
       return `<section class="setup-board205-day" data-work-day="${day}" data-day-label="TAKEDOWN DAY ${i+1} · ${weekday} · ${day}">
         <div class="setup-board205-day-header"><strong>TAKEDOWN DAY ${i+1} · ${weekday} · ${day}</strong>
         <span class="setup-board205-badge">${work.length?'PLANNED':'EMPTY'}</span></div>
@@ -5175,6 +5179,10 @@ async function board205LoadTakedown(view, restore=false, committedBoard=null, sa
     }
     if(action==='PRINT'){
       event.preventDefault();
+      if(!catalog){
+        tdPrintSchedule(year,printedDays,captain,root.querySelector('[data-find]').value.trim());
+        return;
+      }
       const closed=[...list.querySelectorAll('details:not([open])')];
       closed.forEach(d=>d.open=true);
       const other=[...list.querySelectorAll('.library-stage')].filter(d=>b.dataset.key && d.dataset.group!==b.dataset.key);
@@ -5630,6 +5638,107 @@ function tdStatus(t){
   if(t.progress===100)return 'Work reported · awaiting packing';
   return t.progress ? t.progress+'% · In progress' : t.scheduled?'Scheduled':t.phase==='NETWORK'?'Available to report':'Unscheduled';
 }
+// Use Setup's existing body-level print sheets. Printing the live Takedown
+// view directly is unreliable: Setup's global print rules hide other views,
+// and the interactive schedule owns a scroll viewport.
+function tdPrintSheet(id,mode,html){
+  if(document.body.classList.contains(mode))return;
+  document.getElementById(id)?.remove();
+  const sheet=document.createElement('section');
+  sheet.id=id;
+  sheet.innerHTML=html;
+  document.body.appendChild(sheet);
+  document.body.classList.add(mode);
+  const cleanup=()=>{
+    document.body.classList.remove(mode);
+    sheet.remove();
+  };
+  window.addEventListener('afterprint',cleanup,{once:true});
+  try{window.print();}
+  catch(error){window.removeEventListener('afterprint',cleanup);cleanup();throw error;}
+}
+
+function tdPrintSchedule(year,days,captain,find){
+  const esc=board205Esc;
+  const count=days.reduce((n,d)=>n+d.work.length,0);
+  if(!count){
+    window.alert('No scheduled Takedown tasks match the current filters.');
+    return;
+  }
+  // Preserve the displayed day, Captain/technician and AM/PM ordering. Use
+  // issued task snapshots and material links, never the editable Catalog.
+  const rows=days.map(day=>{
+    const groups=new Map();
+    for(const t of day.work){
+      const key=t.staffing_class==='TECHNICIAN'?'TECH':t.captain_person_id||'TBD';
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(t);
+    }
+    return '<h2 class="setup-board205-report-scope">'+esc(day.label)+'</h2>'+
+      ([...groups].map(([key,work])=>['AM','PM'].map(shift=>{
+        const tasks=work.filter(t=>t.shift===shift).sort(tdOrder);
+        if(!tasks.length)return '';
+        const owner=key==='TECH'?'Technicians':captain(key);
+        return '<h3 class="td-print-shift">'+esc(shift+' · '+owner)+
+          (key==='TECH'?'':' · Planned crew incl. Captain: '+esc(tasks[0].planned_count||'TBD'))+
+          '</h3>'+tasks.map(t=>{
+            const task=t.task_snapshot;
+            return '<article class="setup-board205-report-task"><strong>Task '+esc(t.task_id)+' · '+esc(task.task_name)+'</strong>'+
+              '<div>'+esc(t.stage_name)+' · '+esc(tdStatus(t))+' · Estimated '+esc(tdDuration(task.minutes))+'</div>'+
+              (task.instructions?'<div>'+esc(task.instructions)+'</div>':'')+
+              (tdRequires(task)?'<div>'+esc(tdRequires(task))+'</div>':'')+
+              (tdEquipment(task)?'<div><strong>Equipment:</strong> '+esc(tdEquipment(task))+'</div>':'')+
+              (t.units?.length?'<div><strong>Issued materials:</strong> '+esc(tdMaterialText(t.units))+'</div>':
+                t.packing_required?'<div><strong>Materials:</strong> No material assigned · Manager review required.</div>':'')+
+              '</article>';
+          }).join('');
+      }).join('')).join('')||'<p>No scheduled work</p>');
+  }).join('');
+  tdPrintSheet('setup-board205-schedulable-print-sheet','setup-print-schedulable-tasks',
+    '<header class="setup-board205-report-header"><div><div class="eyebrow">Takedown · '+esc(year)+' show</div>'+
+    '<h1>Takedown Schedule</h1></div><div><strong>'+count+'</strong> scheduled tasks</div></header>'+
+    (find?'<p class="setup-board205-report-rule"><strong>Find scheduled task:</strong> '+esc(find)+'</p>':'')+
+    '<div class="setup-board205-report-list">'+rows+'</div>');
+}
+
+function tdPrintTask(year,t,owner,status,unitText,allTasks){
+  const esc=board205Esc, task=t.scheduled?t.task_snapshot:t;
+  const units=t.units||[];
+  const requires=tdRequires(task),equipment=tdEquipment(task),warnings=tdDependencyWarnings(t,allTasks);
+  const material=units.length?'<ul>'+units.map(u=>'<li><strong>'+esc(tdMaterialLabel(u))+'</strong>'+
+    (u.container_id==null?' · Active Display without a Container. Manager review required.':
+      ' · '+esc(unitText(u))+(!u.kit&&!u.expected?.length?' · No active Display manifest. Manager review required.':'')+
+      (u.issue?' · Exception: '+esc(u.issue):'')+
+      (u.unexpected?.length?' · Wrong Displays: '+esc(u.unexpected.length):'')+
+      (u.holds?.length?' · Placement conflicts: '+esc(u.holds.length):''))+'</li>').join('')+'</ul>':
+    '<p>'+esc(t.packing_required?'No material assigned · Manager review required.':'No issued materials.')+'</p>';
+  // Reuse the Setup Task Cover Sheet print mode, including its portrait page
+  // and writable field-notes area. Nothing here records work or packing.
+  tdPrintSheet('setup-perform-print-sheet','setup-print-perform-task',`
+    <header class="setup-perform-print-header">
+      <div><div class="eyebrow">Captain / field execution · ${esc(year)} show</div><h1>Takedown Task Cover Sheet</h1></div>
+      <div class="setup-perform-print-generated"><strong>Generated:</strong> ${esc(new Date().toLocaleString('en-US',{timeZone:'America/Chicago'}))}</div>
+    </header>
+    <h2>${esc(task.task_name)}</h2>
+    <div class="setup-perform-print-meta">
+      <div><strong>Scope:</strong> ${esc(t.stage_name)}</div>
+      <div><strong>Scheduled:</strong> ${esc(t.scheduled?t.work_date+' · '+t.shift:'Network removal · no schedule required')}</div>
+      <div><strong>${t.staffing_class==='TECHNICIAN'?'Technician':'Captain'}:</strong> ${esc(owner)}</div>
+      <div><strong>Task ID:</strong> ${esc(t.task_id)}</div>
+      <div><strong>Planned crew:</strong> ${esc(t.planned_count??task.crew??'TBD')}</div>
+      <div><strong>Expected:</strong> ${esc(tdDuration(task.minutes))}</div>
+      <div><strong>Status:</strong> ${esc(status)}</div>
+    </div>
+    ${warnings?'<div class="setup-perform-print-warning">'+esc(warnings)+'</div>':''}
+    <section class="td-print-section"><h3>Instructions</h3><p class="td-print-text">${esc(task.instructions||'No additional instructions recorded.')}</p>
+      ${requires?'<p>'+esc(requires)+'</p>':''}${equipment?'<p><strong>Equipment:</strong> '+esc(equipment)+'</p>':''}</section>
+    <section class="td-print-section"><h3>Issued materials / packing</h3>${material}</section>
+    ${t.reports?.length?'<section class="td-print-section"><h3>Work already reported</h3>'+t.reports.map(r=>
+       '<p>'+esc([r.actual_date,r.reporter_name,r.actual_crew+' people',tdDuration(r.minutes),r.percent_done+'%',r.notes].filter(Boolean).join(' · '))+'</p>').join('')+'</section>':''}
+    <section class="setup-perform-print-notes"><h3>Field notes / corrections / problems</h3><div class="setup-perform-print-lines td-print-lines">${'<div></div>'.repeat(5)}</div></section>
+  `);
+}
+
 async function tdFieldSave(year,t,action,fields){
   const result=await api('api/setup/scheduling-board/takedown/field',commandOptions('POST',{
     ...fields,action,operation:'TAKEDOWN',season_year:year,task_id:t.task_id,plan_revision:t.plan_revision
@@ -5784,6 +5893,7 @@ async function tdRenderWork(host){
         ${tdRequires(workTask(t))?'<p>'+esc(tdRequires(workTask(t)))+'</p>':''}
         ${tdEquipment(workTask(t))?'<p><strong>Equipment</strong> '+esc(tdEquipment(workTask(t)))+'</p>':''}
         <p>Planned crew ${t.planned_count||'—'} · ${tdDuration(workTask(t).minutes)} estimated</p>
+        <div class="next-perform-actions"><button type="button" class="small secondary next-print-task" data-print-task>Print Task</button></div>
         ${(t.reports||[]).map(r=>`<p>${esc(r.actual_date)} · ${esc(r.reporter_name)} · ${r.actual_crew} people · ${tdDuration(r.minutes)} · ${r.percent_done}% · ${esc(r.notes)}</p>`).join('')}
 
         ${t.packing_required&&!units.length?'<p>Task '+t.task_id+' · No material assigned. '+(manager?'Use Review materials to choose the correct kits or containers, or explicitly confirm none are required.':'Ask a Manager to open Review materials on this task.')+'</p>':''}
@@ -5877,8 +5987,10 @@ async function tdRenderWork(host){
     const row=e.target.closest('[data-job]');
     if(!row||!current()||busy)return;
     const t=board.tasks.find(t=>t.task_id===Number(row.dataset.job));
-    if(e.target.closest('[data-report],[data-pack],[data-review-materials]'))e.preventDefault();
-    if(e.target.closest('[data-review-materials]')){
+    if(e.target.closest('[data-report],[data-pack],[data-review-materials],[data-print-task]'))e.preventDefault();
+    if(e.target.closest('[data-print-task]')){
+      tdPrintTask(year,t,owner(t),row.querySelector('[data-work-status]').textContent,unitText,board.tasks);
+    }else if(e.target.closest('[data-review-materials]')){
       if(manager&&canWrite)void reviewMaterials(t);
     }else if(e.target.closest('[data-report]')){
       open(t);

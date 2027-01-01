@@ -2493,3 +2493,29 @@ html[data-theme="dark"] .setup-board205-grid .setup-board205-cell[data-crew-lett
   background: var(--panel, #fff);
   border-top: 1px solid var(--border);
 }
+
+/* Takedown uses the existing Setup print-sheet isolation and page styling.
+   Keep long field instructions and material descriptions within the paper. */
+@media print {
+  body.setup-print-schedulable-tasks .td-print-shift {
+    margin: 0.09in 0 0.03in;
+    font-size: 9pt;
+    break-after: avoid;
+  }
+  body.setup-print-perform-task .td-print-section {
+    margin: 0.12in 0;
+    border-top: 1px solid #888;
+    padding-top: 0.08in;
+  }
+  body.setup-print-perform-task .td-print-section h3 { break-after: avoid; }
+  body.setup-print-perform-task .td-print-section li { break-inside: avoid; }
+  body.setup-print-perform-task .td-print-text { white-space: pre-wrap; }
+  body.setup-print-perform-task .td-print-section,
+  body.setup-print-schedulable-tasks .setup-board205-report-task { overflow-wrap: anywhere; }
+  /* Setup uses a shaded note area; add actual ruled lines for printers that
+     do not print background graphics, on Takedown sheets only. */
+  body.setup-print-perform-task .td-print-lines > div {
+    height: 0.3in;
+    border-bottom: 1px solid #999;
+  }
+}
