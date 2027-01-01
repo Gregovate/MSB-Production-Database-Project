@@ -204,3 +204,14 @@ body.record-location-dock-visible main{padding-bottom:calc(18rem + env(safe-area
 
 /* The disposable preview reserves 60px for its fixed test database banner. */
 #msb-preview-warning ~ main .record-dock{bottom:60px}
+
+/* Park Staging records one physical location, not a long Setup checklist.
+   Keep Review and Clear beside the evidence instead of pinning them at the
+   bottom of the viewport. No fixed-dock spacer is needed in this mode. */
+body.record-location-park-staging .record-dock{
+  position:static;transform:none;width:100%;padding:0;
+  background:transparent;border:0;border-radius:0;box-shadow:none
+}
+body.record-location-park-staging .unload-groups:empty{display:none}
+body.record-location-park-staging .selection-summary{display:none}
+body.record-location-park-staging .record-actions{margin-top:.5rem}

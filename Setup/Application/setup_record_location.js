@@ -177,7 +177,9 @@
 
   function renderScannerLayoutState() {
     document.body.classList.toggle('record-location-scanner-active', scannerActive);
-    document.body.classList.toggle('record-location-dock-visible', Boolean(pendingIdentity));
+    // Park Staging has no contents checklist; keep its action with the location review.
+    document.body.classList.toggle('record-location-park-staging', parkStaging());
+    document.body.classList.toggle('record-location-dock-visible', Boolean(pendingIdentity) && !parkStaging());
     document.body.classList.toggle(
       'record-location-asset-pending',
       Boolean(scannerActive && pendingIdentity)
