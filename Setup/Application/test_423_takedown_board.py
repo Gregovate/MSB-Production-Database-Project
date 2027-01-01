@@ -184,7 +184,7 @@ def test_board_browser():
             return r.fulfill(json={"board":board()})
         if r.request.method != "GET":
             return r.abort()
-        return r.fulfill(json=dict(version="V0.3.155-compact-park-staging",access=dict(can_read_setup=True,
+        return r.fulfill(json=dict(version="V0.3.156-bulk-trailer-load",access=dict(can_read_setup=True,
             can_manage_setup=True,captain_person_id=4,authenticated_email="one@example.invalid"),seasons=[session],tasks=[],stages=[stage],
             board=dict(session=session,crews=[],tasks=[],work_days=[],dependencies=[],assignments=[],captain_candidates=[])))
     with pw.sync_playwright() as engine:
@@ -623,7 +623,7 @@ def test_catalog_responsive_with_long_inherited_material_lists():
             return r.fulfill(json={'board':board})
         if path in ('resources', 'resource-catalog'):
             return r.fulfill(json={'resources':[]})
-        return r.fulfill(json=dict(version='V0.3.155-compact-park-staging', access=dict(can_read_setup=True,
+        return r.fulfill(json=dict(version='V0.3.156-bulk-trailer-load', access=dict(can_read_setup=True,
             can_manage_setup=True, captain_person_id=4, authenticated_email='one@example.invalid'), seasons=[session],
             tasks=[], stages=[stage], board=dict(session=session, crews=[], tasks=[], work_days=[], dependencies=[],
             assignments=[], captain_candidates=[])))
@@ -739,7 +739,7 @@ def test_takedown_prints_real_filtered_schedule_and_task_cover(tmp_path):
             return r.abort()
         if path == "takedown":
             return r.fulfill(json={"board":board})
-        return r.fulfill(json=dict(version="V0.3.155-compact-park-staging",
+        return r.fulfill(json=dict(version="V0.3.156-bulk-trailer-load",
             access=dict(can_read_setup=True,can_manage_setup=True,captain_person_id=4,
                         authenticated_email="captain@example.invalid"),
             seasons=[session],tasks=[],stages=[stage],
@@ -814,4 +814,56 @@ def test_takedown_prints_real_filtered_schedule_and_task_cover(tmp_path):
         assert "Network removal · no schedule required" in tech
         assert "Remove network cables" in tech
         assert not writes,writes
+        browser.close()
+
+
+def test_assigned_captain_counts_bulk_in_pack_scanner():
+    """Exercise real shared Pack UI: actual counts, shortage and labelled sign."""
+    pw=pytest.importorskip('playwright.sync_api')
+    root=Path(__file__).parent
+    with pw.sync_playwright() as engine:
+        exe=os.getenv('MSB_TEST_CHROMIUM') or engine.chromium.executable_path
+        if not Path(exe).exists():pytest.skip('Chromium unavailable')
+        browser=engine.chromium.launch(executable_path=exe)
+        p=browser.new_page()
+        p.set_default_timeout(4000)
+        p.set_content('<dialog><h2>Bulk Captain check</h2><div id="fields"></div><div role="alert"></div><button data-close>Cancel</button></dialog>')
+        p.add_script_tag(path=root/'setup_pack_scanner.js')
+        p.evaluate("""() => {
+          window.commands=[];
+          const unit={container_id:20,description:'Stands for FC wraps',state:'OPEN',kit:false,seen:[],holds:[],unexpected:[],
+            expected:[{id:7,name:'Stand',stages:[{stage_id:4,stage_name:'Food Collection'}]},{id:8,name:'Sponsor sign',stages:[{stage_id:4,stage_name:'Food Collection'}]}],
+            bulk_groups:[{color:'White',quantity:1,display_ids:[7]}],accurate:false,revision:0};
+          const t={task_id:1,captain_person_id:4,scheduled:true,stage_id:4,stage_name:'Food Collection',units:[unit]};
+          const dialog=document.querySelector('dialog');dialog.showModal();
+          const get=q=>dialog.querySelector(q);
+          openPackingScanner(1,20,{dialog,get,fields:get('#fields'),error:get('[role=alert]'),getBoard:()=>({tasks:[t],stages:[]}),
+            manager:false,access:{captain_person_id:4},canWrite:true,esc:s=>String(s??''),code:n=>'C'+String(n).padStart(3,'0'),
+            unitText:()=>'',current:()=>true,year:2026,render:()=>{},load:async()=>{},
+            tdFieldSave:async(y,t,action,data)=>{
+              commands.push({action,...data});unit.revision++;
+              if(action==='CAPTAIN_COUNT')unit.bulk_count_evidence={mode:data.count_mode,counts:data.counts};
+              if(action==='SCAN')unit.seen.push(data.display_id);
+              unit.accurate=unit.seen.includes(8)&&unit.bulk_count_evidence?.counts.White===1;
+            }});
+        }""")
+        p.keyboard.type('CONT:20')
+        p.keyboard.press('Enter')
+        p.wait_for_selector('[data-captain-count]')
+        p.fill('[data-captain-count]','0')
+        p.click('[data-captain-bulk]')
+        p.wait_for_selector('#fields:has-text("Count discrepancy")')
+        assert not p.locator('[data-command="END_CHECK"]').count()
+        p.fill('[data-captain-count]','1')
+        p.click('[data-captain-bulk]')
+        p.wait_for_selector('#fields:has-text("Captain counts match")')
+        assert not p.locator('[data-command="END_CHECK"]').count()
+        p.keyboard.type('DISP:8')
+        p.keyboard.press('Enter')
+        p.wait_for_selector('[data-command="END_CHECK"]')
+        commands=p.evaluate('commands')
+        assert [c['action'] for c in commands]==['CAPTAIN_COUNT','CAPTAIN_COUNT','SCAN']
+        assert commands[0]['counts']=={'White':0}
+        assert commands[1]['counts']=={'White':1}
+        assert commands[2]['display_id']==8
         browser.close()

@@ -193,7 +193,7 @@ function openPackingScanner(taskId,id,session){
       const recorded=recordedName(u);
       heading.textContent='Check Packing · '+code(id)+' · Last recorded Stage · '+(recorded||'Unknown');
       if(u.trailer_loaded && u.state!=='READY'){
-        fields.textContent=code(id)+' · '+u.description+' · Verified on trailer'+
+        fields.textContent=code(id)+' · '+u.description+(u.unverified_load?' · Inventory review required':' · Verified on trailer')+
           (u.workshop_received?' · Received at Workshop':' · Awaiting Workshop receipt');
         return;
       }
@@ -204,7 +204,26 @@ function openPackingScanner(taskId,id,session){
       const confirmed=d=>u.seen.includes(d)&&!(u.holds||[]).some(h=>h.id===d);
       const wrong=u.seen.filter(d=>!u.expected.some(x=>x.id===d));
       const grouped=Boolean(u.pack_groups?.length);
-      handoff=editing&&!u.kit?packingStops(u,t,getBoard().tasks,confirmed,esc,code):null;
+      // Assigned Captain records actual counts, not individual QR observations.
+      const bulkGroups=u.bulk_groups||[];
+      const bulkIds=new Set(bulkGroups.flatMap(g=>g.display_ids));
+      const individual=u.expected.filter(d=>!bulkIds.has(d.id));
+      const captain=Boolean(t.captain_person_id && Number(t.captain_person_id)===Number(access.captain_person_id));
+      const countEvidence=u.bulk_count_evidence;
+      const savedCounts=countEvidence?.counts||{};
+      const bulkMatches=countEvidence?.mode==='BULK'&&bulkGroups.every(g=>savedCounts[g.color]===g.quantity);
+      const canCount=editing&&captain&&!u.kit&&!grouped;
+      const countControls=bulkGroups.length?'<section><h4>Unlabelled bulk contents · Captain count</h4>'+
+        bulkGroups.map((g,i)=>'<label>'+esc(g.color)+' · Expected '+g.quantity+
+          (canCount?'<input data-captain-count data-index="'+i+'" type="number" min="0" max="100000" step="1" inputmode="numeric" placeholder="Actual count" value="'+
+            (countEvidence?.mode==='BULK'&&Number.isInteger(savedCounts[g.color])?savedCounts[g.color]:'')+'">':
+            ' · Actual '+(countEvidence?.mode==='BULK'?(savedCounts[g.color]??'Not counted'):'Not counted'))+'</label>').join('')+
+        (canCount?'<button type="button" data-captain-bulk>Save actual counts</button>':'<p>Only the assigned Captain may record these counts.</p>')+
+        (countEvidence?.mode==='BULK'?'<p>'+ (bulkMatches?'Captain counts match expected amounts.':'Count discrepancy · inventory review required; not released.')+'</p>':'')+'</section>':'';
+      const exceptionControls=canCount?'<details><summary>Inventory missing or unusable</summary><p>Record the actual count only. This does not verify the manifest or release packing.</p>'+
+        '<label>Actual items<input data-exception-count type="number" min="0" max="100000" step="1" inputmode="numeric" value="'+
+        (countEvidence?.mode==='INVENTORY_EXCEPTION'?(savedCounts['Actual items']??''):'')+'"></label><button type="button" data-captain-exception>Save inventory exception count</button></details>':'';
+      handoff=editing&&!u.kit?packingStops({...u,expected:individual},t,getBoard().tasks,confirmed,esc,code):null;
       fields.innerHTML=`<h3>${code(id)} · ${esc(u.description)} · ${unitText(u)}</h3>
         <div data-pack-assignment>Scheduled task · ${esc(assignment)}</div>
         ${canWrite && (!scanned||editing&&!u.kit)?scanInput(scanned?(grouped?'Scan individual Display (optional for a complete group)':'Scan each Display'):'Scan '+code(id)+' first'):''}
@@ -220,11 +239,11 @@ function openPackingScanner(taskId,id,session){
         ${hint}
         ${handoff?handoff.html:''}
         ${handoff&&!u.accurate?`<button type="button" style="min-height:52px" data-pause>Pause · keep scans and review stops</button>`:''}
-        ${!u.kit?`<p><strong>${u.expected.filter(d=>confirmed(d.id)).length} of ${u.expected.length} Displays ${grouped?'confirmed packed':'scanned'}</strong></p>`:''}
-        ${grouped?packingGroupControls(u,confirmed,esc,editing&&authorized&&!wrong.length&&!u.issue):''}
+        ${!u.kit?`<p><strong>${individual.filter(d=>confirmed(d.id)).length} of ${individual.length} Displays ${grouped?'confirmed packed':'scanned'}</strong></p>`:''}
+        ${countControls}${exceptionControls}${grouped?packingGroupControls(u,confirmed,esc,editing&&authorized&&!wrong.length&&!u.issue):''}
         ${grouped?'<details><summary>All Displays / individual checks</summary>':''}
         <div class="td-manifest">
-        ${u.kit?'Captain confirms the entire repacked kit.':u.expected.map(d=>`<div>${confirmed(d.id)?'✓':'Missing'} · Display ${d.id} · ${esc(d.name)}</div>`).join('')||'<strong>Hold · No Display manifest. Manager review required.</strong>'}
+        ${u.kit?'Captain confirms the entire repacked kit.':individual.map(d=>`<div>${confirmed(d.id)?'✓':'Missing'} · Display ${d.id} · ${esc(d.name)}</div>`).join('')||(bulkGroups.length?'No individually labelled Displays.':'<strong>Hold · No Display manifest. Inventory review required.</strong>')}
         </div>
         ${grouped?'</details>':''}
         ${editing&&!u.kit&&!wrong.length&&!u.issue&&!u.accurate&&u.expected.length&&u.expected.every(x=>u.seen.includes(x.id))?'<p>Scan the flagged display here once it is physically on this container.</p>':''}
@@ -246,9 +265,9 @@ function openPackingScanner(taskId,id,session){
       get('[data-scan]')?.focus();
     }
     // Serialize keyboard-wedge scans. Never call a queued or failed scan saved.
-    async function record(op,display_id,notes,groups){
+    async function record(op,display_id,notes,groups,countData){
       if(!current()||!dialog.open)return;
-      queue.push({op,display_id,notes,groups});
+      queue.push({op,display_id,notes,groups,countData});
       if(session.busy)return;
       session.busy=true;
       get('[data-close]').disabled=true;
@@ -262,7 +281,7 @@ function openPackingScanner(taskId,id,session){
           const duplicate=entry.op==='SCAN' && u.seen.includes(entry.display_id) && !(u.holds||[]).some(h=>h.id===entry.display_id);
           error.textContent='Saving…';
           await tdFieldSave(year,t,entry.op,{container_id:id,check_revision:u.revision,display_id:entry.display_id,notes:entry.notes,
-            ...(entry.groups?{groups:entry.groups}:{})});
+            ...(entry.groups?{groups:entry.groups}:{}),...(entry.countData||{})});
           await load();
           if(!current())return;
           scanned=entry.op!=='REOPEN';
@@ -282,6 +301,18 @@ function openPackingScanner(taskId,id,session){
     fields.onclick=e=>{
       const b=e.target.closest('button');
       if(!b||session.busy)return;
+      if(b.hasAttribute('data-captain-bulk')||b.hasAttribute('data-captain-exception')){
+        if(unconfirmed||get('[data-scan]')?.value.trim()){error.textContent='Finish pending scans first.';return;}
+        const unit=getBoard().tasks.find(t=>t.task_id===taskId).units.find(u=>u.container_id===id);
+        const bulk=b.hasAttribute('data-captain-bulk');
+        const inputs=bulk?[...fields.querySelectorAll('[data-captain-count]')]:[get('[data-exception-count]')];
+        if(!inputs.length||inputs.some(x=>!x||x.value===''||!x.checkValidity()||!Number.isInteger(Number(x.value)))){
+          error.textContent='Enter each actual whole-item count.';return;
+        }
+        const counts=Object.fromEntries(inputs.map(x=>[bulk?unit.bulk_groups[Number(x.dataset.index)].color:'Actual items',Number(x.value)]));
+        void record('CAPTAIN_COUNT',null,null,null,{count_mode:bulk?'BULK':'INVENTORY_EXCEPTION',counts});
+        return;
+      }
       if(b.hasAttribute('data-select-groups')){
         fields.querySelectorAll('[data-group-stage]').forEach(c=>{c.checked=true;});
         return;
@@ -370,7 +401,13 @@ function openPackingScanner(taskId,id,session){
         const u=getBoard().tasks.find(t=>t.task_id===taskId).units.find(x=>x.container_id===id);
         if(u.state==='NEW' && !u.trailer_loaded)void record('BEGIN_CHECK',null,null);
         else{scanned=true;error.textContent='Unit matched';paint();}
-      }else if(match[1].toUpperCase()==='DISP')void record('SCAN',n,null);
+      }else if(match[1].toUpperCase()==='DISP'){
+        const u=getBoard().tasks.find(t=>t.task_id===taskId).units.find(x=>x.container_id===id);
+        if((u.bulk_groups||[]).some(g=>g.display_ids.includes(n))){
+          error.textContent='Unlabelled inventory is counted by the assigned Captain.';return;
+        }
+        void record('SCAN',n,null);
+      }
       else error.textContent='Scan a Display for '+code(id);
     });
     paint();

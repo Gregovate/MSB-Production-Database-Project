@@ -1630,7 +1630,7 @@
         const showHome = (saved, duplicate) => {
           const output = el('workshop-home');
           if (loading) {
-            const label = duplicate ? 'Already loaded' : 'Loaded on return trailer';
+            const label = (duplicate ? 'Already loaded' : 'Loaded on return trailer') + (saved.unverified_load ? ' · Inventory review required' : '');
             output.innerHTML = '<div>' + esc(code(id)) + ' · ' + esc(saved.description) +
               '</div><strong>' + label + '</strong><div>Scan next</div>';
             session.message = code(id) + ' · ' + label + ' · scan next';
@@ -1644,7 +1644,7 @@
             ' · Packing not verified</div>' : '';
           output.innerHTML = '<div>' + esc(code(id)) + ' · ' + esc(saved.description) + '</div>' +
             '<strong>' + (saved.home ? 'Home · ' + esc(saved.home) : 'Home missing · ask Manager') +
-            '</strong>' + observation + '<div>' + status + ' · scan next</div>';
+            '</strong>' + observation + (saved.unverified_load ? '<div>Inventory review required · Packing not verified</div>' : '') + '<div>' + status + ' · scan next</div>';
           session.message = code(id) + ' · ' + status + ' · scan next';
           tool.close();
         };
@@ -1668,7 +1668,7 @@
         } else if (unit.received) return showHome(unit, true);
         fields.textContent = loading ? 'Recording trailer load…' : 'Recording Workshop arrival…';
         const eventId = uuid();
-        const receive = async (exception, verified_display_ids, observed_storage) => {
+        const receive = async (exception, verified_display_ids, observed_storage, unverified_load) => {
           if (session.busy || !current()) return;
           session.busy = close.disabled = true;
           try {
@@ -1676,7 +1676,7 @@
             const result = await apiJson(endpoint, {
               method:'POST', headers:{'Content-Type':'application/json','X-MSB-Setup-Command':'1'},
               body:JSON.stringify({season_year:year, client_event_id:eventId, capture_method:captureMethod,
-                device_id:deviceId(), revision:unit.revision, home:unit.home, exception, verified_display_ids, observed_storage})
+                device_id:deviceId(), revision:unit.revision, home:unit.home, exception, verified_display_ids, observed_storage, unverified_load})
             });
             if (!result.unit?.[loading ? 'trailer_loaded' : 'received'] || result.unit.container_id !== id) throw new Error('Transfer unconfirmed. Rescan.');
             showHome(result.unit, false);
@@ -1687,21 +1687,51 @@
             session.busy = close.disabled = false;
           }
         };
-        if (unit.ready && !dedicated) return await receive('');
+        if ((unit.ready || (!loading && unit.unverified_load && unit.trailer_loaded)) && !dedicated) return await receive('');
         if (unit.single_label_load && !dedicated) {
           // The Container label is also the label of this integral Display.
           // Verify the one active Display at the actual load or receipt;
           // a Workshop receipt does not imply an earlier trailer load.
           return await receive('');
         }
+        // A usable manifest must still be verified in the park. The only
+        // exception is an explicit physical observation when inventory cannot
+        // be checked (missing labels, no manifest, or unmanageable inventory).
+        const addInventoryException = () => {
+          if (dedicated || unit.inventory_exception_allowed===false) return;
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.dataset.unusableInventory = '';
+          button.textContent = 'Inventory cannot be verified';
+          button.onclick = () => {
+            if (session.busy) return;
+            session.stopVideo?.();
+            fields.innerHTML = '<p>Use only when labels or inventory are missing or unusable. ' +
+              'If the normal manifest can be checked, pause and verify it at the park.</p>' +
+              '<p>Confirm only if this container is physically loaded on the return trailer. ' +
+              'The assigned Captain owns the count. Packing remains unverified and requires inventory review.</p>' +
+              '<button type="button" class="primary" data-confirm-unverified>Confirm physical load · inventory review</button>';
+            close.textContent = 'Cancel / rescan';
+            get('[data-confirm-unverified]').onclick = () => void receive('', undefined, undefined, true);
+          };
+          fields.append(button);
+        };
         if (loading && unit.integral_display_id && !dedicated) {
           fields.textContent = 'This Container is the Display. Packing conflict or issue must be resolved before loading.';
           return;
         }
         if (loading) {
+          if (!dedicated && unit.bulk_items?.length) {
+            fields.innerHTML = '<p>Assigned Captain must count the unlabelled contents in Check Packing and release this container before loading.</p>' +
+              (unit.bulk_count_evidence ? '<p>Captain count recorded. Packing release pending.</p>' : '<p>Captain count pending.</p>');
+            if (unit.inventory_exception_allowed) addInventoryException();
+            close.textContent = 'Pause / Set Aside';
+            return;
+          }
           fields.innerHTML = dedicated ? '<p>Check material placed on this trailer. No return-trailer movement is recorded.</p>' : packingNotice(unit.packing) + 'Hold for packing release. ';
           if (!unit.can_verify || !unit.expected?.length) {
             fields.append(dedicated&&!unit.expected?.length?'No active Display inventory recorded for this trailer. Review the existing inventory before confirming packing.':'Set aside for packing review. Check the manifest, kit status or open issues.');
+            addInventoryException();
             return;
           }
           close.textContent = 'Pause / Set Aside';
@@ -1853,10 +1883,11 @@
                 finally{session.busy=close.disabled=false;}
               })();
             };
+            addInventoryException();
             paint();
           };
           if(dedicated)startVerification();
-          else get('[data-verify]').onclick=startVerification;
+          else {get('[data-verify]').onclick=startVerification; addInventoryException();}
           return;
         }
         // Physical reconciliation when earlier Takedown scans never occurred.

@@ -608,3 +608,83 @@ def test_missed_storage_receipt_browser():
         page.wait_for_selector('#workshop-home:has-text("Already received")')
         assert len(calls)==1
         browser.close()
+
+
+def test_inventory_review_load_preserves_captain_count_and_receipt():
+    """A loader can record actual movement, never Captain count evidence."""
+    from unittest.mock import MagicMock
+    from setup_movement_repository import SetupMovementRepository, SetupMovementConflictError
+    repo=SetupMovementRepository('fixture')
+    conn=MagicMock()
+    repo.write_connect=MagicMock()
+    repo.write_connect.return_value.__enter__.return_value=conn
+    cur=conn.cursor.return_value.__enter__.return_value
+    unit=dict(ready=False,received=False,trailer_loaded=False,revision=4,home='A',inventory_exception_allowed=False)
+    repo._receiving_unit=MagicMock(return_value=unit)
+    repo._one=MagicMock(return_value=dict(duplicate_event=False))
+    args=(2026,44,'tom@example.org',uuid4(),'HID_SCAN','tablet',4,'A','')
+    with pytest.raises(SetupMovementConflictError,match='Captain'):
+        repo.receive_workshop(*args,loading=True,unverified_load=True)
+    conn.commit.assert_not_called()
+    counted=dict(unit,inventory_exception_allowed=True,bulk_count_evidence={'counts':{'Red':7,'Green':8}})
+    loaded=dict(counted,trailer_loaded=True,unverified_load=True)
+    repo._receiving_unit.side_effect=[counted,loaded]
+    result=repo.receive_workshop(*args,loading=True,unverified_load=True)
+    assert not result['ready'] and result['trailer_loaded']
+    assert cur.execute.call_args.args[1][-1]=='TAKEDOWN | TRAILER_LOAD | 4 | UNVERIFIED | Inventory review required | Captain counted: {"Green": 8, "Red": 7}'
+    assert all('takedown_scan_display' not in x.args[0] for x in cur.execute.call_args_list)
+    repo._receiving_unit.side_effect=[loaded,dict(loaded,received=True)]
+    received=repo.receive_workshop(*args)
+    assert received['received'] and not received['ready']
+    assert cur.execute.call_args.args[1][-1]=='TAKEDOWN | WORKSHOP_RECEIPT | 4 | Received | UNVERIFIED_LOAD'
+
+
+def test_bulk_captain_gate_and_inventory_exception_browser():
+    pw=pytest.importorskip('playwright.sync_api')
+    root=Path(__file__).parent
+    writes=[]
+    units={
+        44:dict(description='Section A wraps',bulk_items=[dict(id=1,color='Red')],inventory_exception_allowed=False),
+        120:dict(description='Cones',bulk_items=[],inventory_exception_allowed=True),
+    }
+    def route(r):
+        url=r.request.url.split('?')[0]
+        if url.endswith('/record-location/'):return r.fulfill(path=root/'record_location.html')
+        if '/assets/' in url:return r.fulfill(path=root/url.split('/')[-1])
+        if url.endswith('/seasons'):return r.fulfill(json=dict(seasons=[dict(season_year=2026,active_flag=True,setup_session_id=2,session_status='PLANNING')]))
+        if url.endswith('/access'):return r.fulfill(json=dict(access=dict(can_move_setup_assets=True,authenticated_email='tom@example.org')))
+        if '/trailer/' in url:
+            cid=int(url.split('/trailer/')[-1])
+            if r.request.method=='POST':
+                data=r.request.post_data_json
+                assert cid==120 and data['unverified_load'] is True and 'observed_count' not in data
+                writes.append(data)
+            return r.fulfill(json=dict(unit=dict(container_id=cid,**units[cid],can_verify=False,expected=[],ready=False,received=False,
+                revision=0,home='A',trailer_loaded=bool(writes),unverified_load=bool(writes)),manager=True))
+        return r.fulfill(json={})
+    with pw.sync_playwright() as engine:
+        exe=os.getenv('MSB_TEST_CHROMIUM') or engine.chromium.executable_path
+        if not Path(exe).exists():pytest.skip('Chromium unavailable')
+        browser=engine.chromium.launch(executable_path=exe)
+        p=browser.new_page(service_workers='block',viewport=dict(width=820,height=1024))
+        p.set_default_timeout(3000)
+        p.route('**/*',route)
+        p.goto('https://test.invalid/setup/record-location/?season_year=2026')
+        p.click('#movement-scanner-toggle')
+        p.click('#choose-mode button[value=load]')
+        def scan(code):
+            p.keyboard.type(code)
+            p.keyboard.press('Enter')
+        scan('CONT:44')
+        p.wait_for_selector('#container-tool:has-text("Assigned Captain must count")')
+        assert not p.locator('[data-unusable-inventory]').count()
+        assert not writes
+        p.click('[data-close]')
+        p.wait_for_selector('#container-tool',state='hidden')
+        scan('CONT:120')
+        p.click('[data-unusable-inventory]')
+        assert not p.locator('[data-observed-count]').count()
+        p.click('[data-confirm-unverified]')
+        p.wait_for_selector('#workshop-home:has-text("Inventory review required")')
+        assert len(writes)==1
+        browser.close()

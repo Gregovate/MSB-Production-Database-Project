@@ -5807,7 +5807,7 @@ async function tdRenderWork(host){
   filter.value=tdWorkFilter.choice??(mine?String(captainId):'');
   show.checked=Boolean(completed);
   let trailerMode=tdWorkFilter.mode==='TRAILERS';
-  const unitText=u=>u.workshop_received?'Received at Workshop':u.trailer_loaded?'On return trailer':u.ready?'Ready for pickup':u.issue?'Exception':u.state==='READY'?'Recheck required':u.state==='CHECKED'?'Awaiting release':u.state==='OPEN'?'Checking':'Check packing';
+  const unitText=u=>u.unverified_load?(u.workshop_received?'Received · Inventory review required':'On return trailer · Inventory review required'):u.workshop_received?'Received at Workshop':u.trailer_loaded?'On return trailer':u.ready?'Ready for pickup':u.issue?'Exception':u.state==='READY'?'Recheck required':u.state==='CHECKED'?'Awaiting release':u.state==='OPEN'?'Checking':'Check packing';
   function render(){
     const tasks=board.tasks.filter(t=>t.scheduled||(filter.value==='TECH'&&unscheduledNetwork(t)));
     for(const b of host.querySelectorAll('[data-td-work-mode]')){
@@ -5862,6 +5862,9 @@ async function tdRenderWork(host){
     if(loaded.size) pickup.insertAdjacentHTML('beforeend',
       `<details class="next-scope-group"><summary>On return trailer · ${loaded.size} awaiting Workshop receipt</summary>
       ${[...loaded.values()].map(u=>`<p><strong>${code(u.container_id)}</strong> ${esc(u.description)}</p>`).join('')}</details>`);
+    if(board.inventory_review?.length) pickup.insertAdjacentHTML('beforeend',
+      '<details class="next-scope-group" open><summary>Inventory review required · '+board.inventory_review.length+'</summary>'+
+      board.inventory_review.map(u=>'<p><strong>'+code(u.container_id)+'</strong> '+esc(u.description)+' · '+esc(u.count_evidence||'Not counted')+' · Packing not verified</p>').join('')+'</details>');
     let last='';
     get('[data-work]').innerHTML=visible.map(t=>{
       const stamp=t.scheduled?t.work_date+' · '+t.shift:'Network removal · no schedule required';

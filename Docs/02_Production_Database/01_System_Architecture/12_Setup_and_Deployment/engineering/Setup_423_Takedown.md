@@ -793,3 +793,11 @@ Record Location previously defaulted to the Chicago calendar year when a bookmar
 ### Park Staging confirmation layout (2027-01-01)
 
 Park Staging places Record/Clear immediately beneath the location evidence, removing its fixed dock and reserved footer space. Setup retains the existing fixed dock for its contents checklist. Existing Stage selection, GPS evidence, and movement semantics are unchanged.
+
+### 2027-01-01 — Captain-owned bulk count and inventory-review transport (#504)
+
+* The assigned Park Captain records actual bulk quantities in Check Packing; no individual QR evidence is invented for active Displays with `label_required=false`. Groups use the canonical Container assignment and color (wood/plastic material does not define policy). Labelled items on the same Container retain their normal scan checks.
+* Count observations use the existing revisioned `ops.takedown_check_event` ledger, with an explicitly authorized `BULK_COUNT` command and exact expected membership, actor, task and actual counts. A changed manifest, shortage, missing required label or existing packing hold prevents release. Reopening invalidates the prior count. Normal kits and dedicated Stage-group trailers retain existing behavior.
+* C044/C045 are separate physical pallets (Food Collection North/South); C020/C021 contain unlabelled stands plus individually labelled sponsor signs. C111 and C120 have unusable/incomplete inventory; the Captain may record an actual quantity for inventory review, not falsely verify the manifest.
+* Tom records physical trailer loading. Usable bulk inventory without Captain verification/release is held at the park. For missing/unusable inventory the deliberate inventory-review load records only transport, preserves any Captain count and remains unverified after Workshop arrival. The Perform Work board lists such observations even if the Container was not scheduled. A normal manifest remains on the usual Verify and Load path.
+* No master inventory assignments, quantities, storage locations or display label flags are changed by this release. The new view and Captain-only database function require governed deployment and disposable acceptance; field tablet and protected live validation remain required.

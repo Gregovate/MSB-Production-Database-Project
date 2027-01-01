@@ -608,6 +608,12 @@ def api_workshop_receiving(cid, loading=False):
         keys = {"season_year","client_event_id","capture_method","device_id","revision","home","exception"}
         verified_ids = None
         observed_storage = None
+        unverified_load = False
+        if loading and "unverified_load" in data:
+            keys.add("unverified_load")
+            unverified_load = data["unverified_load"]
+            if unverified_load is not True:
+                raise SetupCommandError("Explicit physical load confirmation required.")
         if not loading and "observed_storage" in data:
             keys.add("observed_storage")
             observed_storage = data["observed_storage"]
@@ -625,6 +631,8 @@ def api_workshop_receiving(cid, loading=False):
         if type(data["revision"]) is not int or not isinstance(data["exception"], str):
             raise SetupCommandError("Invalid Workshop review.")
         exception = data["exception"].strip()
+        if verified_ids is not None and unverified_load:
+            raise SetupCommandError("Choose one packing evidence path.")
         if loading and exception:
             raise SetupCommandError("Trailer loading requires a packing release.")
         if observed_storage is not None and exception != MISSED_RECEIPT:
@@ -635,7 +643,8 @@ def api_workshop_receiving(cid, loading=False):
             positive_int(data["season_year"],"season_year"), cid, email,
             required_uuid(data["client_event_id"],"client_event_id"), data["capture_method"],
             optional_text(data["device_id"]), data["revision"], data["home"], exception, loading=loading,
-            verified_ids=verified_ids, observed_storage=observed_storage)
+            verified_ids=verified_ids, observed_storage=observed_storage,
+            unverified_load=unverified_load)
     else:
         unit = repo().receiving_unit(positive_int(request.args.get("season_year"),"season_year"), cid, include_storage=not loading)
     response = jsonify(unit=unit, manager=manager)
