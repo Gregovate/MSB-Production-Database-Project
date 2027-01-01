@@ -705,7 +705,10 @@ def test_takedown_prints_real_filtered_schedule_and_task_cover(tmp_path):
     stage = dict(stage_id=4, source_count=3, stage_name="04-Food Collection-FC", stage_key="FC")
     people = [dict(person_id=4, display_name="Rick Hoffmann"), dict(person_id=8, display_name="Other Captain")]
     kit = dict(container_id=68, description="FC Kit", kit=True, expected=[], ready=False, state="NEW")
-    panel = dict(container_id=34, description="Arch Trailer", kit=False, expected=[dict(id=1, name="Fixture panel")],
+    panel = dict(container_id=34, description="Arch Trailer", kit=False,
+                 expected=[dict(id=1, name="Fixture panel",stages=[dict(stage_id=4)]),
+                           dict(id=2,name="Different Stage display",stages=[dict(stage_id=8)])],
+                 pack_groups=[dict(stage_id=4,display_ids=[1]),dict(stage_id=8,display_ids=[2])],
                  ready=False, state="NEW")
     wraps=dict(container_id=45,description="Food Collection Wraps South Side B",kit=False,
                expected=[dict(id=100,name="Red wrap"),dict(id=101,name="Green wrap"),dict(id=102,name="Labelled stand")],
@@ -843,8 +846,10 @@ def test_takedown_prints_real_filtered_schedule_and_task_cover(tmp_path):
         bulk=pdf_text("bulk-task","#setup-perform-print-sheet")
         assert "Takedown Task Cover Sheet" in bulk.split("\f")[0]
         for phrase in ("C045","Captain count","Red","Green","Expected: 1","Actual:","Labelled stand",
-                       "Already loaded / received","C044","Inventory review required"):
+                       "Already loaded / received","C044","Inventory review required","Fixture panel","DISP:1",
+                       "assigned to other Stage(s)","Exceptions / missing items"):
             assert phrase in bulk,bulk
+        assert "Different Stage display" not in bulk
         # Unscheduled network reporting also has a read-only print sheet.
         p.click('#td-execution [data-td-work-mode="TECH"]')
         p.click('#td-execution [data-job="50"] summary')

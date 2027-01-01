@@ -5712,24 +5712,39 @@ function tdPrintTask(year,t,owner,status,unitText,allTasks){
       (u.issue?' · Exception: '+esc(u.issue):'')+
       (u.unexpected?.length?' · Wrong Displays: '+esc(u.unexpected.length):'')+
       (u.holds?.length?' · Placement conflicts: '+esc(u.holds.length):''));
-  // Provide writable, canonical quantity rows only for material still in the
-  // Captain's field workflow; a physical load is not a verified count.
-  const countRows=u=>{
-    if(handled(u)||u.kit||!u.container_id)return '';
-    const groups=u.bulk_groups||[];
-    if(!groups.length)return !u.expected?.length?
-      '<div class="td-print-count-row">Actual items: __________ · Inventory review required</div>':'';
+  // Each outstanding container gets a writable physical checklist. Whole
+  // bulk counts are never divided by Stage. Named Display rows use the
+  // canonical Stage mappings, keeping unknown/ambiguous items visible.
+  const packingRows=u=>{
+    if(handled(u)||!u.container_id)return '';
+    if(u.kit)return '<div class="td-print-check-row"><span class="td-print-box"></span>Entire repacked kit checked (record any missing items below).</div>';
+    const expected=u.expected||[],groups=u.bulk_groups||[];
+    if(!expected.length)return '<div class="td-print-count-row">Actual items: __________ · Inventory review required</div>';
     const counts=u.bulk_count_evidence?.mode==='BULK'?u.bulk_count_evidence.counts||{}:{};
     const bulkIds=new Set(groups.flatMap(g=>g.display_ids));
-    const labelled=(u.expected||[]).filter(d=>!bulkIds.has(d.id));
-    return '<div class="td-print-count-heading">Captain count · unlabelled items</div>'+
+    const labelled=expected.filter(d=>!bulkIds.has(d.id));
+    const stageGroups=u.pack_groups||[];
+    const stageGroup=stageGroups.find(g=>Number(g.stage_id)===Number(t.stage_id));
+    const stageIds=stageGroup?new Set(stageGroup.display_ids):null;
+    const local=d=>stageIds?stageIds.has(d.id):
+      !d.stages?.length||d.stages.some(st=>Number(st.stage_id)===Number(t.stage_id));
+    const own=labelled.filter(local),other=labelled.filter(d=>!local(d));
+    const seen=new Set(u.seen||[]),holds=new Set((u.holds||[]).map(h=>h.id));
+    const count=groups.length?'<div class="td-print-count-heading">Captain count · unlabelled items (whole container)</div>'+
       groups.map(g=>'<div class="td-print-count-row"><span>'+esc(g.color)+'</span><span>Expected: '+esc(g.quantity)+
-        '</span><span>Actual: '+(Number.isInteger(counts[g.color])?esc(counts[g.color]):'__________')+'</span></div>').join('')+
-      (labelled.length?'<div>Also scan labelled Displays: '+labelled.map(d=>esc(d.name)).join('; ')+'</div>':'');
+        '</span><span>Actual: '+(Number.isInteger(counts[g.color])?esc(counts[g.color]):'__________')+'</span></div>').join(''):'';
+    const checklist=own.length?'<div class="td-print-count-heading">'+(stageGroup?'Stage group · ':'Labelled Displays · ')+own.length+'</div>'+
+      '<div class="td-print-check-grid">'+own.map(d=>'<div class="td-print-check-row"><span class="td-print-box">'+(seen.has(d.id)&&!holds.has(d.id)?'✓':'')+
+        '</span><span>'+esc(d.name)+' <small>· DISP:'+esc(d.id)+'</small>'+
+        (d.stages?.length>1?' · Shared Stage assignment':'')+(!d.stages?.length&&!stageGroup?' · Stage not established':'')+'</span></div>').join('')+'</div>':'';
+    const shared=other.length?'<div class="td-print-shared-note">'+other.length+
+      ' labelled Display'+(other.length===1?'':'s')+' assigned to other Stage(s); coordinate shared-container packing before final release.</div>':'';
+    const warning=stageGroups.length&&!stageGroup?'<div class="td-print-shared-note">No matching Stage group is recorded; review the shared trailer assignment.</div>':'';
+    return count+checklist+shared+warning;
   };
   const outstanding=units.filter(u=>!handled(u)),done=units.filter(handled);
   const material=units.length?
-    (outstanding.length?'<ul class="td-print-unit-list">'+outstanding.map(u=>'<li>'+caption(u)+countRows(u)+'</li>').join('')+'</ul>':
+    (outstanding.length?'<ul class="td-print-unit-list">'+outstanding.map(u=>'<li class="td-print-container"><div class="td-print-container-heading">'+caption(u)+'</div>'+packingRows(u)+'<div class="td-print-container-notes">Exceptions / missing items: __________________________________________</div></li>').join('')+'</ul>':
       '<p>No units awaiting trailer loading.</p>')+
     (done.length?'<h4>Already loaded / received · '+done.length+'</h4><ul class="td-print-unit-list">'+done.map(u=>'<li>'+caption(u)+'</li>').join('')+'</ul>':''):
     '<p>'+esc(t.packing_required?'No material assigned · Manager review required.':'No issued materials.')+'</p>';
@@ -5753,10 +5768,14 @@ function tdPrintTask(year,t,owner,status,unitText,allTasks){
     ${warnings?'<div class="setup-perform-print-warning">'+esc(warnings)+'</div>':''}
     <section class="td-print-section"><h3>Instructions</h3><p class="td-print-text">${esc(task.instructions||'No additional instructions recorded.')}</p>
       ${requires?'<p>'+esc(requires)+'</p>':''}${equipment?'<p><strong>Equipment:</strong> '+esc(equipment)+'</p>':''}</section>
+    <section class="td-print-section td-print-work-notes"><h3>Field notes / corrections / problems</h3>
+      <div>________________________________________________________________________________</div>
+      <div>________________________________________________________________________________</div>
+    </section>
     <section class="td-print-section"><h3>Issued materials / packing · ${units.length}</h3>${material}</section>
     ${t.reports?.length?'<section class="td-print-section"><h3>Work already reported</h3>'+t.reports.map(r=>
        '<p>'+esc([r.actual_date,r.reporter_name,r.actual_crew+' people',tdDuration(r.minutes),r.percent_done+'%',r.notes].filter(Boolean).join(' · '))+'</p>').join('')+'</section>':''}
-    <section class="setup-perform-print-notes"><h3>Field notes / corrections / problems</h3><div class="setup-perform-print-lines td-print-lines">${'<div></div>'.repeat(5)}</div></section>
+
   `);
 }
 

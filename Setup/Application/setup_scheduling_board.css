@@ -2536,3 +2536,25 @@ html[data-theme="dark"] .setup-board205-grid .setup-board205-cell[data-crew-lett
   body.setup-print-perform-task .td-print-count-row { display:flex; flex-wrap:wrap; gap:.08in .2in; margin:.02in 0; }
   body.setup-print-perform-task .td-print-count-row span:first-child { min-width:1.2in; }
 }
+
+/* Distinct, writable container checklists. Allow long manifests to flow
+   across print pages while keeping a heading with its next content. */
+@media print {
+  body.setup-print-perform-task .td-print-container {
+    list-style:none; break-inside:auto; padding:.08in 0; margin:.08in 0;
+    border-top:1px solid #777;
+  }
+  body.setup-print-perform-task .td-print-container-heading { break-after:avoid; margin-bottom:.04in; }
+  body.setup-print-perform-task .td-print-count-heading { break-after:avoid; }
+  body.setup-print-perform-task .td-print-check-grid { columns:2; column-gap:.2in; }
+  body.setup-print-perform-task .td-print-check-row {
+    display:flex; align-items:flex-start; gap:.06in; margin:.04in 0; break-inside:avoid;
+  }
+  body.setup-print-perform-task .td-print-box {
+    display:inline-flex; align-items:center; justify-content:center;
+    border:1px solid #222; width:.16in; height:.16in; flex:none;
+  }
+  body.setup-print-perform-task .td-print-container-notes { margin-top:.06in; break-inside:avoid; }
+  body.setup-print-perform-task .td-print-shared-note { margin-top:.04in; font-weight:600; }
+  body.setup-print-perform-task .td-print-work-notes { break-inside:avoid; }
+}
