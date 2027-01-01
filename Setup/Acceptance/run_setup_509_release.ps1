@@ -7,7 +7,6 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if (-not $Deploy) { throw 'STOP: Use -Deploy only for the approved source-only release.' }
 
 # Never infer the repository from the current PowerShell directory.
 $Primary = (& git rev-parse --show-toplevel).Trim()
@@ -33,15 +32,18 @@ if ($LASTEXITCODE -ne 0) { throw 'STOP: Approved release commit unavailable.' }
 if ($LASTEXITCODE -ne 0) { throw 'STOP: Release SHA is not merged into main.' }
 
 # This tool release must retain the exact PR509 accepted application target.
-$ReleaseSource = (& git -C $Primary show "$($ReleaseSha):Setup/Acceptance/setup_509_source_release.py")
+$ReleaseSource = (& git -C $Primary show "$($ReleaseSha):Setup/Acceptance/setup_509_release.py")
 if ($LASTEXITCODE -ne 0 -or
-    -not ($ReleaseSource -join "`n").Contains('054004a89ee9ddc270c75f46a14b1db3eda3c052')) {
+    -not ($ReleaseSource -join "`n").Contains('de5f00510b8d3cbf279dce4988d27b5644056200')) {
     throw 'STOP: Release profile is missing the approved PR509 target.'
 }
 
 $Review = Join-Path ([System.IO.Path]::GetTempPath()) ('MSB509-release-' + [guid]::NewGuid().ToString('N'))
 $Bundle = Join-Path ([System.IO.Path]::GetTempPath()) ('MSB509-bundle-' + [guid]::NewGuid().ToString('N'))
 $Remote = '/tmp/' + (Split-Path -Leaf $Bundle)
+# Discover all registered worktrees without switching or modifying them.
+& git -C $Primary worktree list
+if ($LASTEXITCODE -ne 0) { throw 'STOP: Worktree discovery failed.' }
 $OwnReview = $false
 try {
     & git -C $Primary worktree add --detach $Review $ReleaseSha
@@ -52,15 +54,14 @@ try {
     & python (Join-Path $Review 'Setup\Acceptance\setup_509_transport.py') $Review $Bundle
     if ($LASTEXITCODE -ne 0) { throw 'STOP: Exact committed-byte transport failed.' }
 
-    Write-Host 'Authority: Server Management — Setup_Source_Only_Application_Deployment_Runbook.md'
+    Write-Host 'Release authority: #122 / Server Management database-change runbook'
     Write-Host "Exact tooling: $ReleaseSha"
-    Write-Host 'Accepted application: 054004a89ee9ddc270c75f46a14b1db3eda3c052'
-    Write-Host 'Exact Setup source target: 054004a89ee9ddc270c75f46a14b1db3eda3c052'
-    Write-Host 'Source-only: no SQL, no maintenance; restart only msb-setup.service.'
-    Write-Host 'Keep working during preflight. Pause Setup scans only when the server asks; resume at PASS.'
+    Write-Host 'Accepted application: de5f00510b8d3cbf279dce4988d27b5644056200'
+    Write-Host 'Exact Setup source target: de5f00510b8d3cbf279dce4988d27b5644056200'
+    Write-Host 'Migration: 423 read-only storage location reference columns'
     Write-Host 'Production remains ONLINE during preflight.'
     if ($Deploy) {
-        Write-Host 'AUTHORIZED source-only receipt release; existing source rollback and fingerprint gates.'
+        Write-Host 'AUTHORIZED DATABASE-CHANGING RELEASE: controller freeze, snapshot, migration, validation, ONLINE.'
     } else {
         Write-Host 'PREFLIGHT ONLY: no maintenance entry and no Production mutation.'
     }
@@ -71,13 +72,13 @@ try {
     $Mode = ''
     if ($Deploy) { $Mode = '--deploy' }
     # Foreground SSH owns the console and sudo prompt; no background launch.
-    $Command = "sudo -v && timeout --foreground --signal=TERM 2400s env PYTHONDONTWRITEBYTECODE=1 python3 '$Remote/setup_509_source_release.py' && rm -- '$Remote/setup_509_source_release.py' '$Remote/setup_88_report_source_only_deploy.py' && rmdir -- '$Remote'"
+    $Command = "sudo -v && timeout --foreground --signal=TERM 2400s env PYTHONDONTWRITEBYTECODE=1 python3 '$Remote/setup_509_release.py' '$Remote/setup_509_release.json' $Mode && rm -- '$Remote/setup_509_release.py' '$Remote/setup_509_release.json' '$Remote/setup_503_release.py' '$Remote/setup_496_release.py' '$Remote/setup_478_local_calendar_release.py' '$Remote/setup_maintenance_deploy.py' && rmdir -- '$Remote'"
     & ssh -tt -o ServerAliveInterval=15 -o ServerAliveCountMax=3 $Server $Command
     if ($LASTEXITCODE -ne 0) {
         throw "HOLD: Release runner returned $LASTEXITCODE. Retain remote report; do not retry or change maintenance state."
     }
     if ($Deploy) {
-        Write-Host 'PR509 REMOTE RUNNER PASS — retain report; protected live receipt check remains.'
+        Write-Host 'PR509 REMOTE RUNNER PASS — retain snapshot and report; protected live check remains.'
     } else {
         Write-Host 'PR509 PREFLIGHT PASS — Production unchanged.'
     }
