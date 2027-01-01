@@ -34,7 +34,7 @@ if ($LASTEXITCODE -ne 0) { throw 'STOP: Release SHA is not merged into main.' }
 # This tool release must retain the exact PR510 accepted application target.
 $ReleaseSource = (& git -C $Primary show "$($ReleaseSha):Setup/Acceptance/setup_510_release.py")
 if ($LASTEXITCODE -ne 0 -or
-    -not ($ReleaseSource -join "`n").Contains('35354ec18093612ccc8b7d9d0538704729cd913f')) {
+    -not ($ReleaseSource -join "`n").Contains('f1acbef201381e7f7e3092f3cab32d9c2bde9054')) {
     throw 'STOP: Release profile is missing the approved PR510 target.'
 }
 
@@ -56,8 +56,8 @@ try {
 
     Write-Host 'Release authority: #122 / Server Management database-change runbook'
     Write-Host "Exact tooling: $ReleaseSha"
-    Write-Host 'Accepted application: 35354ec18093612ccc8b7d9d0538704729cd913f'
-    Write-Host 'Exact Setup source target: 35354ec18093612ccc8b7d9d0538704729cd913f'
+    Write-Host 'Accepted application: f1acbef201381e7f7e3092f3cab32d9c2bde9054'
+    Write-Host 'Exact Setup source target: f1acbef201381e7f7e3092f3cab32d9c2bde9054'
     Write-Host 'Migration: 423 Captain bulk counts and inventory-review transport'
     Write-Host 'Production remains ONLINE during preflight.'
     if ($Deploy) {

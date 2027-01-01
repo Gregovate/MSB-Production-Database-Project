@@ -1,9 +1,9 @@
 {
   "profile": "510-bulk-counts",
   "release_tag": "PR510-504",
-  "candidate": "35354ec18093612ccc8b7d9d0538704729cd913f",
-  "target": "35354ec18093612ccc8b7d9d0538704729cd913f",
-  "tree": "cebbe5a2334fda1d3a272e9a6794e457d6eab2dc",
+  "candidate": "f1acbef201381e7f7e3092f3cab32d9c2bde9054",
+  "target": "f1acbef201381e7f7e3092f3cab32d9c2bde9054",
+  "tree": "61823b8e237999fc0c8b38c0ac26be55e15dd9b3",
   "old_setup": "1eeddda507fade4a41fb65222ded6fa96742ccfa",
   "shared": "b463f10d852d30b24aacf8e9657622ef93ed08de",
   "version": "V0.3.156-bulk-trailer-load",
