@@ -1,13 +1,13 @@
 'use strict';
 
-const CACHE_NAME = 'msb-setup-pick-mode-v31-workshop-add-pick';
+const CACHE_NAME = 'msb-setup-pick-mode-v32-workshop-destination';
 const SHELL = [
   './',
   'assets/setup_pick_list.css?v=2026-12-30.428',
   'assets/setup_pick_mode.css?v=2026-10-01.5',
   'assets/qrcode.min.js?v=1',
   'assets/setup_pick_list.js?v=2026-12-30.428',
-  'assets/setup_pick_mode.js?v=2027-01-01.149'
+  'assets/setup_pick_mode.js?v=2027-01-01.150'
 ];
 
 self.addEventListener('install', function (event) {

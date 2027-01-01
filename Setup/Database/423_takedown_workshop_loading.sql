@@ -1,6 +1,63 @@
 -- #504 Emergency Workshop loading: a physical confirmation is new evidence,
 -- not a new permanent assignment or a fabricated return to Home.
 BEGIN;
+-- #504: The show season is not the calendar year of Takedown. Keep the
+-- original Setup rule, and allow only recognized Takedown movement commands
+-- in the existing ref.season operational date window. No task/container assignment
+-- is required for an authorized material handler's movement.
+CREATE OR REPLACE FUNCTION ops.enforce_setup_movement_event_session_year()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, ops
+AS $function$
+DECLARE
+    v_year integer;
+    v_status text;
+    v_day date;
+BEGIN
+    SELECT ss.season_year, ss.session_status
+      INTO v_year, v_status
+    FROM ops.setup_session ss
+    WHERE ss.setup_session_id = NEW.setup_session_id;
+
+    IF v_year IS NULL THEN
+        RAISE EXCEPTION USING ERRCODE = '23503',
+            MESSAGE = 'Setup movement event references an unknown Setup Session';
+    END IF;
+
+    v_day := (NEW.occurred_at AT TIME ZONE 'America/Chicago')::date;
+    IF v_day IS NOT NULL AND extract(year FROM v_day)::integer <> v_year THEN
+        -- Preserve recorded local date and restrict the following-year exception
+        -- to the established Takedown commands and the same active ref.season.
+        IF extract(year FROM v_day)::integer = v_year + 1
+           AND v_status NOT IN ('COMPLETE','HISTORICAL_VERIFICATION')
+           AND (
+              (NEW.event_type='PICKED' AND NEW.notes='TAKEDOWN | WORKSHOP_PICK')
+              OR (NEW.event_type='CONTAINER_MOVE' AND split_part(NEW.notes,' | ',1)='TAKEDOWN'
+                  AND split_part(NEW.notes,' | ',2) IN ('PARK_STAGING','TRAILER_LOAD','WORKSHOP_RECEIPT'))
+              OR (NEW.event_type='STAGED' AND NEW.notes=format('TAKEDOWN %s | WEST_LOT_ARRIVAL | temporary hold',v_year))
+           )
+           AND EXISTS (
+               SELECT FROM ref.season s WHERE s.season_year=v_year AND s.active_flag
+                 AND s.season_start_date IS NOT NULL AND v_day>=s.season_start_date
+                 AND (s.season_end_date IS NULL OR v_day<=s.season_end_date)
+           ) THEN
+            RETURN NEW;
+        END IF;
+
+        RAISE EXCEPTION USING ERRCODE = '22023',
+            MESSAGE = format(
+                'Setup movement occurrence must be in active Setup Session year %s (Takedown uses the active ref.season dates)',
+                v_year
+            );
+    END IF;
+
+    RETURN NEW;
+END;
+$function$;
+-- CREATE OR REPLACE retains the existing owner, ACL, trigger and configuration.
+
 CREATE OR REPLACE FUNCTION ops.takedown_workshop_pick(
     p_email text,p_year integer,p_cid integer,p_stage integer,p_event uuid,p_device text,
     p_verify boolean,p_method text)
@@ -8,7 +65,7 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,ops,r
 DECLARE
     actor record; sid bigint; picker text; description text; choices jsonb;
     state record; prior_override record; scheduled_stages integer[]; linked_stages integer[];
-    retain_demand boolean := false; blocked text; picked_at timestamptz; picked_id bigint;
+    retain_demand boolean := false; default_stage integer; blocked text; picked_at timestamptz; picked_id bigint;
     today date := (statement_timestamp() AT TIME ZONE 'America/Chicago')::date;
 BEGIN
     SELECT * INTO STRICT actor FROM ref.setup_movement_actor(p_email);
@@ -40,8 +97,13 @@ BEGIN
     IF p_cid IN (94,95,99,100,134,151,152,153) THEN
         blocked := coalesce(blocked,'Protected display or power hold. Do not load this as an empty container.');
     END IF;
-    IF extract(year FROM today) NOT IN (p_year,p_year+1) OR extract(dow FROM today)=0 THEN
-        blocked := coalesce(blocked,'Workshop loading is outside the allowed 2026 Takedown work dates.');
+    IF extract(year FROM today) NOT IN (p_year,p_year+1) OR extract(dow FROM today)=0
+       OR (extract(year FROM today)=p_year+1 AND NOT EXISTS (
+         SELECT FROM ref.season s WHERE s.season_year=p_year AND s.active_flag
+           AND s.season_start_date IS NOT NULL AND today>=s.season_start_date
+           AND (s.season_end_date IS NULL OR today<=s.season_end_date)
+       )) THEN
+        blocked := coalesce(blocked,'Workshop loading is outside the active Takedown season dates.');
     END IF;
     IF state.last_movement_at > clock_timestamp() OR EXISTS (
        SELECT FROM ops.setup_movement_event e WHERE e.setup_session_id=sid AND e.container_id=p_cid
@@ -68,8 +130,19 @@ BEGIN
     ELSIF cardinality(scheduled_stages)>1 THEN
         linked_stages := scheduled_stages; -- choose next stop, preserving subsequent scheduled demand
     END IF;
-    -- With no known link, the person physically loading selects the destination.
-    -- This creates only a seasonal transport request; ref.display is never edited.
+    -- Greg's Workshop trailer unloads at Food Collection by default. For new
+    -- off-list demand offer that actual Stage even if another Stage has a
+    -- material link. Preserve every existing scheduled/manual destination.
+    IF NOT coalesce(prior_override.active,false) AND coalesce(cardinality(scheduled_stages),0)=0 THEN
+        SELECT CASE WHEN count(*)=1 THEN min(s.stage_id) END INTO default_stage
+          FROM ref.stage s WHERE s.stage_name='04-Food Collection-FC'
+            OR (s.stage_key='04' AND lower(s.stage_name) LIKE '%food collection%');
+        IF default_stage IS NOT NULL AND cardinality(linked_stages)>0 AND
+           NOT (default_stage=ANY(linked_stages)) THEN
+            linked_stages := array_prepend(default_stage,linked_stages);
+        END IF;
+    END IF;
+    -- No permanent display or kit assignment is modified by transport demand.
     SELECT jsonb_agg(jsonb_build_object('stage_id',s.stage_id,'stage_name',s.stage_name) ORDER BY s.stage_name)
       INTO choices FROM ref.stage s WHERE coalesce(cardinality(linked_stages),0)=0 OR s.stage_id=ANY(linked_stages);
     IF choices IS NULL THEN
@@ -78,7 +151,7 @@ BEGIN
     END IF;
     IF p_event IS NULL THEN
         RETURN jsonb_build_object('container_id',p_cid,'description',description,'stages',choices,
-            'verify_workshop',p_verify,'retain_demand',retain_demand,'unlinked',coalesce(cardinality(linked_stages),0)=0);
+            'verify_workshop',p_verify,'retain_demand',retain_demand,'default_stage_id',default_stage,'unlinked',coalesce(cardinality(linked_stages),0)=0);
     END IF;
     IF nullif(btrim(p_device),'') IS NULL OR NOT choices @> jsonb_build_array(jsonb_build_object('stage_id',p_stage))
        OR EXISTS (SELECT FROM ops.setup_movement_event e WHERE e.client_event_id=p_event) THEN
@@ -105,6 +178,9 @@ BEGIN
     RETURN jsonb_build_object('setup_movement_event_id',picked_id,'asset_type','CONTAINER',
         'asset_id',p_cid,'movement_action','PICKED','movement_status','PICKED');
 END $picker$;
-REVOKE ALL ON FUNCTION ops.takedown_workshop_pick(text,integer,integer,integer,uuid,text,boolean,text) FROM PUBLIC;
+-- Production's msbadmin/ops default ACL also grants EXECUTE to directus_app.
+-- Override it ONLY for this SECURITY DEFINER command; keep schema defaults and
+-- all pre-existing Directus privileges untouched.
+REVOKE ALL ON FUNCTION ops.takedown_workshop_pick(text,integer,integer,integer,uuid,text,boolean,text) FROM PUBLIC, directus_app;
 GRANT EXECUTE ON FUNCTION ops.takedown_workshop_pick(text,integer,integer,integer,uuid,text,boolean,text) TO fieldwiring_app;
 COMMIT;

@@ -27,8 +27,8 @@ def workshop(monkeypatch):
             return dict(asset_type='CONTAINER', asset_id=cid, movement_action='PICKED',
                         setup_movement_event_id=7)
         if cid == 144:
-            return dict(container_id=cid, description='Unlinked fixture', unlinked=True, stages=[
-                dict(stage_id=i,stage_name=f'Stage {i}') for i in range(1,9)])
+            return dict(container_id=cid, description='Unlinked fixture', unlinked=True, default_stage_id=4, stages=[
+                dict(stage_id=i,stage_name='04-Food Collection-FC' if i==4 else f'Stage {i}') for i in range(1,9)])
         if verify:
             return dict(container_id=cid, description='Panels', verify_workshop=True,
                         stages=[dict(stage_id=2, stage_name='Entrance')])
@@ -169,9 +169,10 @@ def test_workshop_hid(workshop):
         page.fill('#movement-manual-input','CONT:144')
         page.click('#movement-manual-go')
         page.get_by_text('Add C144 to the Pick List?').wait_for()
-        page.select_option('dialog select','2')
+        assert page.locator('dialog select').input_value() == '4'
+        assert page.locator('dialog button:text("Add & Pick")').is_enabled()
         page.click('dialog button:text("Add & Pick")')
         page.get_by_text('Added and picked', exact=False).first.wait_for()
-        assert calls[-1][:4] == (EMAIL,2026,144,2)
+        assert calls[-1][:4] == (EMAIL,2026,144,4)
         assert calls[-1][-1] == 'MANUAL_ENTRY'
         browser.close()
