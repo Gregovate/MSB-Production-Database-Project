@@ -9,8 +9,8 @@ import setup_maintenance_deploy as orchestrator
 from setup_maintenance_deploy import require, SETUP, PYTHON
 from setup_503_release import TakedownRelease, PICKER
 
-CANDIDATE = '8aae402f1ef950cc90bd23648d84183324165fc4'
-TREE = '7d344345cfaaea88bf3fddb2e4ad327a85124156'
+CANDIDATE = '5d3d2b95d2b09be7df9f6f42fe7fbf562f66d496'
+TREE = '744fa5290aadca4a5a4f8fc7e89d751370f7b473'
 OLD = '1eeddda507fade4a41fb65222ded6fa96742ccfa'
 SHARED = 'b463f10d852d30b24aacf8e9657622ef93ed08de'
 VERSION = 'V0.3.156-bulk-trailer-load'
