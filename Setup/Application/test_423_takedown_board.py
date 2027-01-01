@@ -690,6 +690,8 @@ def test_catalog_responsive_with_long_inherited_material_lists():
 
 def test_takedown_prints_real_filtered_schedule_and_task_cover(tmp_path):
     """Exercise printing from production HTML/CSS against synthetic data only."""
+    import ast
+    import re
     import shutil
     import subprocess
     root=Path(__file__).resolve().parent
@@ -705,6 +707,13 @@ def test_takedown_prints_real_filtered_schedule_and_task_cover(tmp_path):
     kit = dict(container_id=68, description="FC Kit", kit=True, expected=[], ready=False, state="NEW")
     panel = dict(container_id=34, description="Arch Trailer", kit=False, expected=[dict(id=1, name="Fixture panel")],
                  ready=False, state="NEW")
+    wraps=dict(container_id=45,description="Food Collection Wraps South Side B",kit=False,
+               expected=[dict(id=100,name="Red wrap"),dict(id=101,name="Green wrap"),dict(id=102,name="Labelled stand")],
+               bulk_groups=[dict(color="Red",quantity=1,display_ids=[100]),dict(color="Green",quantity=1,display_ids=[101])],
+               ready=False,state="NEW")
+    received=dict(container_id=44,description="Food Collection Wraps North Side A",kit=False,
+                  expected=[dict(id=103,name="Wrap")],ready=False,state="NEW",
+                  trailer_loaded=True,workshop_received=True,unverified_load=True)
     # Make the current catalog differ from the issued task to prove that
     # printed field assignments reflect the issued—not newly edited—details.
     def scheduled(tid, name, owner, day, shift, unit, notes):
@@ -723,6 +732,13 @@ def test_takedown_prints_real_filtered_schedule_and_task_cover(tmp_path):
              task_name="Remove network cables",instructions="Leave controllers for Rich.",revision=1,progress=0,
              reports=[],complete=False,units=[],crew=1),
     ]
+    tasks[1]["units"] += [wraps,received]
+    # Use the actual disposable UI decoration, not a simplified imitation.
+    preview=ast.parse((root.parent/"Acceptance"/"setup_session_browser_preview_entry.py").read_text())
+    notice=next(ast.literal_eval(n.value) for n in preview.body if isinstance(n,ast.Assign) and any(
+        isinstance(x,ast.Name) and x.id=="PREVIEW_NOTICE" for x in n.targets))
+    banner=next(ast.literal_eval(n.value.func.value).replace("NOTICE",notice) for n in preview.body if isinstance(n,ast.Assign) and any(
+        isinstance(x,ast.Name) and x.id=="PREVIEW_BANNER" for x in n.targets))
     # A long unfiltered report must span pages without losing offscreen work.
     tasks.extend(scheduled(100+i,f"Extra fixture task {i:02d}",8,"2027-01-02","PM",panel,
                            "Match displays to the issued container.") for i in range(30))
@@ -732,6 +748,11 @@ def test_takedown_prints_real_filtered_schedule_and_task_cover(tmp_path):
         path = r.request.url.split("?")[0].split("/")[-1]
         if not r.request.url.startswith("https://test.invalid/"):
             return r.abort()
+        if path=="production.html":
+            html=(root/path).read_text()
+            match=re.search(r"<body\b[^>]*>",html,re.I)
+            html=html[:match.end()]+banner+html[match.end():]
+            return r.fulfill(body=html,content_type="text/html")
         if path.endswith((".css", ".js", ".html")):
             return r.fulfill(path=root/path)
         if r.request.method != "GET":
@@ -774,6 +795,8 @@ def test_takedown_prints_real_filtered_schedule_and_task_cover(tmp_path):
             assert p.is_visible("main")
             return subprocess.check_output([pdftotext,"-layout",str(path),"-"],text=True)
         report=pdf_text("schedule","#setup-board205-schedulable-print-sheet")
+        assert "Takedown Schedule" in report.split("\f")[0]
+        assert notice in report.split("\f")[0]
         for phrase in ("Takedown Schedule","2027-01-01","2027-01-02","Rick Hoffmann","Task 47",
                        "Collect cords","Task 48","Pack panels and wraps","C068","C034","AM","PM"):
             assert phrase in report,report
@@ -799,6 +822,9 @@ def test_takedown_prints_real_filtered_schedule_and_task_cover(tmp_path):
         p.click('#td-execution [data-job="47"] [data-print-task]')
         assert p.evaluate("printCalls")==3
         task=pdf_text("task","#setup-perform-print-sheet")
+        assert "Takedown Task Cover Sheet" in task.split("\f")[0]
+        assert notice in task.split("\f")[0]
+        assert len([x for x in task.split("\f") if x.strip()])==1,task
         for phrase in ("Takedown Task Cover Sheet","Collect cords","04-Food Collection-FC","2027-01-01",
                        "Rick Hoffmann","Task ID: 47","Planned crew: 4","1 hr 30 min","Return power cords",
                        "C068","FC Kit","Gloves","Field notes"):
@@ -806,6 +832,19 @@ def test_takedown_prints_real_filtered_schedule_and_task_cover(tmp_path):
         for wrong in ("Other captain assignment","Pack panels and wraps","Changed catalog","Report Work","Print Task"):
             assert wrong not in task
         assert p.locator('#td-execution [data-job="47"]').evaluate("d=>d.open")
+        # Incomplete bulk remains in the active checklist; earlier movement
+        # remains visible under a collapsed audit list, including exceptions.
+        p.click('#td-execution [data-job="48"] summary')
+        assert p.is_visible('#td-execution [data-job="48"] [data-pack="45"]')
+        assert not p.is_visible('#td-execution [data-job="48"] [data-pack="44"]')
+        assert "1 inventory review" in p.inner_text('#td-execution [data-job="48"] .td-handled-units summary')
+        assert p.is_visible('#td-execution [data-job="48"] [data-review-materials]')
+        p.click('#td-execution [data-job="48"] [data-print-task]')
+        bulk=pdf_text("bulk-task","#setup-perform-print-sheet")
+        assert "Takedown Task Cover Sheet" in bulk.split("\f")[0]
+        for phrase in ("C045","Captain count","Red","Green","Expected: 1","Actual:","Labelled stand",
+                       "Already loaded / received","C044","Inventory review required"):
+            assert phrase in bulk,bulk
         # Unscheduled network reporting also has a read-only print sheet.
         p.click('#td-execution [data-td-work-mode="TECH"]')
         p.click('#td-execution [data-job="50"] summary')

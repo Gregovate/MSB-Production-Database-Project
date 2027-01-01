@@ -2519,3 +2519,20 @@ html[data-theme="dark"] .setup-board205-grid .setup-board205-cell[data-crew-lett
     border-bottom: 1px solid #999;
   }
 }
+
+/* Keep issued work legible at normal zoom; tuck transported units out of the
+   active Captain checklist, without hiding inventory-review status. */
+#td-execution .td-work-unit-list { display:grid; gap:.45rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,25rem),1fr)); }
+#td-execution .td-work-unit { display:flex; align-items:flex-start; flex-wrap:wrap; gap:.4rem; padding:.35rem 0; }
+#td-execution .td-work-unit button { min-height:44px; text-align:left; white-space:normal; }
+#td-execution .td-work-unit span { flex:1 1 11rem; overflow-wrap:anywhere; align-self:center; }
+#td-execution .td-handled-units { margin-top:.6rem; border:1px solid var(--border); border-radius:.45rem; padding:.55rem; }
+#td-execution .td-handled-units > summary { cursor:pointer; font-weight:600; }
+#td-execution .next-print-task { min-height:44px; }
+@media print {
+  body.setup-print-perform-task .td-print-unit-list { padding-left:.18in; margin:.05in 0; }
+  body.setup-print-perform-task .td-print-unit-list > li { margin:.04in 0; }
+  body.setup-print-perform-task .td-print-count-heading { font-weight:600; margin:.03in 0; }
+  body.setup-print-perform-task .td-print-count-row { display:flex; flex-wrap:wrap; gap:.08in .2in; margin:.02in 0; }
+  body.setup-print-perform-task .td-print-count-row span:first-child { min-width:1.2in; }
+}

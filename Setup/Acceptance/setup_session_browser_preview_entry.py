@@ -63,7 +63,19 @@ PREVIEW_BANNER = """
 body { padding-bottom:60px!important; }
 html { scroll-padding-bottom:60px; }
 dialog[open]::before { content:"NOTICE"; position:sticky; top:0; z-index:1000; grid-column:1/-1; }
-@media print { #msb-preview-warning { position:static; } }
+@media print {
+  body { padding-bottom:0!important; }
+  #msb-preview-warning { position:static; }
+  /* A separate body-level banner starts a default-size page before the
+     named portrait report. Keep the warning inside the isolated sheet. */
+  body.setup-print-perform-task #msb-preview-warning,
+  body.setup-print-schedulable-tasks #msb-preview-warning { display:none!important; }
+  body.setup-print-perform-task #setup-perform-print-sheet::before,
+  body.setup-print-schedulable-tasks #setup-board205-schedulable-print-sheet::before {
+    content:"NOTICE"; display:block; color:#000; font:800 10pt/1.25 system-ui,sans-serif;
+    text-align:center; border:1px solid #000; padding:4pt; margin-bottom:6pt;
+  }
+}
 </style>
 <div id="msb-preview-warning" role="note">NOTICE</div>
 """.replace("NOTICE", PREVIEW_NOTICE)

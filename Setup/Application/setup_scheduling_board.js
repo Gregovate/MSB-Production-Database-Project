@@ -5705,12 +5705,33 @@ function tdPrintTask(year,t,owner,status,unitText,allTasks){
   const esc=board205Esc, task=t.scheduled?t.task_snapshot:t;
   const units=t.units||[];
   const requires=tdRequires(task),equipment=tdEquipment(task),warnings=tdDependencyWarnings(t,allTasks);
-  const material=units.length?'<ul>'+units.map(u=>'<li><strong>'+esc(tdMaterialLabel(u))+'</strong>'+
+  const handled=u=>u.trailer_loaded||u.workshop_received;
+  const caption=u=>'<strong>'+esc(tdMaterialLabel(u))+'</strong>'+
     (u.container_id==null?' · Active Display without a Container. Manager review required.':
       ' · '+esc(unitText(u))+(!u.kit&&!u.expected?.length?' · No active Display manifest. Manager review required.':'')+
       (u.issue?' · Exception: '+esc(u.issue):'')+
       (u.unexpected?.length?' · Wrong Displays: '+esc(u.unexpected.length):'')+
-      (u.holds?.length?' · Placement conflicts: '+esc(u.holds.length):''))+'</li>').join('')+'</ul>':
+      (u.holds?.length?' · Placement conflicts: '+esc(u.holds.length):''));
+  // Provide writable, canonical quantity rows only for material still in the
+  // Captain's field workflow; a physical load is not a verified count.
+  const countRows=u=>{
+    if(handled(u)||u.kit||!u.container_id)return '';
+    const groups=u.bulk_groups||[];
+    if(!groups.length)return !u.expected?.length?
+      '<div class="td-print-count-row">Actual items: __________ · Inventory review required</div>':'';
+    const counts=u.bulk_count_evidence?.mode==='BULK'?u.bulk_count_evidence.counts||{}:{};
+    const bulkIds=new Set(groups.flatMap(g=>g.display_ids));
+    const labelled=(u.expected||[]).filter(d=>!bulkIds.has(d.id));
+    return '<div class="td-print-count-heading">Captain count · unlabelled items</div>'+
+      groups.map(g=>'<div class="td-print-count-row"><span>'+esc(g.color)+'</span><span>Expected: '+esc(g.quantity)+
+        '</span><span>Actual: '+(Number.isInteger(counts[g.color])?esc(counts[g.color]):'__________')+'</span></div>').join('')+
+      (labelled.length?'<div>Also scan labelled Displays: '+labelled.map(d=>esc(d.name)).join('; ')+'</div>':'');
+  };
+  const outstanding=units.filter(u=>!handled(u)),done=units.filter(handled);
+  const material=units.length?
+    (outstanding.length?'<ul class="td-print-unit-list">'+outstanding.map(u=>'<li>'+caption(u)+countRows(u)+'</li>').join('')+'</ul>':
+      '<p>No units awaiting trailer loading.</p>')+
+    (done.length?'<h4>Already loaded / received · '+done.length+'</h4><ul class="td-print-unit-list">'+done.map(u=>'<li>'+caption(u)+'</li>').join('')+'</ul>':''):
     '<p>'+esc(t.packing_required?'No material assigned · Manager review required.':'No issued materials.')+'</p>';
   // Reuse the Setup Task Cover Sheet print mode, including its portrait page
   // and writable field-notes area. Nothing here records work or packing.
@@ -5732,7 +5753,7 @@ function tdPrintTask(year,t,owner,status,unitText,allTasks){
     ${warnings?'<div class="setup-perform-print-warning">'+esc(warnings)+'</div>':''}
     <section class="td-print-section"><h3>Instructions</h3><p class="td-print-text">${esc(task.instructions||'No additional instructions recorded.')}</p>
       ${requires?'<p>'+esc(requires)+'</p>':''}${equipment?'<p><strong>Equipment:</strong> '+esc(equipment)+'</p>':''}</section>
-    <section class="td-print-section"><h3>Issued materials / packing</h3>${material}</section>
+    <section class="td-print-section"><h3>Issued materials / packing · ${units.length}</h3>${material}</section>
     ${t.reports?.length?'<section class="td-print-section"><h3>Work already reported</h3>'+t.reports.map(r=>
        '<p>'+esc([r.actual_date,r.reporter_name,r.actual_crew+' people',tdDuration(r.minutes),r.percent_done+'%',r.notes].filter(Boolean).join(' · '))+'</p>').join('')+'</section>':''}
     <section class="setup-perform-print-notes"><h3>Field notes / corrections / problems</h3><div class="setup-perform-print-lines td-print-lines">${'<div></div>'.repeat(5)}</div></section>
@@ -5880,6 +5901,14 @@ async function tdRenderWork(host){
       const status=hold?'Packing hold':materialReview?'Needs material review':release?'Checked · awaiting pickup release':tdStatus(t);
       const action=hold?'Review packing':release?'Review for pickup':'Check Packing';
       const currentUnits=units.filter(u=>u.container_id);
+      const handled=u=>u.trailer_loaded||u.workshop_received;
+      const pendingUnits=units.filter(u=>!handled(u)),handledUnits=units.filter(handled);
+      const unitRow=u=>u.container_id&&t.scheduled?`<div class="td-work-unit"><button type="button" class="secondary" data-pack="${u.container_id}">${code(u.container_id)} · ${unitText(u)}</button><span>${esc(u.description)}
+          ${!u.kit&&!u.expected?.length?' · No active Display manifest. Manager: verify the assigned container and correct its inventory before packing.':''}
+          ${u.issue?' · Exception: '+esc(u.issue):''}${u.unexpected?.length?' · Wrong Displays: '+u.unexpected.length+'; open packing to confirm physical removal.':''}
+          ${u.holds?.length?' · Placement conflicts: '+u.holds.length+'; open packing and rescan the flagged Displays.':''}</span></div>`:
+          '<p>Task '+t.task_id+' · Active Display without a Container. Correct its actual inventory assignment; do not mark it packed.</p>';
+
       return title+`<details class="next-perform-task next-perform-assignment" data-job="${t.task_id}" data-state="${state}">
         <summary><strong>${esc(t.stage_name)} · ${esc(workTask(t).task_name)}</strong>
           <span class="td-owner">${esc(owner(t))}</span>
@@ -5889,21 +5918,23 @@ async function tdRenderWork(host){
           </span>
           <span class="td-work-actions">
             ${canWrite && t.progress!==100 && (t.scheduled||t.active)?'<button type="button" class="small" data-report>Report Work</button>':''}
-            ${manager&&canWrite&&t.scheduled&&(materialReview||tdMaterialChanged(t))?'<button type="button" class="small" data-review-materials>Review materials</button>':''}
+            ${manager&&canWrite&&t.scheduled&&(t.packing_required||materialReview||tdMaterialChanged(t))?'<button type="button" class="small" data-review-materials>Review materials</button>':''}
             ${canWrite&&t.scheduled&&t.packing_required&&currentUnits.length&&left.length?`<button type="button" class="small" data-pack="">${action}</button>`:''}
           </span></summary>
         <p>${esc(workTask(t).instructions)}</p>
         ${tdRequires(workTask(t))?'<p>'+esc(tdRequires(workTask(t)))+'</p>':''}
         ${tdEquipment(workTask(t))?'<p><strong>Equipment</strong> '+esc(tdEquipment(workTask(t)))+'</p>':''}
         <p>Planned crew ${t.planned_count||'—'} · ${tdDuration(workTask(t).minutes)} estimated</p>
-        <div class="next-perform-actions"><button type="button" class="small secondary next-print-task" data-print-task>Print Task</button></div>
+        <div class="next-perform-actions"><button type="button" class="secondary next-print-task" data-print-task>Print Task</button></div>
         ${(t.reports||[]).map(r=>`<p>${esc(r.actual_date)} · ${esc(r.reporter_name)} · ${r.actual_crew} people · ${tdDuration(r.minutes)} · ${r.percent_done}% · ${esc(r.notes)}</p>`).join('')}
 
         ${t.packing_required&&!units.length?'<p>Task '+t.task_id+' · No material assigned. '+(manager?'Use Review materials to choose the correct kits or containers, or explicitly confirm none are required.':'Ask a Manager to open Review materials on this task.')+'</p>':''}
-        ${(t.units||[]).map(u=>u.container_id&&t.scheduled?`<p><button type="button" class="secondary" data-pack="${u.container_id}">${code(u.container_id)} · ${unitText(u)}</button> ${esc(u.description)}
-          ${!u.kit&&!u.expected?.length?' · No active Display manifest. Manager: verify the assigned container and correct its inventory before packing.':''}
-          ${u.issue?' · Exception: '+esc(u.issue):''}${u.unexpected?.length?' · Wrong Displays: '+u.unexpected.length+'; open packing to confirm physical removal.':''}
-          ${u.holds?.length?' · Placement conflicts: '+u.holds.length+'; open packing and rescan the flagged Displays.':''}</p>`:'<p>Task '+t.task_id+' · Active Display without a Container. Correct its actual inventory assignment; do not mark it packed.</p>').join('')}
+        ${units.length?'<p class="td-issued-material-label"><strong>'+units.length+' issued material units</strong> · '+
+          (t.issued_material_explicit?'Selected materials':'Automatic Stage defaults')+' · '+pendingUnits.length+' not yet loaded/received</p>':''}
+        <div class="td-work-unit-list">${pendingUnits.map(unitRow).join('')}</div>
+        ${handledUnits.length?'<details class="td-handled-units"><summary>Already loaded / received · '+handledUnits.length+
+          (handledUnits.some(u=>u.unverified_load)?' · '+handledUnits.filter(u=>u.unverified_load).length+' inventory review':'')+
+          '</summary><div class="td-work-unit-list">'+handledUnits.map(unitRow).join('')+'</div></details>':''}
         </details>`;
     }).join('')||'<p>No matching work. Try Show completed, All scheduled work or Technicians.</p>';
   }
@@ -5962,7 +5993,7 @@ async function tdRenderWork(host){
       fields.innerHTML=`<p>Review the reusable material assignment for Task ${task.task_id}. This does not confirm physical packing.</p>
         ${tdStageMaterialReview({stage_id:task.stage_id},catalog,esc)}
         <fieldset data-materials><legend>Materials</legend></fieldset>
-        <label><input type="checkbox" data-material-apply checked> Apply to this unstarted scheduled task now</label>
+        <label><input type="checkbox" data-material-apply ${!(t.reports?.length||t.units?.some(u=>u.trailer_loaded||u.workshop_received||u.state&&u.state!=='NEW'))?'checked':''}> Apply to this unstarted scheduled task now</label>
         <p class="hint">The date, Captain, crew and task instructions stay unchanged. If work or physical evidence already exists on either material set, the issued assignment is protected; no changes will be saved with this option selected.</p>`;
       const selected=tdMaterialEditor(form,task,catalog,esc,'REVIEW_MATERIALS');
       submit.textContent='Save material review';
