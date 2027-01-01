@@ -184,7 +184,7 @@ def test_board_browser():
             return r.fulfill(json={"board":board()})
         if r.request.method != "GET":
             return r.abort()
-        return r.fulfill(json=dict(version="V0.3.147-takedown-materials",access=dict(can_read_setup=True,
+        return r.fulfill(json=dict(version="V0.3.149-takedown-workshop",access=dict(can_read_setup=True,
             can_manage_setup=True,captain_person_id=4,authenticated_email="one@example.invalid"),seasons=[session],tasks=[],stages=[stage],
             board=dict(session=session,crews=[],tasks=[],work_days=[],dependencies=[],assignments=[],captain_candidates=[])))
     with pw.sync_playwright() as engine:
@@ -531,6 +531,9 @@ def test_board_browser():
         p.wait_for_selector('[data-work-day="2027-01-02"] [data-drag="3"]',state='detached')
         p.click('#td-board-view [data-td="WORK"]')
         p.wait_for_selector('#td-execution [data-td-work-mode="TECH"]')
+        # Perform Work can still contain the prior rendered DOM while the new GET completes.
+        # Wait for the committed count, not merely an already-present mode button.
+        p.locator('#td-execution [data-count]').filter(has_text='1 unscheduled network tasks').wait_for()
         assert '1 unscheduled network tasks' in p.inner_text('#td-execution [data-count]')
         p.click('#td-execution [data-td-work-mode="TECH"]')
         p.wait_for_selector('[data-job="3"] [data-report]')
@@ -620,7 +623,7 @@ def test_catalog_responsive_with_long_inherited_material_lists():
             return r.fulfill(json={'board':board})
         if path in ('resources', 'resource-catalog'):
             return r.fulfill(json={'resources':[]})
-        return r.fulfill(json=dict(version='V0.3.147-takedown-materials', access=dict(can_read_setup=True,
+        return r.fulfill(json=dict(version='V0.3.149-takedown-workshop', access=dict(can_read_setup=True,
             can_manage_setup=True, captain_person_id=4, authenticated_email='one@example.invalid'), seasons=[session],
             tasks=[], stages=[stage], board=dict(session=session, crews=[], tasks=[], work_days=[], dependencies=[],
             assignments=[], captain_candidates=[])))
@@ -682,4 +685,133 @@ def test_catalog_responsive_with_long_inherited_material_lists():
                 assert bounds['top'] <= footer['y'] and footer['y']+footer['height'] <= bounds['bottom']+1, footer
                 dialog.locator('[data-close]').click()
                 dialog.wait_for(state='hidden')
+        browser.close()
+
+
+def test_takedown_prints_real_filtered_schedule_and_task_cover(tmp_path):
+    """Exercise printing from production HTML/CSS against synthetic data only."""
+    import shutil
+    import subprocess
+    root=Path(__file__).resolve().parent
+    pw = pytest.importorskip("playwright.sync_api")
+    pdftotext = shutil.which("pdftotext")
+    if not pdftotext:
+        if os.getenv("MSB_TEST_CHROMIUM"):
+            pytest.fail("Browser acceptance requires pdftotext (poppler-utils)")
+        pytest.skip("Poppler required for verifying actual print output")
+    session = dict(season_year=2026, setup_session_id=11, active_flag=True, session_status="PLANNING")
+    stage = dict(stage_id=4, source_count=3, stage_name="04-Food Collection-FC", stage_key="FC")
+    people = [dict(person_id=4, display_name="Rick Hoffmann"), dict(person_id=8, display_name="Other Captain")]
+    kit = dict(container_id=68, description="FC Kit", kit=True, expected=[], ready=False, state="NEW")
+    panel = dict(container_id=34, description="Arch Trailer", kit=False, expected=[dict(id=1, name="Fixture panel")],
+                 ready=False, state="NEW")
+    # Make the current catalog differ from the issued task to prove that
+    # printed field assignments reflect the issued—not newly edited—details.
+    def scheduled(tid, name, owner, day, shift, unit, notes):
+        return dict(**stage, task_id=tid, phase="CORDS" if tid==47 else "PANELS", staffing_class="GENERAL",
+                    active=True, scheduled=True, captain_person_id=owner, work_date=day, shift=shift,
+                    planned_count=4, task_name="Changed catalog "+name, revision=2, plan_revision=1,
+                    task_snapshot=dict(task_name=name, instructions=notes, minutes=90, revision=1, crew=3,
+                                       prerequisites=[], resources=[], equipment="Gloves"),
+                    units=[unit], packing_required=True, progress=0, reports=[], complete=False,
+                    delivery_date=day, shift_position=tid)
+    tasks = [
+        scheduled(47,"Collect cords",4,"2027-01-01","AM",kit,"Return power cords to original Stage kits."),
+        scheduled(48,"Pack panels and wraps",4,"2027-01-02","PM",panel,"Match displays to assigned containers."),
+        scheduled(49,"Other captain assignment",8,"2027-01-01","AM",panel,"Not part of Rick's filtered schedule."),
+        dict(**stage,task_id=50,phase="NETWORK",staffing_class="TECHNICIAN",active=True,scheduled=False,
+             task_name="Remove network cables",instructions="Leave controllers for Rich.",revision=1,progress=0,
+             reports=[],complete=False,units=[],crew=1),
+    ]
+    # A long unfiltered report must span pages without losing offscreen work.
+    tasks.extend(scheduled(100+i,f"Extra fixture task {i:02d}",8,"2027-01-02","PM",panel,
+                           "Match displays to the issued container.") for i in range(30))
+    board = dict(session=session, stages=[stage], captains=people, tasks=tasks, group_trailers=[])
+    writes = []
+    def route(r):
+        path = r.request.url.split("?")[0].split("/")[-1]
+        if not r.request.url.startswith("https://test.invalid/"):
+            return r.abort()
+        if path.endswith((".css", ".js", ".html")):
+            return r.fulfill(path=root/path)
+        if r.request.method != "GET":
+            writes.append(r.request.url)
+            return r.abort()
+        if path == "takedown":
+            return r.fulfill(json={"board":board})
+        return r.fulfill(json=dict(version="V0.3.149-takedown-workshop",
+            access=dict(can_read_setup=True,can_manage_setup=True,captain_person_id=4,
+                        authenticated_email="captain@example.invalid"),
+            seasons=[session],tasks=[],stages=[stage],
+            board=dict(session=session,crews=[],tasks=[],work_days=[],dependencies=[],assignments=[],captain_candidates=[])))
+    with pw.sync_playwright() as engine:
+        executable = os.getenv("MSB_TEST_CHROMIUM") or engine.chromium.executable_path
+        if not Path(executable).exists():
+            pytest.skip("Set MSB_TEST_CHROMIUM for full page review")
+        browser = engine.chromium.launch(executable_path=executable)
+        p = browser.new_page(viewport={"width":1095,"height":805})
+        p.set_default_timeout(7000)
+        p.route("**/*",route)
+        p.add_init_script("window.printCalls=0;window.print=()=>window.printCalls++;")
+        p.goto("https://test.invalid/production.html?view=td-board")
+        p.wait_for_selector('#td-board-view [data-drag="47"]')
+        p.uncheck("#td-board-view [data-empty]")
+        p.fill("#td-board-view [data-find]","hoffmann")
+        assert p.locator('#td-board-view [data-drag="49"]').count()==0
+        # The second day may be offscreen; the report must include it anyway.
+        p.click('#td-board-view [data-td="PRINT"]')
+        assert p.evaluate("printCalls")==1
+        assert not p.is_visible("#setup-board205-schedulable-print-sheet")
+        def pdf_text(name,selector):
+            p.emulate_media(media="print")
+            assert p.is_visible(selector)
+            assert not p.is_visible("main")
+            path=tmp_path/(name+".pdf")
+            p.pdf(path=str(path),prefer_css_page_size=True)
+            p.emulate_media(media="screen")
+            p.evaluate("window.dispatchEvent(new Event('afterprint'))")
+            assert p.locator(selector).count()==0
+            assert p.is_visible("main")
+            return subprocess.check_output([pdftotext,"-layout",str(path),"-"],text=True)
+        report=pdf_text("schedule","#setup-board205-schedulable-print-sheet")
+        for phrase in ("Takedown Schedule","2027-01-01","2027-01-02","Rick Hoffmann","Task 47",
+                       "Collect cords","Task 48","Pack panels and wraps","C068","C034","AM","PM"):
+            assert phrase in report,report
+        assert "Other captain assignment" not in report
+        assert "Changed catalog" not in report
+        assert "Reschedule" not in report
+        p.fill("#td-board-view [data-find]","")
+        p.click('#td-board-view [data-td="PRINT"]')
+        full=pdf_text("full-schedule","#setup-board205-schedulable-print-sheet")
+        assert "Other captain assignment" in full
+        assert "Extra fixture task 29" in full
+        assert full.count("\f")>1
+        p.fill("#td-board-view [data-find]","no matching captain")
+        alerts=[]
+        p.on("dialog",lambda d:(alerts.append(d.message),d.accept()))
+        p.click('#td-board-view [data-td="PRINT"]')
+        assert alerts==["No scheduled Takedown tasks match the current filters."]
+        assert p.evaluate("printCalls")==2
+        p.fill("#td-board-view [data-find]","hoffmann")
+        p.click('#td-board-view [data-td="WORK"]')
+        p.wait_for_selector('#td-execution [data-job="47"]')
+        p.click('#td-execution [data-job="47"] summary')
+        p.click('#td-execution [data-job="47"] [data-print-task]')
+        assert p.evaluate("printCalls")==3
+        task=pdf_text("task","#setup-perform-print-sheet")
+        for phrase in ("Takedown Task Cover Sheet","Collect cords","04-Food Collection-FC","2027-01-01",
+                       "Rick Hoffmann","Task ID: 47","Planned crew: 4","1 hr 30 min","Return power cords",
+                       "C068","FC Kit","Gloves","Field notes"):
+            assert phrase in task,task
+        for wrong in ("Other captain assignment","Pack panels and wraps","Changed catalog","Report Work","Print Task"):
+            assert wrong not in task
+        assert p.locator('#td-execution [data-job="47"]').evaluate("d=>d.open")
+        # Unscheduled network reporting also has a read-only print sheet.
+        p.click('#td-execution [data-td-work-mode="TECH"]')
+        p.click('#td-execution [data-job="50"] summary')
+        p.click('#td-execution [data-job="50"] [data-print-task]')
+        tech=pdf_text("network","#setup-perform-print-sheet")
+        assert "Network removal · no schedule required" in tech
+        assert "Remove network cables" in tech
+        assert not writes,writes
         browser.close()

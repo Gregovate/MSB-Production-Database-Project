@@ -63,6 +63,8 @@ jobs:
         run: python -m pytest -q Setup/Acceptance/test_setup_496_release.py
       - name: PR505 Phase 3 bounded release profile
         run: python -m pytest -q Setup/Acceptance/test_setup_505_release.py
+      - name: PR506 emergency Workshop bounded release profile
+        run: python -m pytest -q Setup/Acceptance/test_setup_506_release.py
       - name: Full unchanged Setup regression
         run: python -m pytest -q -p no:cacheprovider Setup/Application
   windows-transport:

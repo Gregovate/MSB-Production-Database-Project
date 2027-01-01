@@ -280,18 +280,18 @@ def takedown_scan_pick(cid: int):
         response = jsonify(offer=repo().scan_pick(email, year, cid, verify=verify))
     else:
         data = json_body()
-        if verify and data.pop("confirm_workshop", None) is not True:
+        if data.pop("confirm_workshop", None) is not True:
             raise SetupCommandError("Confirm physical presence at the Workshop first.")
         if (set(data) != {"operation","season_year","stage_id","client_event_id","device_id",
                           "capture_method","captured_operator_email"}
-                or data["operation"] != "TAKEDOWN" or data["capture_method"] != "HID_SCAN"
+                or data["operation"] != "TAKEDOWN" or data["capture_method"] not in ("HID_SCAN", "MANUAL_ENTRY")
                 or type(data["stage_id"]) is not int or type(data["season_year"]) is not int
                 or not isinstance(data["device_id"],str) or not data["device_id"].strip()
                 or str(data["captured_operator_email"]).lower() != email.lower()):
             raise SetupCommandError("Check the Workshop scan and signed-in operator.")
         movement = repo().scan_pick(email, data["season_year"], cid,
             positive_int(data["stage_id"], "stage_id"),
-            required_uuid(data["client_event_id"], "client_event_id"), data["device_id"], verify=verify)
+            required_uuid(data["client_event_id"], "client_event_id"), data["device_id"], verify=verify, method=data["capture_method"])
         response = jsonify(movement=movement)
     response.headers["Cache-Control"] = "no-store"
     return response

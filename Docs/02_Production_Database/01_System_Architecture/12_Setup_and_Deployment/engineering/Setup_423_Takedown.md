@@ -686,3 +686,53 @@ existing business data must remain identical except for the new columns, whose
 expected initial values are checked, and the new tables, whose initial seed
 rows are validated exactly. Retain the snapshot, hash, maintenance journal,
 ONLINE proof and protected live read-only browser check.
+
+### January 1 field defect · Print Schedule and Captain task cover sheets
+
+Greg's Production screenshots on V0.3.147 show a populated Takedown
+Scheduling Board filtered to Rick Hoffmann, followed by a one-page print
+preview containing only Rolling Work Days/footer. The existing global print
+styles target Setup's schedule view, not the Takedown board. The expanded
+Perform Work > Takedown Work assignment also lacks Setup's Print Task action.
+
+Use the established #205 schedulable report and #175 Task Cover Sheet print
+isolation (body-level print-only sheets, cleanup on afterprint); do not
+print or resize the live scrollable board. Print Schedule produces a compact
+letter-size report from the exact rendered day/task selection, grouped by
+day, Captain/technicians and AM/PM in saved shift order. Honor the current
+Stage/search filters and Empty days setting; show an actionable no-matches
+message rather than a blank page. Include task IDs, scopes, issued task
+instructions, prerequisites, equipment, issued materials, status and crew.
+Task Print Task belongs in each expanded Takedown Perform Work assignment,
+as in Setup. Render a portrait Takedown Task Cover Sheet with the selected
+show identity, issued dates/shift, Captain or technician, task ID, crew,
+estimated duration, instructions, requirements and equipment; include issued
+material identities and packing status/holds, existing work reports and
+space for field notes. Unscheduled network tasks are explicitly marked as
+unscheduled. The report must not claim unavailable material or a physical
+packing release. Printing does not change the assignment, complete work,
+record movement, or query a different season. It is available to readers and
+does not change any Setup print code or database state.
+
+Regression: run real Production HTML/CSS against read-only synthetic
+assignments in the existing Takedown #205 browser fixture. Generate actual
+Chromium PDFs and extract their text (Poppler): filtered Rick schedule
+contains both dates including off-screen work, excludes another Captain,
+uses issued rather than updated catalog instructions; unfiltered schedule
+spans pages and retains the final task. No-match print is blocked. The
+individual task cover sheet contains its assigned material, instructions,
+Captain, date, shift, crew, estimated duration and notes; it excludes other
+assignments. The unscheduled network cover sheet is explicit. Verify
+afterprint cleanup restores the screen and no write requests occur.
+Release candidate V0.3.148-takedown-printing is source-only. Reuse the
+existing disposable preview on port 8898 and the governed source-only
+Setup deployment mechanism after browser/operator acceptance; no migration,
+database maintenance window, report mail or Production data changes.
+
+## January 1 emergency: missing Workshop pick offer
+
+The captain's print correction and Workshop override are released together to avoid two service interruptions. The `CONT:144` field report exposed the earlier HID-only and returned/linked-only restrictions. The online Workshop scanner now offers Add & Pick for a valid off-list Container or Kit to the authorized 2026 material handler or manager, including a typed permanent identity. The destination is selected from issued scheduled stops or existing Stage links; if neither exists, choose the actual Stage from the catalog. No schedule or permanent Display/Container relationship is created. The server must return an explicit reason instead of silently rejecting an eligible scan.
+
+The new `ops.takedown_workshop_pick` command requires physical confirmation and records exactly one audited PICKED event with the true capture method and WORKSHOP source. It atomically adds only the seasonal transport demand if necessary and updates current movement evidence, even when the prior Setup observation is stale or absent. Existing scheduled single-stop and active manual demand is preserved. Multiple scheduled stops retain later requests; choosing the next stop is a seasonal override. Manager-cancelled demand, protected display/power Holds, existing Takedown packing/movement or conflicting recent evidence and unauthorized accounts remain blocked with an actionable reason. No offline or training override; no broad role or direct table permission granted. The prior migration and commands are retained for rollback.
+
+Disposable acceptance: apply `Setup/Database/423_takedown_workshop_loading.sql` with `Setup/Acceptance/423_workshop_loading_preview.sql` to verify the actual Mark account and read the decision for CONT:144. In the browser scan an eligible off-list unit, cancel, rescan, choose Stage and Add & Pick; verify one In transit row with the correct source, then repeat scan. Test typed identity as well as HID. This must not affect Setup or release a protected hold. Use PR505 maintenance/freeze/snapshot/validation safeguards for the new function-only migration.

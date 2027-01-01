@@ -123,6 +123,45 @@ try{
 
   await sql('Setup/Database/423_takedown_materials.sql');
   await sql('Setup/Database/423_takedown_group_pack.sql');
+  // Emergency Workshop pick: real database command, no existing material link
+  // or location required. Confirmed loading, not an invented home return.
+  // Keep the calendar-limited production function deterministic after this season.
+  await db.exec(fs.readFileSync('Setup/Database/423_takedown_workshop_loading.sql','utf8')
+    .replace("(statement_timestamp() AT TIME ZONE 'America/Chicago')::date","DATE '2027-01-01'"));
+  await db.exec("BEGIN;");
+  await db.exec(`CREATE OR REPLACE FUNCTION ref.setup_movement_actor(text)
+    RETURNS TABLE(directus_user_id uuid,person_id integer,display_name text) LANGUAGE sql AS $$
+      SELECT CASE $1 WHEN 'mhayon@sheboyganlights.org' THEN '88000000-0000-4000-8000-000000000004'::uuid
+      ELSE '88000000-0000-4000-8000-000000000001'::uuid END,
+      CASE $1 WHEN 'mhayon@sheboyganlights.org' THEN 4 WHEN 'manager@example.invalid' THEN 1 ELSE 3 END,$1 $$;
+    CREATE FUNCTION ref.setup_browser_capabilities(text) RETURNS TABLE(can_manage_setup boolean)
+      LANGUAGE sql AS $$ SELECT $1='manager@example.invalid' $$;
+    INSERT INTO ref.container VALUES(144,1,'HOME144','Off-list fixture'),(145,1,'HOME145','Stale fixture');
+    INSERT INTO ops.setup_container_state(setup_session_id,container_id,current_stage_id,movement_status,last_movement_at)
+      VALUES(2,145,25,'DELIVERED','2026-11-20 12:00Z');`);
+  const workshopPick=async(email,cid,stage=null,event=null,method='HID_SCAN')=>
+    (await q('SELECT ops.takedown_workshop_pick($1,2026,$2,$3,$4::uuid,$5,false,$6) AS offer',
+      [email,cid,stage,event,event?'fixture-tablet':null,method]))[0].offer;
+  const mark='mhayon@sheboyganlights.org';
+  const offered=await workshopPick(mark,144);
+  assert.equal(offered.unlinked,true);
+  assert.ok(offered.stages.some(x=>x.stage_id===4));
+  assert.equal((await q('SELECT count(*)::int n FROM ops.takedown_override WHERE container_id=144'))[0].n,0);
+  assert.match((await workshopPick('volunteer@example.invalid',144)).blocked_reason,/permission/);
+  assert.match((await workshopPick(mark,95)).blocked_reason,/Protected/);
+  await db.exec('SAVEPOINT invalid_destination');
+  await assert.rejects(()=>workshopPick(mark,144,999,'aaaaaaaa-0000-4000-8000-000000000001'),/destination/);
+  await db.exec('ROLLBACK TO SAVEPOINT invalid_destination');
+  const picked=await workshopPick(mark,144,4,'aaaaaaaa-0000-4000-8000-000000000002','MANUAL_ENTRY');
+  assert.equal(picked.movement_action,'PICKED');
+  assert.deepEqual(await q('SELECT stage_id,scan_picker_name FROM ops.takedown_override WHERE container_id=144'),[{stage_id:4,scan_picker_name:'Mark Hayon'}]);
+  assert.deepEqual(await q('SELECT capture_method,source_location_code,event_type FROM ops.setup_movement_event WHERE container_id=144'),[{capture_method:'MANUAL_ENTRY',source_location_code:'WORKSHOP',event_type:'PICKED'}]);
+  assert.match((await workshopPick(mark,144)).blocked_reason,/already exists/);
+  assert.equal((await workshopPick('manager@example.invalid',145)).unlinked,true);
+  assert.equal((await workshopPick('manager@example.invalid',145,25,'aaaaaaaa-0000-4000-8000-000000000003')).movement_action,'PICKED');
+  assert.deepEqual(await q('SELECT display_id,container_id FROM ref.display ORDER BY display_id'),canonicalHomes);
+  console.log('Off-list Workshop loading: Mark, manager, manual/HID, stale/no observation, hold, duplicate and master data PASS');
+  await db.exec("ROLLBACK;");
   assert.deepEqual(await required(race),[34]);
   assert.deepEqual(await required(stageOnly,'takedown_catalog_required'),[701,702,703]);
   assert.deepEqual(await required(stageKit,'takedown_catalog_required'),[704]);
