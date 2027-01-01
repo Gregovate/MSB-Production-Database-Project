@@ -2519,3 +2519,42 @@ html[data-theme="dark"] .setup-board205-grid .setup-board205-cell[data-crew-lett
     border-bottom: 1px solid #999;
   }
 }
+
+/* Keep issued work legible at normal zoom; tuck transported units out of the
+   active Captain checklist, without hiding inventory-review status. */
+#td-execution .td-work-unit-list { display:grid; gap:.45rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,25rem),1fr)); }
+#td-execution .td-work-unit { display:flex; align-items:flex-start; flex-wrap:wrap; gap:.4rem; padding:.35rem 0; }
+#td-execution .td-work-unit button { min-height:44px; text-align:left; white-space:normal; }
+#td-execution .td-work-unit span { flex:1 1 11rem; overflow-wrap:anywhere; align-self:center; }
+#td-execution .td-handled-units { margin-top:.6rem; border:1px solid var(--border); border-radius:.45rem; padding:.55rem; }
+#td-execution .td-handled-units > summary { cursor:pointer; font-weight:600; }
+#td-execution .next-print-task { min-height:44px; }
+@media print {
+  body.setup-print-perform-task .td-print-unit-list { padding-left:.18in; margin:.05in 0; }
+  body.setup-print-perform-task .td-print-unit-list > li { margin:.04in 0; }
+  body.setup-print-perform-task .td-print-count-heading { font-weight:600; margin:.03in 0; }
+  body.setup-print-perform-task .td-print-count-row { display:flex; flex-wrap:wrap; gap:.08in .2in; margin:.02in 0; }
+  body.setup-print-perform-task .td-print-count-row span:first-child { min-width:1.2in; }
+}
+
+/* Distinct, writable container checklists. Allow long manifests to flow
+   across print pages while keeping a heading with its next content. */
+@media print {
+  body.setup-print-perform-task .td-print-container {
+    list-style:none; break-inside:auto; padding:.08in 0; margin:.08in 0;
+    border-top:1px solid #777;
+  }
+  body.setup-print-perform-task .td-print-container-heading { break-after:avoid; margin-bottom:.04in; }
+  body.setup-print-perform-task .td-print-count-heading { break-after:avoid; }
+  body.setup-print-perform-task .td-print-check-grid { columns:2; column-gap:.2in; }
+  body.setup-print-perform-task .td-print-check-row {
+    display:flex; align-items:flex-start; gap:.06in; margin:.04in 0; break-inside:avoid;
+  }
+  body.setup-print-perform-task .td-print-box {
+    display:inline-flex; align-items:center; justify-content:center;
+    border:1px solid #222; width:.16in; height:.16in; flex:none;
+  }
+  body.setup-print-perform-task .td-print-container-notes { margin-top:.06in; break-inside:avoid; }
+  body.setup-print-perform-task .td-print-shared-note { margin-top:.04in; font-weight:600; }
+  body.setup-print-perform-task .td-print-work-notes { break-inside:avoid; }
+}

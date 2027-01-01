@@ -735,19 +735,38 @@ class SetupMovementRepository:
                    coalesce((SELECT jsonb_agg(jsonb_build_object('stage_id',g.stage_id,'stage_name',g.stage_name,
                      'display_ids',g.display_ids) ORDER BY g.stage_name,g.stage_id)
                      FROM ops.takedown_pack_groups g WHERE g.container_id=c.container_id),'[]'::jsonb) AS pack_groups,
-                   manifest.expected,coalesce(k.seen,'{}'::integer[]) AS seen,
+                   -- Use the same scheduled assignments/People identity as Perform Work.
+                   -- Shared containers may have more than one responsible Captain.
+                   coalesce((SELECT jsonb_agg(jsonb_build_object('name',a.name,'stage',a.stage)
+                                               ORDER BY a.stage,a.name)
+                             FROM (SELECT DISTINCT
+                                     nullif(btrim(concat_ws(' ',cp.first_name,cp.last_name)),'') AS name,
+                                     st.stage_name AS stage
+                                   FROM ops.takedown_required r
+                                   JOIN ops.takedown_plan p USING(setup_session_id,task_id)
+                                   JOIN ref.takedown_task t USING(task_id)
+                                   JOIN ref.stage st ON st.stage_id=t.stage_id
+                                   LEFT JOIN ref.person cp ON cp.person_id=p.captain_person_id
+                                   WHERE r.setup_session_id=s.setup_session_id AND r.container_id=c.container_id
+                                     AND p.scheduled) a),'[]'::jsonb) AS packing_captains,
+                   manifest.expected,manifest.bulk_items,k.bulk_groups,k.bulk_count_evidence,coalesce(k.seen,'{}'::integer[]) AS seen,
                    CASE WHEN cardinality(manifest.ids)=1 AND
                        ct.container_type_name IN ('Standalone Display','Display Pallet','Display-Pallet')
                         THEN manifest.ids[1] END AS integral_display_id,
                    coalesce(k.holds,'[]'::jsonb) AS holds,coalesce(k.accurate,false) AS accurate,k.issue,
                    (c.container_type_id IS DISTINCT FROM 2 AND cardinality(manifest.ids)>0
-                    AND k.issue IS NULL AND (coalesce(k.state,'NEW') IN ('NEW','OPEN')
+                    AND cardinality(manifest.bulk_ids)=0 AND k.issue IS NULL AND (coalesce(k.state,'NEW') IN ('NEW','OPEN')
                       OR (k.state='CHECKED' AND k.accurate))) AS can_verify,
                    EXISTS (SELECT 1 FROM ops.setup_movement_event e
                      WHERE e.setup_session_id=s.setup_session_id AND e.container_id=c.container_id
                      AND e.event_type='CONTAINER_MOVE'
                      AND e.notes='TAKEDOWN | TRAILER_LOAD | ' || coalesce(k.revision,0)::text ||
                        ' | VERIFIED | ' || array_to_string(manifest.ids,',')) AS verified_load,
+                   EXISTS (SELECT 1 FROM ops.setup_movement_event e
+                     WHERE e.setup_session_id=s.setup_session_id AND e.container_id=c.container_id
+                     AND e.event_type='CONTAINER_MOVE'
+                     AND starts_with(e.notes,'TAKEDOWN | TRAILER_LOAD | ' || coalesce(k.revision,0)::text ||
+                       ' | UNVERIFIED | Inventory review required | ')) AS unverified_load,
                    coalesce(k.state='READY' AND k.accurate AND k.pickup_spot IS NOT NULL,false) AS ready,
                    EXISTS (SELECT 1 FROM ops.setup_movement_event e
                      WHERE e.setup_session_id=s.setup_session_id AND e.container_id=c.container_id
@@ -774,7 +793,11 @@ class SetupMovementRepository:
             CROSS JOIN LATERAL (
                 SELECT coalesce(array_agg(d.display_id::integer ORDER BY d.display_id),'{}'::integer[]) AS ids,
                        coalesce(jsonb_agg(jsonb_build_object('id',d.display_id,'name',d.display_name)
-                                         ORDER BY d.display_id),'[]'::jsonb) AS expected
+                                         ORDER BY d.display_id),'[]'::jsonb) AS expected,
+                       coalesce(jsonb_agg(jsonb_build_object('id',d.display_id,'name',d.display_name,'color',d.color)
+                          ORDER BY d.display_id) FILTER (WHERE NOT d.label_required),'[]'::jsonb) AS bulk_items,
+                       coalesce(array_agg(d.display_id::integer ORDER BY d.display_id)
+                           FILTER (WHERE NOT d.label_required AND c.container_type_id NOT IN (2,8)), '{}'::integer[]) AS bulk_ids
                 FROM ref.display d JOIN ref.display_status st USING(display_status_id)
                 WHERE d.container_id=c.container_id AND upper(st.display_status_name)='ACTIVE'
             ) manifest
@@ -797,6 +820,16 @@ class SetupMovementRepository:
         )
         # A missing record and a conflicting record are different. Only the
         # former can be reconciled by a movement operator without a manager.
+        # Bulk counts remain Captain-owned even when the crew has left.
+        # Physical transport may proceed with an explicit inventory-review
+        # observation. A usable labelled manifest still requires verification;
+        # only an actual Captain inventory exception can declare it unusable.
+        count_evidence = unit.get('bulk_count_evidence') or {}
+        declared_unusable = count_evidence.get('mode') == 'INVENTORY_EXCEPTION'
+        unit['inventory_exception_allowed'] = bool(
+            not unit['dedicated_trailer'] and not unit['ready'] and
+            not unit.get('integral_display_id') and
+            (bool(unit.get('bulk_items')) or not unit.get('expected') or declared_unusable))
         unit['receipt_without_release'] = bool(
             not unit['ready'] and not unit['trailer_loaded'] and not unit['received']
             and unit['state'] in ('NEW', 'OPEN') and not unit['seen']
@@ -848,7 +881,7 @@ class SetupMovementRepository:
             conn.commit()
             return unit
 
-    def receive_workshop(self, year, cid, email, event_id, method, device, revision, home, exception, *, loading=False, verified_ids=None, observed_storage=None):
+    def receive_workshop(self, year, cid, email, event_id, method, device, revision, home, exception, *, loading=False, verified_ids=None, observed_storage=None, unverified_load=False):
         """Serialize double scans across tablets. #88 records location only, never an unload."""
         with self.write_connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
             # A competing scan may affect a different container in the same season.
@@ -877,13 +910,28 @@ class SetupMovementRepository:
                 observed_storage = observed_storage.strip()
                 if observed_storage not in self._storage_locations(cur):
                     raise SetupMovementConflictError("Select a valid active storage location. Rescan to refresh the list.")
+            # Bulk confirmation is an explicit count/whole-group observation,
+            # never a fabricated individual Display scan. An unverified load
+            # records only actual transport and keeps packing review open.
+            if unverified_load:
+                if (not loading or exception or verified_ids is not None
+                        or method not in ('HID_SCAN','CAMERA_SCAN')):
+                    raise SetupMovementConflictError("Invalid physical load confirmation.")
+            if loading and unit['received']:
+                raise SetupMovementConflictError("Already received at Workshop. Check the unit.")
+            if loading and unit['trailer_loaded']:
+                return unit
+            if unverified_load and not unit.get('inventory_exception_allowed', False):
+                raise SetupMovementConflictError("A usable manifest must be verified before loading.")
+            if unverified_load and unit['ready']:
+                raise SetupMovementConflictError("Packing is already released. Rescan for normal loading.")
             integral_id = None
             # The integral object has one physical barcode (the Container).
             # Derive the Display from live canonical type/manifest, not the
             # client's assertion. Make the existing loader observation and
             # physical load one transaction; a failed transfer rolls back both.
             if loading and not unit['ready'] and not unit['received'] and not unit['trailer_loaded'] and (
-                    verified_ids is None and unit.get('single_label_load') and not exception):
+                    verified_ids is None and not unverified_load and unit.get('single_label_load') and not exception):
                 did = integral_id = unit['integral_display_id']
                 if method not in ('HID_SCAN', 'CAMERA_SCAN'):
                     raise SetupMovementConflictError("Scan the physical Container label.")
@@ -906,31 +954,38 @@ class SetupMovementRepository:
             if loading:
                 if unit['received']:
                     raise SetupMovementConflictError("Already received at Workshop. Check the unit.")
-                if (not unit['ready'] and verified_ids is None) or exception:
+                if (not unit['ready'] and verified_ids is None and not unverified_load) or exception:
                     raise SetupMovementConflictError("A current packing release is required for loading.")
                 if unit['trailer_loaded']:
                     return unit
             elif unit['received']:
                 return unit
-            if not loading and not unit['ready'] and not exception and unit.get('single_label_load'):
+            if not loading and not unit['ready'] and not exception and not unit.get('unverified_load') and unit.get('single_label_load'):
                 # An integral object's actual arrival is independently verifiable
                 # by its one label. Never reconstruct a missed trailer load or
                 # create a fictitious Trailer Loading check at the Workshop.
                 if method not in ('HID_SCAN', 'CAMERA_SCAN'):
                     raise SetupMovementConflictError("Scan the physical Container label.")
                 integral_id = unit['integral_display_id']
-            if not loading and not unit['ready'] and not exception and integral_id is None:
+            if not loading and not unit['ready'] and not exception and integral_id is None and not (unit.get('unverified_load') and unit['trailer_loaded']):
                 raise SetupMovementConflictError("Manager review required for missing packing release.")
             # A load is a physical observation, not a trailer departure or inferred receipt.
             if loading:
                 destination = "Return trailer"
                 evidence = "Loaded" if verified_ids is None else "VERIFIED | " + ",".join(map(str,expected))
+                if unverified_load:
+                    import json
+                    captain_count = (unit.get('bulk_count_evidence') or {}).get('counts')
+                    evidence = "UNVERIFIED | Inventory review required | " + (
+                        "Captain counted: " + json.dumps(captain_count,sort_keys=True) if captain_count is not None
+                        else "Captain inventory count pending")
                 note = f"TAKEDOWN | TRAILER_LOAD | {revision} | {evidence}"
             else:
                 destination = observed_storage.strip() if observed_storage is not None else "Workshop receiving"
                 marker = f"TAKEDOWN | WORKSHOP_RECEIPT | {revision} | "
                 note = marker + ("Exception: " + exception if exception else
-                                 f"Received | INTEGRAL | {integral_id}" if integral_id is not None else "Received")
+                                 f"Received | INTEGRAL | {integral_id}" if integral_id is not None else
+                                 "Received | UNVERIFIED_LOAD" if unit.get("unverified_load") else "Received")
                 if observed_storage is not None:
                     note += " | STORAGE"
             cur.execute("""
@@ -947,7 +1002,9 @@ class SetupMovementRepository:
                 raise SetupMovementConflictError("Integral Display identity changed. Rescan the Container.")
             if verified_ids is not None and not (saved['verified_load'] and saved['can_verify']):
                 raise SetupMovementConflictError("Packing changed during verification. Scan again.")
-            if loading and not saved['ready']:
+            if unverified_load and not saved.get('unverified_load'):
+                raise SetupMovementConflictError("Physical load unconfirmed. Scan again.")
+            if loading and not unverified_load and not saved['ready']:
                 raise SetupMovementConflictError("Release changed. Check packing again.")
             if not saved['trailer_loaded' if loading else 'received'] or saved['revision'] != revision or saved['home'] != home:
                 raise SetupMovementConflictError("Transfer changed during save. Scan again.")

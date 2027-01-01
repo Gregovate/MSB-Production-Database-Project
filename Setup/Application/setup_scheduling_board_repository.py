@@ -1646,7 +1646,7 @@ class SetupSchedulingBoardRepository:
                 reports.setdefault(row["task_id"], []).append(dict(row))
             cur.execute("""
                 SELECT r.task_id,r.container_id,k.description,k.kit,k.expected,k.seen,k.holds,k.issue,k.pickup_spot,
-                       k.kit_confirmed,k.state,k.revision,k.accurate,location.recorded_stage_id,
+                       k.kit_confirmed,k.state,k.revision,k.accurate,k.bulk_groups,k.bulk_count_evidence,location.recorded_stage_id,
                        coalesce((SELECT jsonb_agg(jsonb_build_object('stage_id',g.stage_id,
                            'stage_name',g.stage_name,'display_ids',g.display_ids) ORDER BY g.stage_name,g.stage_id)
                          FROM ops.takedown_pack_groups g WHERE g.container_id=r.container_id),'[]'::jsonb) AS pack_groups,
@@ -1662,13 +1662,19 @@ class SetupSchedulingBoardRepository:
                          AND split_part(e.notes,' | ',1)='TAKEDOWN'
                          AND split_part(e.notes,' | ',2)='WORKSHOP_RECEIPT'
                          AND split_part(e.notes,' | ',3)=k.revision::text) AS workshop_received,
+                       EXISTS (SELECT 1 FROM ops.setup_movement_event e
+                         WHERE e.setup_session_id=r.setup_session_id AND e.container_id=r.container_id
+                         AND e.event_type='CONTAINER_MOVE'
+                         AND starts_with(e.notes,'TAKEDOWN | TRAILER_LOAD | ' || k.revision::text ||
+                           ' | UNVERIFIED | Inventory review required | ')) AS unverified_load,
                        ((k.state='READY' AND k.accurate AND k.pickup_spot IS NOT NULL)
                          OR (k.issue IS NULL AND k.holds='[]'::jsonb AND cardinality(k.expected_ids)>0 AND EXISTS (
                            SELECT 1 FROM ops.setup_movement_event e
                            WHERE e.setup_session_id=r.setup_session_id AND e.container_id=r.container_id
                              AND e.event_type='CONTAINER_MOVE'
                              AND e.notes='TAKEDOWN | TRAILER_LOAD | ' || k.revision::text ||
-                               ' | VERIFIED | ' || array_to_string(k.expected_ids,',')))) AS ready,
+                               ' | VERIFIED | ' || array_to_string(k.expected_ids,',')))
+) AS ready,
                        ARRAY(SELECT jsonb_build_object('id',d.display_id,'name',d.display_name,'home',d.container_id)
                          FROM ref.display d WHERE d.display_id=ANY(k.seen) AND NOT d.display_id=ANY(k.expected_ids)) AS unexpected
                 FROM ops.takedown_required r LEFT JOIN ops.takedown_pack_status k USING(setup_session_id,container_id)
@@ -1691,6 +1697,20 @@ class SetupSchedulingBoardRepository:
                 for unit in group:
                     for display in unit.get("expected") or []:
                         display["stages"] = assignments.get(display["id"], [])
+            # Inventory-review observations must remain discoverable even
+            # for unscheduled units and after Workshop receipt.
+            cur.execute("""
+                SELECT DISTINCT ON (e.container_id) e.container_id,c.description,e.occurred_at::text,
+                       split_part(e.notes,' | ',6) AS count_evidence
+                FROM ops.setup_movement_event e JOIN ref.container c USING(container_id)
+                WHERE e.setup_session_id=%s AND e.event_type='CONTAINER_MOVE'
+                  AND split_part(e.notes,' | ',1)='TAKEDOWN'
+                  AND split_part(e.notes,' | ',2)='TRAILER_LOAD'
+                  AND split_part(e.notes,' | ',4)='UNVERIFIED'
+                  AND split_part(e.notes,' | ',5)='Inventory review required'
+                ORDER BY e.container_id,e.setup_movement_event_id DESC
+            """,(sid,))
+            inventory_review = [dict(row) for row in cur.fetchall()]
             # A trailer is discoverable even before any task has been scheduled.
             cur.execute("""
                 SELECT c.container_id,c.description,
@@ -1777,7 +1797,7 @@ class SetupSchedulingBoardRepository:
                 takedown_completion(task)
             return dict(session=session,stages=stages,captains=captains,tasks=tasks,
                         material_catalog_loaded=catalog,material_options=material_options,stage_materials=stage_materials,
-                        setup_tasks=setup_tasks,stage_gaps=stage_gaps,group_trailers=group_trailers,
+                        setup_tasks=setup_tasks,stage_gaps=stage_gaps,group_trailers=group_trailers,inventory_review=inventory_review,
                         staffing=[dict(day=day,shift=shift,captain=key,count=r["headcount"],revision=r["revision"])
                                   for (day,shift,key),r in staffing.items()])
 
@@ -1795,11 +1815,16 @@ class SetupSchedulingBoardRepository:
                 cur.execute("""SELECT 1 FROM ops.setup_session s
                     JOIN ops.setup_movement_event e USING(setup_session_id)
                     WHERE s.season_year=%s AND e.container_id=%s AND e.event_type='CONTAINER_MOVE'
-                    AND starts_with(e.notes,'TAKEDOWN | TRAILER_LOAD | ' || %s::integer::text || ' | VERIFIED | ')
+                    AND split_part(e.notes,' | ',1)='TAKEDOWN'
+                    AND split_part(e.notes,' | ',2)='TRAILER_LOAD'
+                    AND split_part(e.notes,' | ',3)=%s::integer::text
+                    AND split_part(e.notes,' | ',4) IN ('VERIFIED','UNVERIFIED')
                     LIMIT 1""",(year,cid,data.get("check_revision")))
                 if cur.fetchone():
-                    raise SetupSchedulingBoardRepositoryError("Verified on trailer. Refresh before continuing.")
-            if data.get("action") == "REPORT_UNSCHEDULED_NETWORK":
+                    raise SetupSchedulingBoardRepositoryError("Recorded on trailer. Refresh before continuing.")
+            if data.get("action") == "CAPTAIN_COUNT":
+                cur.execute("SELECT ops.takedown_captain_count(%s,%s,%s::jsonb)", (email,year,Json(data)))
+            elif data.get("action") == "REPORT_UNSCHEDULED_NETWORK":
                 cur.execute("SELECT ops.report_takedown_unscheduled_network(%s,%s,%s::jsonb)",
                             (email,year,Json(data)))
             elif data.get("action") == "GROUP_CONFIRM":

@@ -647,7 +647,7 @@ def takedown_field_save():
     data = json_body()
     action = data.get("action")
     if data.get("operation") != "TAKEDOWN" or action not in (
-        "STAFF","REPORT","REPORT_UNSCHEDULED_NETWORK","BEGIN_CHECK","SCAN","GROUP_CONFIRM","KIT","ISSUE","RESOLVE","REMOVE","END_CHECK","READY","REOPEN"
+        "STAFF","REPORT","REPORT_UNSCHEDULED_NETWORK","BEGIN_CHECK","SCAN","GROUP_CONFIRM","CAPTAIN_COUNT","KIT","ISSUE","RESOLVE","REMOVE","END_CHECK","READY","REOPEN"
     ):
         raise SetupCommandError("Choose a Takedown field action")
     _, email, _ = require_manager() if action == "STAFF" else require_reader()
