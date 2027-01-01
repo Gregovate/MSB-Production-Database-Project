@@ -701,6 +701,8 @@ def test_bulk_captain_gate_and_inventory_exception_browser():
         p.click('#movement-scanner-toggle')
         p.click('#choose-mode button[value=load]')
         def scan(code):
+            # The mode dialog closes asynchronously; wait for actual hardware capture readiness.
+            p.wait_for_selector('#movement-scanner-status:has-text("Scanner ready")')
             p.keyboard.type(code)
             p.keyboard.press('Enter')
         scan('CONT:44')
