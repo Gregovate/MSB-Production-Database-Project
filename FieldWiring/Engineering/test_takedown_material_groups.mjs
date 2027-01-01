@@ -123,6 +123,37 @@ try{
 
   await sql('Setup/Database/423_takedown_materials.sql');
   await sql('Setup/Database/423_takedown_group_pack.sql');
+  // #504: reproduce the Production default ACL that stopped PR506, using
+  // the exact release predicates. Do not change global defaults to fix it.
+  await db.exec(`CREATE ROLE directus_app;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA ops GRANT EXECUTE ON FUNCTIONS TO directus_app;
+    CREATE FUNCTION ref.setup_browser_capabilities(text) RETURNS TABLE(can_manage_setup boolean,can_move_setup_assets boolean)
+      LANGUAGE sql AS $$ SELECT $1='manager@example.invalid', $1 IN ('manager@example.invalid','mhayon@sheboyganlights.org') $$;
+    CREATE FUNCTION ops.workshop_acl_existing_fixture() RETURNS integer LANGUAGE sql AS $$ SELECT 1 $$;`);
+  const workshopRelease=JSON.parse(execFileSync(python,['Setup/Acceptance/test_setup_506_release.py'],{encoding:'utf8'}));
+  const workshopPost=workshopRelease.post.replaceAll("pg_get_userbyid(p.proowner)='msbadmin'","pg_get_userbyid(p.proowner)=current_user");
+  const signature='ops.takedown_workshop_pick(text,integer,integer,integer,uuid,text,boolean,text)';
+  const acl=()=>q(`SELECT has_function_privilege('directus_app',$1,'EXECUTE') AS directus,
+    has_function_privilege('fieldwiring_app',$1,'EXECUTE') AS fieldwiring`,[signature]);
+  const defaults=()=>q('SELECT defaclacl::text FROM pg_default_acl ORDER BY oid');
+  const priorDefaults=await defaults();
+  assert.equal((await q('SELECT '+workshopRelease.pre+' AS ok'))[0].ok,true);
+  await db.exec('BEGIN;'+workshopRelease.scripts.replace('FROM PUBLIC, directus_app;', 'FROM PUBLIC;'));
+  assert.deepEqual(await acl(),[{directus:true,fieldwiring:true}]);
+  assert.equal((await q('SELECT '+workshopPost+' AS ok'))[0].ok,false);
+  await db.exec('ROLLBACK;');
+  assert.equal((await q('SELECT '+workshopRelease.pre+' AS ok'))[0].ok,true);
+  await db.exec('BEGIN;'+workshopRelease.scripts);
+  assert.deepEqual(await acl(),[{directus:false,fieldwiring:true}]);
+  assert.equal((await q('SELECT '+workshopPost+' AS ok'))[0].ok,true);
+  assert.deepEqual(await defaults(),priorDefaults);
+  assert.equal((await q("SELECT has_function_privilege('directus_app','ops.workshop_acl_existing_fixture()','EXECUTE') AS ok"))[0].ok,true);
+  // Any other unauthorized grantee must still be rejected by the release gate.
+  await db.exec('GRANT EXECUTE ON FUNCTION '+signature+' TO PUBLIC;');
+  assert.equal((await q('SELECT '+workshopPost+' AS ok'))[0].ok,false);
+  await db.exec('ROLLBACK;');
+  console.log('PR506 ACL failure reproduced; scoped revoke, exact gate and unchanged existing grants PASS');
+
   // Emergency Workshop pick: real database command, no existing material link
   // or location required. Confirmed loading, not an invented home return.
   // Keep the calendar-limited production function deterministic after this season.
@@ -134,8 +165,6 @@ try{
       SELECT CASE $1 WHEN 'mhayon@sheboyganlights.org' THEN '88000000-0000-4000-8000-000000000004'::uuid
       ELSE '88000000-0000-4000-8000-000000000001'::uuid END,
       CASE $1 WHEN 'mhayon@sheboyganlights.org' THEN 4 WHEN 'manager@example.invalid' THEN 1 ELSE 3 END,$1 $$;
-    CREATE FUNCTION ref.setup_browser_capabilities(text) RETURNS TABLE(can_manage_setup boolean)
-      LANGUAGE sql AS $$ SELECT $1='manager@example.invalid' $$;
     INSERT INTO ref.container VALUES(144,1,'HOME144','Off-list fixture'),(145,1,'HOME145','Stale fixture');
     INSERT INTO ops.setup_container_state(setup_session_id,container_id,current_stage_id,movement_status,last_movement_at)
       VALUES(2,145,25,'DELIVERED','2026-11-20 12:00Z');`);

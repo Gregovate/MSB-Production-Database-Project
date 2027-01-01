@@ -736,3 +736,27 @@ The captain's print correction and Workshop override are released together to av
 The new `ops.takedown_workshop_pick` command requires physical confirmation and records exactly one audited PICKED event with the true capture method and WORKSHOP source. It atomically adds only the seasonal transport demand if necessary and updates current movement evidence, even when the prior Setup observation is stale or absent. Existing scheduled single-stop and active manual demand is preserved. Multiple scheduled stops retain later requests; choosing the next stop is a seasonal override. Manager-cancelled demand, protected display/power Holds, existing Takedown packing/movement or conflicting recent evidence and unauthorized accounts remain blocked with an actionable reason. No offline or training override; no broad role or direct table permission granted. The prior migration and commands are retained for rollback.
 
 Disposable acceptance: apply `Setup/Database/423_takedown_workshop_loading.sql` with `Setup/Acceptance/423_workshop_loading_preview.sql` to verify the actual Mark account and read the decision for CONT:144. In the browser scan an eligible off-list unit, cancel, rescan, choose Stage and Add & Pick; verify one In transit row with the correct source, then repeat scan. Test typed identity as well as HID. This must not affect Setup or release a protected hold. Use PR505 maintenance/freeze/snapshot/validation safeguards for the new function-only migration.
+
+### January 1 PR506 release failure and ACL correction
+
+The governed release stopped at `Workshop function validation failed` before
+transaction commit. The new function was absent after rollback. Recovery
+verified the frozen baseline and returned the original V0.3.147 service ONLINE
+at 14:55:37 UTC; all seven writer services healthy, PostgreSQL writable.
+Retain report `PR506-504-20270101T144651Z` and its validated snapshot. The
+original application and physical records remain authoritative; do not restore
+or reapply the unsuccessful release.
+
+The live `\\ddp` result confirms `msbadmin | ops | function |
+directus_app=X/msbadmin`; the disposable browser restore uses `--no-acl`,
+so the earlier clone acceptance did not reproduce this default privilege.
+The fix revokes EXECUTE from PUBLIC and directus_app **only on the new
+Workshop SECURITY DEFINER function**, retaining its fieldwiring_app grant
+and all existing database ACLs and default privileges. Do not loosen the
+release gate. The existing isolated PostgreSQL test now recreates the exact
+Production default privilege, demonstrates the old migration fails the actual
+release predicate, and proves the corrected migration passes while preserving
+an existing function grant and the default ACL. It also retests Mark's off-list
+and manual/HID workflow, protected holds, duplicate rejection, and unchanged
+Display/Container master assignments. The already accepted UI/function body
+and V0.3.149 identity are unchanged; pin the corrected candidate separately.

@@ -45,3 +45,10 @@ def test_function_gate_and_transaction():
     obj.sql=lambda s:'f'
     with pytest.raises(Stop):
         obj.database_gate(True)
+
+
+if __name__ == '__main__':
+    # Exercise the actual deployment predicates in the existing isolated SQL fixture.
+    obj = runner()
+    print(json.dumps(dict(pre=obj.database_conditions(False),
+                          post=obj.database_conditions(True), scripts=obj.scripts())))

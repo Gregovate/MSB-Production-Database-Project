@@ -105,6 +105,9 @@ BEGIN
     RETURN jsonb_build_object('setup_movement_event_id',picked_id,'asset_type','CONTAINER',
         'asset_id',p_cid,'movement_action','PICKED','movement_status','PICKED');
 END $picker$;
-REVOKE ALL ON FUNCTION ops.takedown_workshop_pick(text,integer,integer,integer,uuid,text,boolean,text) FROM PUBLIC;
+-- Production's msbadmin/ops default ACL also grants EXECUTE to directus_app.
+-- Override it ONLY for this SECURITY DEFINER command; keep schema defaults and
+-- all pre-existing Directus privileges untouched.
+REVOKE ALL ON FUNCTION ops.takedown_workshop_pick(text,integer,integer,integer,uuid,text,boolean,text) FROM PUBLIC, directus_app;
 GRANT EXECUTE ON FUNCTION ops.takedown_workshop_pick(text,integer,integer,integer,uuid,text,boolean,text) TO fieldwiring_app;
 COMMIT;
