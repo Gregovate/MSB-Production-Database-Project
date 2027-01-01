@@ -735,6 +735,20 @@ class SetupMovementRepository:
                    coalesce((SELECT jsonb_agg(jsonb_build_object('stage_id',g.stage_id,'stage_name',g.stage_name,
                      'display_ids',g.display_ids) ORDER BY g.stage_name,g.stage_id)
                      FROM ops.takedown_pack_groups g WHERE g.container_id=c.container_id),'[]'::jsonb) AS pack_groups,
+                   -- Use the same scheduled assignments/People identity as Perform Work.
+                   -- Shared containers may have more than one responsible Captain.
+                   coalesce((SELECT jsonb_agg(jsonb_build_object('name',a.name,'stage',a.stage)
+                                               ORDER BY a.stage,a.name)
+                             FROM (SELECT DISTINCT
+                                     nullif(btrim(concat_ws(' ',cp.first_name,cp.last_name)),'') AS name,
+                                     st.stage_name AS stage
+                                   FROM ops.takedown_required r
+                                   JOIN ops.takedown_plan p USING(setup_session_id,task_id)
+                                   JOIN ref.takedown_task t USING(task_id)
+                                   JOIN ref.stage st ON st.stage_id=t.stage_id
+                                   LEFT JOIN ref.person cp ON cp.person_id=p.captain_person_id
+                                   WHERE r.setup_session_id=s.setup_session_id AND r.container_id=c.container_id
+                                     AND p.scheduled) a),'[]'::jsonb) AS packing_captains,
                    manifest.expected,manifest.bulk_items,k.bulk_groups,k.bulk_count_evidence,coalesce(k.seen,'{}'::integer[]) AS seen,
                    CASE WHEN cardinality(manifest.ids)=1 AND
                        ct.container_type_name IN ('Standalone Display','Display Pallet','Display-Pallet')
@@ -806,18 +820,16 @@ class SetupMovementRepository:
         )
         # A missing record and a conflicting record are different. Only the
         # former can be reconciled by a movement operator without a manager.
-        # Bulk verification belongs solely to the assigned Captain. The
-        # movement operator may record a review-only transfer after the
-        # Captain has counted an unusable or discrepant bulk manifest.
+        # Bulk counts remain Captain-owned even when the crew has left.
+        # Physical transport may proceed with an explicit inventory-review
+        # observation. A usable labelled manifest still requires verification;
+        # only an actual Captain inventory exception can declare it unusable.
         count_evidence = unit.get('bulk_count_evidence') or {}
-        groups = unit.get('bulk_groups') or []
-        expected_counts = {g['color']:g['quantity'] for g in groups}
-        count_exception = (count_evidence.get('mode') == 'INVENTORY_EXCEPTION' or
-            (count_evidence.get('mode') == 'BULK' and count_evidence.get('manifest') == groups
-             and count_evidence.get('counts') != expected_counts))
+        declared_unusable = count_evidence.get('mode') == 'INVENTORY_EXCEPTION'
         unit['inventory_exception_allowed'] = bool(
             not unit['dedicated_trailer'] and not unit['ready'] and
-            (not unit.get('bulk_items') or count_exception))
+            not unit.get('integral_display_id') and
+            (bool(unit.get('bulk_items')) or not unit.get('expected') or declared_unusable))
         unit['receipt_without_release'] = bool(
             not unit['ready'] and not unit['trailer_loaded'] and not unit['received']
             and unit['state'] in ('NEW', 'OPEN') and not unit['seen']
@@ -909,8 +921,8 @@ class SetupMovementRepository:
                 raise SetupMovementConflictError("Already received at Workshop. Check the unit.")
             if loading and unit['trailer_loaded']:
                 return unit
-            if unverified_load and not unit.get('inventory_exception_allowed', not unit['ready']):
-                raise SetupMovementConflictError("Assigned Captain must count and release this bulk container before loading.")
+            if unverified_load and not unit.get('inventory_exception_allowed', False):
+                raise SetupMovementConflictError("A usable manifest must be verified before loading.")
             if unverified_load and unit['ready']:
                 raise SetupMovementConflictError("Packing is already released. Rescan for normal loading.")
             integral_id = None
