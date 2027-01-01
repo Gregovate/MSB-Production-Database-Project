@@ -21,11 +21,14 @@ def workshop(monkeypatch):
     calls = []
     access = dict(can_move_setup_assets=True, authenticated_email=EMAIL)
 
-    def scan(email, year, cid, stage=None, event=None, device=None, *, verify=False):
-        calls.append((email, year, cid, stage, event, device))
+    def scan(email, year, cid, stage=None, event=None, device=None, *, verify=False, method="HID_SCAN"):
+        calls.append((email, year, cid, stage, event, device, method))
         if event:
             return dict(asset_type='CONTAINER', asset_id=cid, movement_action='PICKED',
                         setup_movement_event_id=7)
+        if cid == 144:
+            return dict(container_id=cid, description='Unlinked fixture', unlinked=True, stages=[
+                dict(stage_id=i,stage_name=f'Stage {i}') for i in range(1,9)])
         if verify:
             return dict(container_id=cid, description='Panels', verify_workshop=True,
                         stages=[dict(stage_id=2, stage_name='Entrance')])
@@ -41,9 +44,9 @@ def workshop(monkeypatch):
 
 def test_scoped_command(workshop):
     client, calls, access = workshop
-    body = dict(operation='TAKEDOWN', season_year=2026, stage_id=42, device_id='tablet',
+    body = dict(confirm_workshop=True, operation='TAKEDOWN', season_year=2026, stage_id=42, device_id='tablet',
                 client_event_id=str(uuid4()), capture_method='HID_SCAN', captured_operator_email=EMAIL)
-    for change in [dict(operation='SETUP'), dict(stage_id=True), dict(capture_method='MANUAL_ENTRY'),
+    for change in [dict(confirm_workshop=False), dict(operation='SETUP'), dict(stage_id=True), dict(capture_method='TOUCH_SELECT'),
                    dict(captured_operator_email='other@example.invalid'), dict(manager=True)]:
         assert client.post(URL, headers=HEADERS, json={**body, **change}).status_code == 403
     access['can_move_setup_assets'] = False
@@ -70,9 +73,10 @@ def test_workshop_hid(workshop):
                 res = (client.post(target, headers=HEADERS, json=r.request.post_data_json)
                        if r.request.method == 'POST' else client.get(target + '&season_year=2026'))
                 return r.fulfill(status=res.status_code, json=res.json)
-            if name == '68':
-                res = (client.post(URL, headers=HEADERS, json=r.request.post_data_json)
-                       if r.request.method == 'POST' else client.get(URL + '?season_year=2026'))
+            if name in ('68','144'):
+                target = URL.rsplit('/',1)[0]+'/'+name
+                res = (client.post(target, headers=HEADERS, json=r.request.post_data_json)
+                       if r.request.method == 'POST' else client.get(target + '?season_year=2026'))
                 return r.fulfill(status=res.status_code, json=res.json)
             if name == 'access':
                 return r.fulfill(json=dict(access=dict(can_move_setup_assets=True, authenticated_email=EMAIL)))
@@ -160,4 +164,14 @@ def test_workshop_hid(workshop):
         page.keyboard.press('Enter')
         page.get_by_text('Already in transit', exact=False).first.wait_for()
         assert len(calls) == 6
+        # Screenshot reproduction: enter an off-list C144 in the visible scanner
+        # field, then confirm; preserve manual provenance instead of faking HID.
+        page.fill('#movement-manual-input','CONT:144')
+        page.click('#movement-manual-go')
+        page.get_by_text('Add C144 to the Pick List?').wait_for()
+        page.select_option('dialog select','2')
+        page.click('dialog button:text("Add & Pick")')
+        page.get_by_text('Added and picked', exact=False).first.wait_for()
+        assert calls[-1][:4] == (EMAIL,2026,144,2)
+        assert calls[-1][-1] == 'MANUAL_ENTRY'
         browser.close()

@@ -184,7 +184,7 @@ def test_board_browser():
             return r.fulfill(json={"board":board()})
         if r.request.method != "GET":
             return r.abort()
-        return r.fulfill(json=dict(version="V0.3.148-takedown-printing",access=dict(can_read_setup=True,
+        return r.fulfill(json=dict(version="V0.3.149-takedown-workshop",access=dict(can_read_setup=True,
             can_manage_setup=True,captain_person_id=4,authenticated_email="one@example.invalid"),seasons=[session],tasks=[],stages=[stage],
             board=dict(session=session,crews=[],tasks=[],work_days=[],dependencies=[],assignments=[],captain_candidates=[])))
     with pw.sync_playwright() as engine:
@@ -620,7 +620,7 @@ def test_catalog_responsive_with_long_inherited_material_lists():
             return r.fulfill(json={'board':board})
         if path in ('resources', 'resource-catalog'):
             return r.fulfill(json={'resources':[]})
-        return r.fulfill(json=dict(version='V0.3.148-takedown-printing', access=dict(can_read_setup=True,
+        return r.fulfill(json=dict(version='V0.3.149-takedown-workshop', access=dict(can_read_setup=True,
             can_manage_setup=True, captain_person_id=4, authenticated_email='one@example.invalid'), seasons=[session],
             tasks=[], stages=[stage], board=dict(session=session, crews=[], tasks=[], work_days=[], dependencies=[],
             assignments=[], captain_candidates=[])))
@@ -693,6 +693,8 @@ def test_takedown_prints_real_filtered_schedule_and_task_cover(tmp_path):
     pw = pytest.importorskip("playwright.sync_api")
     pdftotext = shutil.which("pdftotext")
     if not pdftotext:
+        if os.getenv("MSB_TEST_CHROMIUM"):
+            pytest.fail("Browser acceptance requires pdftotext (poppler-utils)")
         pytest.skip("Poppler required for verifying actual print output")
     session = dict(season_year=2026, setup_session_id=11, active_flag=True, session_status="PLANNING")
     stage = dict(stage_id=4, source_count=3, stage_name="04-Food Collection-FC", stage_key="FC")
@@ -734,7 +736,7 @@ def test_takedown_prints_real_filtered_schedule_and_task_cover(tmp_path):
             return r.abort()
         if path == "takedown":
             return r.fulfill(json={"board":board})
-        return r.fulfill(json=dict(version="V0.3.148-takedown-printing",
+        return r.fulfill(json=dict(version="V0.3.149-takedown-workshop",
             access=dict(can_read_setup=True,can_manage_setup=True,captain_person_id=4,
                         authenticated_email="captain@example.invalid"),
             seasons=[session],tasks=[],stages=[stage],

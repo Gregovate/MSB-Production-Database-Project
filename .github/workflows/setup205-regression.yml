@@ -95,7 +95,10 @@ jobs:
       - name: Execute Takedown Catalog viewport and controls regression
         run: |
           # Reuse the Chromium already installed by the existing browser job.
+          # PDF text extraction is required to prove the printed pages contain the tasks.
+          sudo apt-get install -y poppler-utils
+          command -v pdftotext
           python -m pip install playwright==1.66.1
           export MSB_TEST_CHROMIUM="$(node -p "require('./FieldWiring/Engineering/node_modules/playwright').chromium.executablePath()")"
           test -x "$MSB_TEST_CHROMIUM"
-          python -m pytest -q -p no:cacheprovider Setup/Application/test_423_takedown_board.py Setup/Application/test_504_material_group_controls.py Setup/Application/test_423_workshop_receiving.py
+          python -m pytest -q -p no:cacheprovider Setup/Application/test_423_takedown_board.py Setup/Application/test_504_material_group_controls.py Setup/Application/test_423_workshop_receiving.py Setup/Application/test_423_scan_pick.py

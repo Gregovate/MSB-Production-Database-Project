@@ -352,7 +352,8 @@
       line('h2',offer.verify_workshop ? code+' · Scheduled · Verify location' : 'Add '+code+' to the Pick List?');
       line('p',offer.description);
       if (offer.verify_workshop) line('p','Is this unit physically at the Workshop and being loaded now? The previous location is from Setup. This records the pick and keeps the scheduled destination.');
-      else line('p','Confirm only if you are loading this unit for the park now. This records the pick.');
+      else line('p','Confirm only if you are physically loading this unit at the Workshop for the park now. This records the pick.');
+      if (offer.unlinked) line('p','No Stage is assigned to this pick. Choose its destination below.');
       function button(label, id) {
         const b = line('button',label);
         b.type = 'button';
@@ -360,7 +361,18 @@
         b.onclick = () => { choice = id; dialog.close(); };
         return b;
       }
-      for (const stage of offer.stages) button((offer.verify_workshop ? 'Confirm Workshop & Pick · ' : 'Add & Pick · ') + stage.stage_name,stage.stage_id);
+      if (offer.stages.length > 6) {
+        const select = line('select','');
+        select.style.cssText='width:100%;min-height:48px;font-size:18px';
+        select.append(new Option('Choose destination Stage',''));
+        for (const stage of offer.stages) select.append(new Option(stage.stage_name,stage.stage_id));
+        const confirm = button('Add & Pick',null);
+        confirm.disabled = true;
+        select.onchange=()=>{confirm.disabled=!select.value;};
+        confirm.onclick=()=>{if (select.value) {choice=Number(select.value);dialog.close();}};
+      } else {
+        for (const stage of offer.stages) button((offer.verify_workshop ? 'Confirm Workshop & Pick · ' : 'Add & Pick · ') + stage.stage_name,stage.stage_id);
+      }
       const cancel = button('Cancel',null);
       cancel.autofocus = true;
       dialog.onclose = () => { dialog.remove(); resolve(choice); };
@@ -376,9 +388,9 @@
     const verify = unit()?.route === 'VERIFY';
     const eligible = () => active && !atWest && !trainingMode && navigator.onLine &&
       scanPoint.value === 'WORKSHOP' && seasonSelect.value === '2026' && bridge()?.takedown &&
-      method === 'HID_SCAN' && identity.asset_type === 'CONTAINER' &&
+      ['HID_SCAN','MANUAL_ENTRY'].includes(method) && identity.asset_type === 'CONTAINER' &&
       !queuedPickKeys.has(assetKey('CONTAINER',id)) &&
-      (verify ? unit()?.route === 'VERIFY' : !unit());
+      (verify ? unit()?.route === 'VERIFY' : !unit() || unit()?.route === 'SHARED');
     if (!eligible()) return false;
     if (scanOfferPending) return true;
     scanOfferPending = true;
@@ -387,9 +399,12 @@
     try {
       const command = movementPayload(identity,method);
       const preview = await fetch(url+(verify?'&':'?')+'season_year=2026',{cache:'no-store'});
-      if (!preview.ok) throw new Error();
-      const {offer} = await preview.json();
-      if (!offer || Boolean(offer.verify_workshop) !== verify || offer.container_id !== id || !offer.stages?.length || !eligible()) return false;
+      const {offer,error} = await preview.json();
+      if (!preview.ok) throw new Error(error || 'Workshop permission could not be checked');
+      if (offer?.blocked_reason) {setFeedback('blocked',identity.identity+' · '+offer.blocked_reason);return true;}
+      if (!offer || Boolean(offer.verify_workshop) !== verify || offer.container_id !== id || !offer.stages?.length || !eligible()) {
+        setFeedback('warning',identity.identity+' · No Workshop offer returned · refresh or ask a manager');return true;
+      }
       const stage_id = await chooseScanPick(offer);
       if (!stage_id || !eligible()) {
         setFeedback('ready',identity.identity+' · Cancelled · scan next');
@@ -399,7 +414,7 @@
       submitted = true;
       const response = await fetch(url,{method:'POST',cache:'no-store',
         headers:{'Content-Type':'application/json','X-MSB-Setup-Command':'1'},
-        body:JSON.stringify({...(verify?{confirm_workshop:true}:{}),operation:'TAKEDOWN',stage_id,client_event_id,device_id,
+        body:JSON.stringify({confirm_workshop:true,operation:'TAKEDOWN',stage_id,client_event_id,device_id,
           captured_operator_email,capture_method,season_year})});
       const {movement} = await response.json();
       if (!response.ok || !movement?.setup_movement_event_id || movement.asset_id !== id ||
@@ -408,7 +423,7 @@
       await bridge().reload().catch(() => setFeedback('warning',identity.identity+' · Picked · refresh list'));
     } catch (error) {
       setFeedback('warning',identity.identity + (submitted ? ' · Pick unconfirmed · refresh before retrying' :
-        ' · Unable to check Workshop permission · ask a manager'));
+        ' · '+(error.message || 'Unable to check Workshop permission')));
     } finally {
       scanOfferPending = false;
     }
