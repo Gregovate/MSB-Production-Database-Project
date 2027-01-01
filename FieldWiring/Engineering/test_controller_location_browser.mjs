@@ -8,6 +8,8 @@ const server=createServer(async(req,res)=>{
  const u=new URL(req.url,'http://localhost');
  res.setHeader('Cache-Control','no-store');
  const json=x=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(x));};
+ // Record Location now requires the verified active show session before opening scanner mode.
+ if(u.pathname.endsWith('/api/setup/seasons'))return json({seasons:[{season_year:2026,active_flag:true,setup_session_id:2,session_status:'PLANNING'}]});
  if(u.pathname.endsWith('/api/setup/access'))return json({access:{can_move_setup_assets:true,authenticated_email:'fixture@example.org'}});
  if(u.pathname.endsWith('/api/setup/locate/references'))return json({format_version:1,data_mode:'postgres',waypoints:[]});
  if(u.pathname.endsWith('/api/setup/movements/state'))return json({state:{asset_type:'CONTROLLER',asset_id:1001,label:'Controller 1001',movement_status:null}});
@@ -32,7 +34,7 @@ try{
  await page.locator('#movement-location-note').fill('Park arrival');
  await page.locator('#movement-record-here').click();
  await page.waitForFunction(()=>document.querySelector('#movement-feedback').textContent.includes('RECORDED'));
- assert.equal(writes.length,1);assert.equal(writes[0].asset_type,'CONTROLLER');assert.equal(writes[0].movement_action,'CONTROLLER_MOVE');
+ assert.equal(writes.length,1);assert.equal(writes[0].season_year,2026);assert.equal(writes[0].asset_type,'CONTROLLER');assert.equal(writes[0].movement_action,'CONTROLLER_MOVE');
  assert.equal(writes[0].reconciliation,undefined);
  await page.locator('#movement-manual-input').fill('https://my.sheboyganlights.org/scan/CTRL/1001');
  await page.locator('#movement-manual-go').click();
@@ -44,7 +46,7 @@ try{
  assert.equal(writes.length,1);
  await ctx.setOffline(false);
  await page.waitForFunction(()=>document.querySelector('#movement-queue').textContent.includes('0'));
- assert.equal(writes.length,2);assert.equal(writes[1].offline_captured,true);assert.equal(writes[1].asset_type,'CONTROLLER');
+ assert.equal(writes.length,2);assert.equal(writes[1].season_year,2026);assert.equal(writes[1].offline_captured,true);assert.equal(writes[1].asset_type,'CONTROLLER');
  await page.goto(base+'?asset=CTRL:1001&season_year=2026&training=1');
  // Choose once per session. The next QR must work without another mode prompt.
  await page.locator('#choose-mode button[value="normal"]').click();
