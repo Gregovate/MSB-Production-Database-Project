@@ -9,7 +9,12 @@ JOIN ref.container c USING(container_id)
 WHERE upper(st.display_status_name)='ACTIVE' AND NOT d.label_required
   AND c.container_type_id NOT IN (2,8)
 GROUP BY d.container_id,coalesce(nullif(btrim(d.color),''),'Unspecified');
-REVOKE ALL ON ops.takedown_bulk_groups FROM PUBLIC, directus_app;
+REVOKE ALL ON ops.takedown_bulk_groups FROM PUBLIC;
+DO $acl$ BEGIN
+ IF EXISTS(SELECT FROM pg_roles WHERE rolname='directus_app') THEN
+  REVOKE ALL ON ops.takedown_bulk_groups FROM directus_app;
+ END IF;
+END $acl$;
 GRANT SELECT ON ops.takedown_bulk_groups TO fieldwiring_app;
 
 CREATE OR REPLACE VIEW ops.takedown_pack_status AS
@@ -34,8 +39,9 @@ SELECT u.setup_session_id,c.container_id,c.description,c.container_type_id=2 AS 
   AND (evidence.note IS NULL OR evidence.note->>'mode' IS DISTINCT FROM 'INVENTORY_EXCEPTION')
   AND jsonb_array_length(h.holds)=0
   AND (CASE WHEN bulk.manifest='[]'::jsonb THEN k.seen @> e.ids
-       ELSE k.seen @> bulk.label_ids AND evidence.note->>'mode'='BULK'
-        AND evidence.note->'manifest'=bulk.manifest AND evidence.note->'counts'=bulk.expected_counts END)
+       ELSE (k.seen @> bulk.label_ids AND evidence.note->>'mode'='BULK'
+        AND evidence.note->'manifest'=bulk.manifest AND evidence.note->'counts'=bulk.expected_counts)
+       OR (evidence.note IS NULL AND k.state IN ('CHECKED','READY') AND k.seen @> e.ids) END)
   END,false) AS accurate,h.holds,
  bulk.manifest AS bulk_groups,evidence.note AS bulk_count_evidence
 FROM units u JOIN ref.container c USING(container_id)
@@ -140,6 +146,23 @@ BEGIN
  INSERT INTO ops.takedown_check_event
  VALUES(sid,cid,k.revision+1,tid,'BULK_COUNT',NULL,evidence::text,a.person_id,a.display_name,clock_timestamp());
 END $count$;
-REVOKE ALL ON FUNCTION ops.takedown_captain_count(text,integer,jsonb) FROM PUBLIC, directus_app;
+REVOKE ALL ON FUNCTION ops.takedown_captain_count(text,integer,jsonb) FROM PUBLIC;
+DO $acl$ BEGIN
+ IF EXISTS(SELECT FROM pg_roles WHERE rolname='directus_app') THEN
+  REVOKE ALL ON FUNCTION ops.takedown_captain_count(text,integer,jsonb) FROM directus_app;
+ END IF;
+END $acl$;
 GRANT EXECUTE ON FUNCTION ops.takedown_captain_count(text,integer,jsonb) TO fieldwiring_app;
+DO $validate$ BEGIN
+ IF NOT has_function_privilege('fieldwiring_app','ops.takedown_captain_count(text,integer,jsonb)','EXECUTE')
+    OR NOT has_table_privilege('fieldwiring_app','ops.takedown_bulk_groups','SELECT')
+    OR EXISTS(SELECT FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) a
+              WHERE p.oid='ops.takedown_captain_count(text,integer,jsonb)'::regprocedure
+              AND a.grantee=0 AND a.privilege_type='EXECUTE')
+ THEN RAISE EXCEPTION 'Captain count command boundary validation failed'; END IF;
+ IF EXISTS(SELECT FROM pg_roles WHERE rolname='directus_app') THEN
+  IF has_function_privilege('directus_app','ops.takedown_captain_count(text,integer,jsonb)','EXECUTE')
+  THEN RAISE EXCEPTION 'Directus must not execute the Captain count command'; END IF;
+ END IF;
+END $validate$;
 COMMIT;

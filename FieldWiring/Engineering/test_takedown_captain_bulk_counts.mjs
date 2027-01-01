@@ -41,6 +41,9 @@ const count=async(email,cid,rev,counts,mode='BULK')=>db.query(
 const status=async cid=>(await db.query('SELECT * FROM ops.takedown_pack_status WHERE container_id=$1',[cid])).rows[0];
 assert.equal((await status(14)).accurate,true);
 assert.equal((await status(44)).accurate,false);
+await db.exec("UPDATE ops.takedown_check SET seen=ARRAY[1,2,3],state='READY' WHERE container_id=44");
+assert.equal((await status(44)).accurate,true); // preserve previously verified release
+await db.exec("UPDATE ops.takedown_check SET seen=ARRAY[3],state='OPEN' WHERE container_id=44");
 await assert.rejects(count('loader@example.org',44,1,{Red:1,Green:1}),/assigned Captain/i);
 await count('captain@example.org',44,1,{Red:0,Green:1});
 assert.equal((await status(44)).accurate,false);
