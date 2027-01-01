@@ -9,17 +9,19 @@ import setup_maintenance_deploy as orchestrator
 from setup_maintenance_deploy import require, SETUP, PYTHON
 from setup_503_release import TakedownRelease, PICKER
 
-CANDIDATE = '4f1dd87aca0f0a9b8eaf5b225b992af2af2e7045'
-TREE = '77ed62a659d35f4b14343749f2f46194791dfa26'
+CANDIDATE = '66af067dc7af19f582fd02443937d01740cacb48'
+TREE = '028a43498af7ab2fa55bbec10afbdba4083f76a8'
 OLD = '07a1c519d65007eb0c30a9a2f1a5cfcafdfb640f'
 SHARED = 'b463f10d852d30b24aacf8e9657622ef93ed08de'
-VERSION = 'V0.3.153-storage-rack-selector'
+VERSION = 'V0.3.154-active-scan-season'
 OLD_VERSION = 'V0.3.150-workshop-destination'
 MIGRATION = 'Setup/Database/423_takedown_storage_location_read.sql'
 MANIFEST = dict(profile='509-storage',release_tag='PR509-504',candidate=CANDIDATE,
                 target=CANDIDATE,tree=TREE,old_setup=OLD,shared=SHARED,
                 version=VERSION,old_version=OLD_VERSION,migrations=[MIGRATION])
-TESTS = ('Setup/Application/test_423_workshop_receiving.py',
+TESTS = ('Setup/Application/test_423_record_location_season.py',
+         'Setup/Application/test_423_park_staging.py',
+         'Setup/Application/test_423_workshop_receiving.py',
          'Setup/Application/test_423_scan_pick.py',
          'Setup/Application/test_setup_88_pick_mode_contract.py',
          'Setup/Application/test_setup_dirty_edit_guard_contract.py',
