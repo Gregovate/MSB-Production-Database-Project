@@ -19,6 +19,7 @@ from setup_api import (
 )
 from setup_material_readiness_repository import SetupMaterialReadinessRepository
 from setup_movement_repository import (
+    MISSED_RECEIPT,
     SetupMovementConflictError,
     SetupMovementRepository,
     SetupMovementRepositoryError,
@@ -606,6 +607,12 @@ def api_workshop_receiving(cid, loading=False):
         data = json_body()
         keys = {"season_year","client_event_id","capture_method","device_id","revision","home","exception"}
         verified_ids = None
+        observed_storage = None
+        if not loading and "observed_storage" in data:
+            keys.add("observed_storage")
+            observed_storage = data["observed_storage"]
+            if not isinstance(observed_storage, str) or not observed_storage.strip() or len(observed_storage)>120:
+                raise SetupCommandError("Enter the actual storage location.")
         if loading and "verified_display_ids" in data:
             keys.add("verified_display_ids")
             verified_ids = data["verified_display_ids"]
@@ -620,13 +627,15 @@ def api_workshop_receiving(cid, loading=False):
         exception = data["exception"].strip()
         if loading and exception:
             raise SetupCommandError("Trailer loading requires a packing release.")
-        if exception and (not manager or len(exception) > 250 or len(exception) < 5):
+        if observed_storage is not None and exception != MISSED_RECEIPT:
+            raise SetupCommandError("Storage confirmation requires a missed-receipt check.")
+        if exception and exception != MISSED_RECEIPT and (not manager or len(exception) > 250 or len(exception) < 5):
             raise SetupCommandError("Manager exception requires a reason (5–250 characters).")
         unit = repo().receive_workshop(
             positive_int(data["season_year"],"season_year"), cid, email,
             required_uuid(data["client_event_id"],"client_event_id"), data["capture_method"],
             optional_text(data["device_id"]), data["revision"], data["home"], exception, loading=loading,
-            verified_ids=verified_ids)
+            verified_ids=verified_ids, observed_storage=observed_storage)
     else:
         unit = repo().receiving_unit(positive_int(request.args.get("season_year"),"season_year"), cid)
     response = jsonify(unit=unit, manager=manager)

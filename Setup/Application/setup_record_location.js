@@ -1581,9 +1581,13 @@
             return;
           }
           const status = duplicate ? 'Already received' : 'Received at Workshop';
+          const storage = saved.receipt_storage;
+          const observation = storage ? '<div>Actual storage · ' + esc(storage) + '</div>' +
+            '<div>' + (storage === saved.home ? 'Home confirmed' : 'Different from Home · review master assignment') +
+            ' · Packing not verified</div>' : '';
           output.innerHTML = '<div>' + esc(code(id)) + ' · ' + esc(saved.description) + '</div>' +
             '<strong>' + (saved.home ? 'Home · ' + esc(saved.home) : 'Home missing · ask Manager') +
-            '</strong><div>' + status + ' · scan next</div>';
+            '</strong>' + observation + '<div>' + status + ' · scan next</div>';
           session.message = code(id) + ' · ' + status + ' · scan next';
           tool.close();
         };
@@ -1607,7 +1611,7 @@
         } else if (unit.received) return showHome(unit, true);
         fields.textContent = loading ? 'Recording trailer load…' : 'Recording Workshop arrival…';
         const eventId = uuid();
-        const receive = async (exception, verified_display_ids) => {
+        const receive = async (exception, verified_display_ids, observed_storage) => {
           if (session.busy || !current()) return;
           session.busy = close.disabled = true;
           try {
@@ -1615,7 +1619,7 @@
             const result = await apiJson(endpoint, {
               method:'POST', headers:{'Content-Type':'application/json','X-MSB-Setup-Command':'1'},
               body:JSON.stringify({season_year:year, client_event_id:eventId, capture_method:captureMethod,
-                device_id:deviceId(), revision:unit.revision, home:unit.home, exception, verified_display_ids})
+                device_id:deviceId(), revision:unit.revision, home:unit.home, exception, verified_display_ids, observed_storage})
             });
             if (!result.unit?.[loading ? 'trailer_loaded' : 'received'] || result.unit.container_id !== id) throw new Error('Transfer unconfirmed. Rescan.');
             showHome(result.unit, false);
@@ -1627,6 +1631,16 @@
           }
         };
         if (unit.ready && !dedicated) return await receive('');
+        if (unit.single_label_load && !dedicated) {
+          // The Container label is also the label of this integral Display.
+          // Verify the one active Display at the actual load or receipt;
+          // a Workshop receipt does not imply an earlier trailer load.
+          return await receive('');
+        }
+        if (loading && unit.integral_display_id && !dedicated) {
+          fields.textContent = 'This Container is the Display. Packing conflict or issue must be resolved before loading.';
+          return;
+        }
         if (loading) {
           fields.innerHTML = dedicated ? '<p>Check material placed on this trailer. No return-trailer movement is recorded.</p>' : packingNotice(unit.packing) + 'Hold for packing release. ';
           if (!unit.can_verify || !unit.expected?.length) {
@@ -1786,6 +1800,27 @@
           };
           if(dedicated)startVerification();
           else get('[data-verify]').onclick=startVerification;
+          return;
+        }
+        // Physical reconciliation when earlier Takedown scans never occurred.
+        // Require a deliberate storage observation; do not pre-confirm Home.
+        if (unit.receipt_without_release) {
+          const missed = 'Packing release not recorded; physical receipt confirmed';
+          fields.innerHTML = '<p>Earlier packing release not recorded. Confirm where this unit actually is. ' +
+            'Contents will remain unverified.</p><strong>Assigned Home · ' + esc(unit.home || 'Not assigned') +
+            '</strong><p>If already in storage, enter the actual rack or storage location (no rack barcode required).</p>' +
+            '<label>Actual storage location <input data-actual-storage maxlength="120" autocomplete="off" autocapitalize="characters"></label>' +
+            (unit.home ? '<button type="button" data-at-home>Confirm physically at Home · ' + esc(unit.home) + '</button>' : '') +
+            '<button type="button" class="primary" data-store>Record actual storage location</button>' +
+            '<button type="button" data-arrival>At Workshop, not yet put away</button>';
+          const atHome = get('[data-at-home]');
+          if (atHome) atHome.onclick = () => void receive(missed, undefined, unit.home);
+          get('[data-store]').onclick = () => {
+            const actual = get('[data-actual-storage]').value.trim().toUpperCase();
+            if (!actual) { error.textContent = 'Enter the actual rack or storage location.'; return; }
+            void receive(missed, undefined, actual);
+          };
+          get('[data-arrival]').onclick = () => void receive(missed);
           return;
         }
         // Only exceptions require a decision. Never fabricate a packing release.
