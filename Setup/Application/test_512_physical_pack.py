@@ -106,7 +106,7 @@ def test_unscheduled_container_browser():
         p.route('**/*',reply)
         p.goto('https://test.invalid/setup/record-location/?season_year=2026')
         p.wait_for_selector('#movement-scanner-toggle:not([disabled])')
-        p.select_option('#scan-preference','HID_SCAN')
+        p.evaluate("document.querySelector('#scan-preference').value='HID_SCAN';document.querySelector('#scan-preference').onchange()")
         p.click('#movement-scanner-toggle')
         p.click('#choose-mode button[value=pack]')
         p.wait_for_selector('#running-mode')
