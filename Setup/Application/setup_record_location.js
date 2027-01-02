@@ -533,7 +533,6 @@
 
   // #512: preference is explicit, not Bluetooth pairing detection.
   const preference=el('scan-preference');
-  preference.value=localStorage.getItem(INPUT_PREFERENCE_KEY)==='HID_SCAN'?'HID_SCAN':'CAMERA_SCAN';
   function showInputPreference() {
     const hid=preference.value==='HID_SCAN';
     scannerToggle.classList.toggle('primary',hid);
@@ -541,8 +540,11 @@
     const first=hid?scannerToggle:cameraToggle, status=hid?scannerStatus:cameraStatus;
     first.parentElement.prepend(first,status);
   }
-  preference.onchange=()=>{localStorage.setItem(INPUT_PREFERENCE_KEY,preference.value);showInputPreference();};
-  showInputPreference();
+  function configureInputPreference() {
+    preference.value=localStorage.getItem(INPUT_PREFERENCE_KEY)==='HID_SCAN'?'HID_SCAN':'CAMERA_SCAN';
+    preference.onchange=()=>{localStorage.setItem(INPUT_PREFERENCE_KEY,preference.value);showInputPreference();};
+    showInputPreference();
+  }
   function notePhysicalInput(method,identity) {
     if (!['HID_SCAN','CAMERA_SCAN'].includes(method)) return;
     preference.value=method;preference.onchange();
@@ -2976,6 +2978,7 @@
   window.setInterval(function () { renderGps(); }, 1000);
 
   async function initialize() {
+    configureInputPreference();
     movementMode.value = '';
     applyTrainingMode();
     renderScannerLayoutState();
