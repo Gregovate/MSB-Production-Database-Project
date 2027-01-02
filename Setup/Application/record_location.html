@@ -69,6 +69,10 @@
       </div>
     </div>
     <p id="mode-help" hidden></p>
+    <section id="inquiry-download" hidden>
+      <p id="inquiry-download-status" role="status">Staging reference not downloaded.</p>
+      <button type="button" id="inquiry-refresh">Download / refresh staging reference</button>
+    </section>
     <p id="park-help" hidden>Scan each Container or Kit where it stands. Choose its current Stage, confirm GPS or enter a location. Stage delivery stays open.</p>
   </section>
   <section class="panel identity-panel">
@@ -178,8 +182,22 @@
 
   <details id="training-entry" class="training-entry">
     <summary>Training / device test</summary>
+    <label>Preferred scan input
+      <select id="scan-preference">
+        <option value="CAMERA_SCAN">Phone / tablet camera</option>
+        <option value="HID_SCAN">Handheld scanner</option>
+      </select>
+    </label>
+    <p id="last-scan-input" role="status">No physical label received this session.</p>
     <p class="muted">Use this only for deliberate phone/tablet/Zebra/GPS practice. Training uses real read-only context but never records or queues a Setup movement.</p>
     <button id="training-enter" type="button">Enter Training Mode</button>
+  </details>
+  <details id="queue-review" hidden>
+    <summary>Offline queue recovery</summary>
+    <p id="queue-review-status" role="status"></p>
+    <button type="button" id="queue-export">Save original queue backup (JSON)</button>
+    <button type="button" id="queue-retry">Retry sync</button>
+    <div id="queue-review-rows"></div>
   </details>
 </main>
 <dialog id="container-tool" class="movement-review-dialog" aria-labelledby="tool-heading">
@@ -199,7 +217,7 @@
       <button value="pack"><strong>Pack</strong>Check packing and release for pickup</button>
       <button value="load"><strong>Trailer Loading</strong>Scan released units onto the return trailer</button>
       <button value="receive"><strong>Workshop Receiving</strong>Scan once to record arrival and show Home</button>
-      <button value="inquiry"><strong>Inquiry</strong>Look up expected contents only</button>
+      <button value="inquiry"><strong>Inquiry</strong>Find packing stages and contents</button>
       <button value="cancel" autofocus>Cancel</button>
     </div>
   </form>
@@ -212,9 +230,10 @@
     <button id="movement-review-confirm" type="button" class="primary">Confirm and record</button>
   </div>
 </dialog>
-<footer class="muted">V0.3.156-bulk-trailer-load · Updated 2027-01-01</footer>
+<footer class="muted">V0.3.158-container-pack · Updated 2027-01-01</footer>
 
-<script src="assets/setup_pack_scanner.js?v=2027-01-01.156"></script>
-<script src="assets/setup_record_location.js?v=2027-01-01.156.1"></script>
+<script src="assets/setup_pack_scanner.js?v=2027-01-01.158"></script>
+<script src="assets/setup_record_location.js?v=2027-01-01.158"></script>
 </body>
 </html>
+

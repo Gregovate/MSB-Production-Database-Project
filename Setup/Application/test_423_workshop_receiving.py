@@ -100,7 +100,7 @@ def test_workshop_scanner():
         if url.endswith('/access'):
             return route.fulfill(json={'access': dict(can_move_setup_assets=True, authenticated_email='test@example.org')})
         if '/expected/' in url:
-            return route.fulfill(json=dict(unit=dict(description='Packed unit',kit=False,expected=[])))
+            return route.fulfill(json=dict(unit=dict(container_id=int(url.rsplit('/',1)[-1]),description='Packed unit',kit=False,expected=[])))
         if url.endswith('/state'):
             return route.fulfill(json=dict(state=dict(home_location_code='A-12',current_location_note='Workshop receiving',packing=partial)))
         if '/trailer/' in url:
@@ -740,3 +740,4 @@ def test_bulk_captain_gate_and_inventory_exception_browser():
         p.wait_for_selector('#workshop-home:has-text("Inventory review required")')
         assert writes==[44,120]
         browser.close()
+

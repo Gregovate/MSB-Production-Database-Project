@@ -432,8 +432,8 @@ def test_release_identity_and_offline_shells_are_synchronized():
     location_sw = read("setup_record_location_sw.js")
     location_html = read("record_location.html")
 
-    assert 'PRODUCTION_VERSION = "V0.3.156-bulk-trailer-load"' in backend
-    assert "const CLIENT_BUILD = 'V0.3.156-bulk-trailer-load';" in guard
+    assert 'PRODUCTION_VERSION = "V0.3.158-container-pack"' in backend
+    assert "const CLIENT_BUILD = 'V0.3.158-container-pack';" in guard
     assert "msb-setup-pick-mode-v32-workshop-destination" in pick_sw
     assert "setup_pick_mode.css?v=2026-10-01.5" in pick_sw
     assert "setup_pick_mode.css?v=2026-10-01.5" in pick_html
@@ -441,11 +441,11 @@ def test_release_identity_and_offline_shells_are_synchronized():
     assert "setup_pick_list.js?v=2026-12-30.428" in pick_html
     assert "setup_pick_mode.js?v=2027-01-01.150" in pick_sw
     assert "setup_pick_mode.js?v=2027-01-01.150" in pick_html
-    assert "msb-setup-record-location-v50-bulk-review-load" in location_sw
+    assert "msb-setup-record-location-v52-container-pack" in location_sw
     assert "setup_record_location.css?v=2027-01-01.156" in location_sw
     assert "setup_record_location.css?v=2027-01-01.156" in location_html
-    assert "setup_record_location.js?v=2027-01-01.156.1" in location_sw
-    assert "setup_record_location.js?v=2027-01-01.156.1" in location_html
+    assert "setup_record_location.js?v=2027-01-01.158" in location_sw
+    assert "setup_record_location.js?v=2027-01-01.158" in location_html
 
 
 def test_movement_state_upserts_use_named_constraints_to_avoid_plpgsql_output_ambiguity():
@@ -549,3 +549,4 @@ def test_record_location_requires_visible_location_review_before_record_action()
     assert "Manager correction required before return" in ui
     assert "Returned " in ui
     assert "home_location_code" in ui
+

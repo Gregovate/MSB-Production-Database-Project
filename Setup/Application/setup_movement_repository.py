@@ -855,6 +855,59 @@ class SetupMovementRepository:
                 unit['storage_locations'] = self._storage_locations(cur)
             return unit
 
+    @classmethod
+    def _physical_pack_unit(cls, cur, year, cid):
+        """GAL 2027-01-01 #512: live manifest, not a manufactured task."""
+        unit = cls._receiving_unit(cur, year, cid)
+        cur.execute("""
+            SELECT s.setup_session_id,k.kit_confirmed,k.pickup_spot,l.recorded_stage_id,
+                   EXISTS(SELECT FROM ops.takedown_required r JOIN ops.takedown_plan p
+                       USING(setup_session_id,task_id)
+                       WHERE r.setup_session_id=s.setup_session_id AND r.container_id=%s
+                         AND p.scheduled) AS scheduled
+            FROM ops.setup_session s LEFT JOIN ops.takedown_pack_status k
+              ON k.setup_session_id=s.setup_session_id AND k.container_id=%s
+            LEFT JOIN ops.takedown_recorded_stage l
+              ON l.setup_session_id=s.setup_session_id AND l.container_id=%s
+            WHERE s.season_year=%s AND s.session_status NOT IN ('COMPLETE','HISTORICAL_VERIFICATION')
+        """,(cid,cid,cid,year))
+        ctx=cls._one(cur,"Active packing season unavailable.")
+        unit.update(kit_confirmed=bool(ctx["kit_confirmed"]),pickup_spot=ctx["pickup_spot"],
+                    recorded_stage_id=ctx["recorded_stage_id"],scheduled=ctx["scheduled"],
+                    workshop_received=unit["received"])
+        cur.execute("""
+            SELECT display_id,stage_id,stage_name FROM ops.takedown_display_stages
+            WHERE setup_session_id=%s AND display_id=ANY(%s::integer[])
+            ORDER BY stage_name,stage_id
+        """,(ctx["setup_session_id"],[d["id"] for d in unit["expected"]]))
+        linked={}
+        for row in cur.fetchall():
+            linked.setdefault(row["display_id"],[]).append(
+                {"stage_id":row["stage_id"],"stage_name":row["stage_name"]})
+        for d in unit["expected"]:
+            d["stages"]=linked.get(d["id"],[])
+        cur.execute("""
+            SELECT display_id AS id,display_name AS name,container_id AS home
+            FROM ref.display WHERE display_id=ANY(%s::integer[])
+        """,([d for d in unit["seen"] if d not in {x["id"] for x in unit["expected"]}],))
+        unit["unexpected"]=[dict(row) for row in cur.fetchall()]
+        cur.execute("SELECT stage_id,stage_name FROM ref.stage ORDER BY stage_name")
+        stages=[dict(row) for row in cur.fetchall()]
+        return dict(unit=unit,stages=stages)
+
+    def physical_pack_unit(self, year, cid):
+        with self.connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+            return self._physical_pack_unit(cur,year,cid)
+
+    def save_physical_pack(self, year, cid, email, data):
+        """Only the governed taskless command changes shared check evidence."""
+        with self.write_connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("SELECT ops.takedown_container_pack(%s,%s,%s::jsonb)",
+                        (email,year,Json(dict(data,container_id=cid))))
+            result=self._physical_pack_unit(cur,year,cid)
+            conn.commit()
+            return result
+
     def save_loader_scan(self, year, cid, email, revision, display_id, action):
         """Save one observation, never a location change or release."""
         with self.write_connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -1012,3 +1065,4 @@ class SetupMovementRepository:
                 raise SetupMovementConflictError("Storage receipt unconfirmed. Scan again.")
             conn.commit()
             return saved
+

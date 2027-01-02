@@ -184,7 +184,7 @@ def test_board_browser():
             return r.fulfill(json={"board":board()})
         if r.request.method != "GET":
             return r.abort()
-        return r.fulfill(json=dict(version="V0.3.156-bulk-trailer-load",access=dict(can_read_setup=True,
+        return r.fulfill(json=dict(version="V0.3.158-container-pack",access=dict(can_read_setup=True,
             can_manage_setup=True,captain_person_id=4,authenticated_email="one@example.invalid"),seasons=[session],tasks=[],stages=[stage],
             board=dict(session=session,crews=[],tasks=[],work_days=[],dependencies=[],assignments=[],captain_candidates=[])))
     with pw.sync_playwright() as engine:
@@ -623,7 +623,7 @@ def test_catalog_responsive_with_long_inherited_material_lists():
             return r.fulfill(json={'board':board})
         if path in ('resources', 'resource-catalog'):
             return r.fulfill(json={'resources':[]})
-        return r.fulfill(json=dict(version='V0.3.156-bulk-trailer-load', access=dict(can_read_setup=True,
+        return r.fulfill(json=dict(version='V0.3.158-container-pack', access=dict(can_read_setup=True,
             can_manage_setup=True, captain_person_id=4, authenticated_email='one@example.invalid'), seasons=[session],
             tasks=[], stages=[stage], board=dict(session=session, crews=[], tasks=[], work_days=[], dependencies=[],
             assignments=[], captain_candidates=[])))
@@ -763,7 +763,7 @@ def test_takedown_prints_real_filtered_schedule_and_task_cover(tmp_path):
             return r.abort()
         if path == "takedown":
             return r.fulfill(json={"board":board})
-        return r.fulfill(json=dict(version="V0.3.156-bulk-trailer-load",
+        return r.fulfill(json=dict(version="V0.3.158-container-pack",
             access=dict(can_read_setup=True,can_manage_setup=True,captain_person_id=4,
                         authenticated_email="captain@example.invalid"),
             seasons=[session],tasks=[],stages=[stage],
@@ -911,3 +911,4 @@ def test_assigned_captain_counts_bulk_in_pack_scanner():
         assert commands[1]['counts']=={'White':1}
         assert commands[2]['display_id']==8
         browser.close()
+
