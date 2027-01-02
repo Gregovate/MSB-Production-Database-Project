@@ -304,7 +304,8 @@
     if (payload.movement_action === 'TAKEDOWN_PICK' &&
         (!data.movement?.setup_movement_event_id || data.movement.movement_action !== 'PICKED'
          || Number(data.movement.asset_id) !== payload.asset_id)) throw new Error('Pickup not acknowledged');
-    return data.movement || {};
+    if (!data.movement?.setup_movement_event_id) throw new Error('Movement not acknowledged');
+    return data.movement;
   }
 
   async function queueMovement(payload) {
@@ -693,6 +694,12 @@
     try {
       const rows = await queueRows();
       for (const row of rows) {
+        // Never replay a former operator's queue under a different session.
+        const owner = String(row.captured_operator_email || '').trim().toLowerCase();
+        if (!owner || owner !== String(bridge()?.access?.()?.authenticated_email || '').trim().toLowerCase()) {
+          setFeedback('blocked', 'Queue held for the original operator. Switch operator before retrying.');
+          break;
+        }
         try {
           await postMovement(Object.assign({}, row, {offline_captured: true}));
           await deleteQueue(row.client_event_id);
@@ -768,5 +775,6 @@
   updateNetwork();
   void refreshQueueState();
   void registerServiceWorker();
-  if (navigator.onLine && !trainingMode) void syncQueue();
+  // Wait for the Pick List to resolve the operator before starting replay.
+  document.addEventListener('msb-pick-list-rendered', () => void syncQueue(), {once:true});
 })();

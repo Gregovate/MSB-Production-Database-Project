@@ -43,7 +43,7 @@ from setup_display_ownership import install_setup_display_ownership
 from setup_assignment_layer import install_setup_assignment_layer
 from setup_kit_box_catalog_fix import install_setup_kit_box_catalog_fix
 
-PRODUCTION_VERSION = "V0.3.158-container-pack"
+PRODUCTION_VERSION = "V0.3.159-operator"
 
 # #222 lightweight Production request instrumentation.
 #
@@ -75,6 +75,7 @@ PRODUCTION_ASSETS = frozenset(
         "setup_theme.js",
         "setup_production.css",
         "setup_production.js",
+        "setup_operator.js",
         "setup_resource_review.css",
         "setup_resource_review.js",
         "setup_resource_picker_compact.css",
@@ -169,6 +170,7 @@ PICK_LIST_ASSETS = frozenset(
         "setup_pick_list.js",
         "setup_pick_mode.css",
         "setup_pick_mode.js",
+        "setup_operator.js",
         "qrcode.min.js",
     }
 )
@@ -176,6 +178,7 @@ RECORD_LOCATION_ASSETS = frozenset(
     {
         "setup_record_location.css",
         "setup_record_location.js",
+        "setup_operator.js",
         "setup_pack_scanner.js",
     }
 )
@@ -328,6 +331,28 @@ def _setup_maybe_gzip_json(response):
     response.headers["Content-Length"] = str(len(compressed))
     response.vary.add("Accept-Encoding")
     return response
+
+
+@app.get("/operator")
+def operator_return():
+    # Fixed landing page after Cloudflare login. No commands or automatic replay.
+    return _no_store(Response("""<!doctype html><html lang="en"><head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Confirm MSB operator</title></head><body style="margin:0;font:20px system-ui">
+<main id="operator-confirm" style="padding:20px">Check your email above.
+If it is incorrect, switch operator and select your own MSB account.</main>
+<script src="setup_operator.js?v=2027-01-02.159"></script></body></html>""", mimetype="text/html"))
+
+
+@app.before_request
+def check_expected_operator():
+    # An optimistic concurrency check, never a replacement for Cloudflare/Directus.
+    expected = request.headers.get("X-MSB-Expected-Operator")
+    if (expected is not None and request.method not in ("GET", "HEAD", "OPTIONS")
+            and request.path.startswith("/api/")
+            and (not expected.strip() or expected.strip().lower() !=
+                 request.headers.get(_SETUP_OPERATOR_HEADER, "").strip().lower())):
+        return jsonify(error="Operator changed. Reload before saving."), 409, {"X-MSB-Operator-Changed": "1"}
 
 
 @app.before_request

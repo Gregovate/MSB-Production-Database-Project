@@ -248,3 +248,28 @@ Inspect client capability/rendering logic separately. Button visibility is not t
 - [Setup engineering portal](README.md)
 - [People and Identity](../../03_People_and_Identity/README.md)
 - [Wiring System](../../09_Wiring_System/README.md)
+
+## Shared tablet handoff · 2027-01-02
+
+Tablet-01, -02, -03 and -05 stay generic. A device assignment grants no human
+authority. Cloudflare Access supplies the email and the server resolves the
+existing active Directus permissions. Never elevate a tablet or infer identity
+from its Google profile, the captain schedule or a task filter.
+
+Save work and check the offline queue before handing off. Use Switch operator
+on Setup, Record Location or Pick List. This uses the Cloudflare application
+logout endpoint, which signs out across Access applications. It does not remove
+a Google account or clear browser storage. Choose the next human's own approved
+MSB login and check the email on the return page before continuing. Never add
+Android accounts. If the identity provider keeps returning the wrong email,
+stop and contact the Access administrator. Login methods and session durations
+are managed separately in Cloudflare. No bypass, new identity provider or
+access policy is installed by this release.
+
+A stale page must reload. The expected operator header can only refuse a write.
+The server still checks its trusted identity and normal command permissions.
+Both scanner queues retain the original event ID and operator. Replay stops at
+another operator's row. The original operator must sign back in and retry.
+Do not rescan or clear site data. Verify event receipts against the movement
+report. Existing open tabs from earlier releases must reload after deployment.
+Test a two-person handoff on an online tablet before fleet rollout.

@@ -1,13 +1,14 @@
 'use strict';
 
-const CACHE_NAME = 'msb-setup-pick-mode-v32-workshop-destination';
+const CACHE_NAME = 'msb-setup-pick-mode-v33-operator';
 const SHELL = [
   './',
+  'assets/setup_operator.js?v=2027-01-02.159',
   'assets/setup_pick_list.css?v=2026-12-30.428',
   'assets/setup_pick_mode.css?v=2026-10-01.5',
   'assets/qrcode.min.js?v=1',
   'assets/setup_pick_list.js?v=2026-12-30.428',
-  'assets/setup_pick_mode.js?v=2027-01-01.150'
+  'assets/setup_pick_mode.js?v=2027-01-02.159'
 ];
 
 self.addEventListener('install', function (event) {
@@ -31,7 +32,7 @@ self.addEventListener('activate', function (event) {
 });
 
 function isSetupReadRequest(request) {
-  if (request.method !== 'GET') return false;
+  if (request.headers.has('X-MSB-Identity-Check') || request.method !== 'GET') return false;
   const url = new URL(request.url);
   if (url.pathname.endsWith('/api/setup/scheduling-board/takedown/materials')) return !url.searchParams.has('manager');
   return url.pathname.indexOf('/api/setup/material-readiness') >= 0
