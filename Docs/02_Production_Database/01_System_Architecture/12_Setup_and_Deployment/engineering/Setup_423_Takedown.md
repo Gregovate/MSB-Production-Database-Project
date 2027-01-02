@@ -824,3 +824,27 @@ Mark's Add & Pick authorizes delivery and creates a material override, not a sch
 After the Manager removed the two incorrectly assigned Santa's Station sign lights, the read-only Production diagnostic confirmed C111 has eight ACTIVE, individually labelled Displays: 653, 678, 681, 726, 736, 745, 1147 and 1148. Greg confirmed all eight have physical Display QR labels. There are zero bulk groups, zero scheduled requirements and no packing-status row for the active 2026 season. This supersedes the earlier C111 incomplete-inventory example; do not change label flags or accept a count in place of the eight required scans. The prior preview stopped before browser launch because it incorrectly required a pristine unscheduled bulk group. The migration committed in the disposable clone only; Production fingerprint and live checkout remained unchanged, report Setup_Disposable_Browser_Preview_20270102T015029.txt retained.
 
 The corrected acceptance validates the real C111 membership and task-independent physical QR sequence under the actual application role: seven correctly scanned Displays cannot end/release; the eighth permits End Check and authorized Ready for pickup with explicit Food Collection location; verify the audited taskless events and prove no movement or schedule writes. Roll back this test to a savepoint, then simulate a mixed labelled/bulk fixture by toggling two label flags **only inside the guarded disposable clone transaction**. Verify the separate Captain count gates, stale revision rejection, exact quantity, no fabricated scans and no schedule/movement. Roll back the whole transaction before browser launch. Those two simulated flag changes are acceptance fixtures, never Production data fixes or migrations. The browser regression covers both the real eight labelled IDs and the bulk-count case; an accurate physical check must not prompt for an assignment. Existing scheduled packing, transport and receiving retain their authority. Re-run the corrected exact candidate using the existing governed preview; the original failure cannot be resumed.
+
+## Phase 4 daily Takedown manager brief | 2026 show | GAL 2027-01-01
+
+For #423 and #512, reuse the #205 Manager Action Center, protected preview,
+People eligibility and approved roster, SMTP relay and private attempt ledger.
+A single read-only report supplies both the live Manager view and the daily
+email. Use Chicago dates across New Year and an independent, finite 04:00
+timer with explicit start and end dates. No catch-up, automatic resend,
+Setup reactivation or production activation during review.
+
+Include yesterday's actual work, unresolved reports, today's crews, technician
+work and due materials. Count actual person-hours from crew times elapsed time.
+Task headcounts cannot establish unique attendance. Distinguish issued work
+from catalog backlog, current completion from reported labor and pickup from
+physical storage. Forecast only with dated evidence. Show shared units once.
+Use the current movement pointer across the season, including unscheduled
+units. Display scan age and evidence for outstanding picks, trailer loads
+and receiving without storage. Keep unverified inventory visible after receipt.
+Never correct history or infer a missed scan from elapsed time.
+
+Use the governed Setup deployment and existing seasonal manager service
+pattern. Review the protected preview, authorized roster and bounded dates
+before separately approving activation. Verify the timer, recipient receipts
+and inbox delivery. Disable only the Takedown timer to suspend future sends.
