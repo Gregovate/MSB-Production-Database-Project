@@ -40,7 +40,14 @@ def test_material_states():
                      ("WORKSHOP_PICK",None),("PARK_STAGING","GPS"),("TRAILER_LOAD","Return trailer"),
                      ("WORKSHOP_RECEIPT","Workshop receiving"),("WORKSHOP_RECEIPT","RC01")])]
     groups = brief.reconcile(rows, NOW)
-    assert [len(g) for g in groups.values()] == [1,1,1]
+    assert [len(g) for g in groups.values()] == [1,1]
+    report = brief.summarize(NOW, dict(tasks=[], inventory_review=[]),
+                             dict(stages=[], items=[]), [], rows)
+    text, html = brief.render(report)
+    for body in (text, html):
+        assert "Workshop returns · 2" in body
+        assert "awaiting storage" not in body
+        assert "No tasks scheduled" in body
     assert "2h 00m" in groups[brief.PICK][0]
     assert "last_movement_event_id" in brief.CURRENT
 
@@ -48,7 +55,7 @@ def test_material_states():
 def test_work_and_packing():
     report = sample()
     parts = [s["rows"] for s in report["sections"]]
-    assert list(map(len,parts)) == [1,1,2,1,2,1,0,0,0,2,1,1]
+    assert list(map(len,parts)) == [1,1,2,1,2,1,0,0,2,1,1]
     assert "Rich" in parts[3][0]
     text, html = brief.render(report)
     for term in ("4.50 person-hours", "awaiting release", "Not scanned — First", "Unexpected — Second"):
@@ -146,3 +153,10 @@ def test_roles_and_safe_preview(monkeypatch):
     preview = client.get(url+"-preview")
     assert preview.status_code == 200 and b"&lt;test&gt;" in preview.data
     assert "no-store" in preview.headers["Cache-Control"]
+
+def test_daily_and_overall_use_different_scopes():
+    text, html = brief.render(sample())
+    for body in (text, html):
+        assert "Overall Takedown · 0 of 4 tasks complete" in body
+        assert "Today (2027-01-02) · 0 of 3 scheduled tasks complete" in body
+        assert "Yesterday (2027-01-01) reports" in body

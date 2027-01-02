@@ -16,10 +16,9 @@ LINKS = {
 }
 PICK = "Workshop picks awaiting another scan"
 LOAD = "Trailer loads awaiting Workshop receipt"
-STORE = "Workshop receiving awaiting storage"
 HEADINGS = (
     "Yesterday’s work", "Missing reports", "Today’s crews", "Technicians today",
-    "Staffing gaps today", "Deliveries due or overdue", PICK, LOAD, STORE,
+    "Staffing gaps today", "Deliveries due or overdue", PICK, LOAD,
     "Packing holds and discrepancies", "Unverified loads for inventory review",
     "Ready for pickup",
 )
@@ -66,7 +65,7 @@ def unit(row):
 
 
 def reconcile(rows, now):
-    groups = {PICK: [], LOAD: [], STORE: []}
+    groups = {PICK: [], LOAD: []}
     for row in rows:
         location = row["destination_location_note"]
         kind = row["action"]
@@ -74,8 +73,6 @@ def reconcile(rows, now):
             group, location = PICK, location or "Workshop"
         elif kind == "TRAILER_LOAD":
             group, location = LOAD, location or "Return trailer"
-        elif kind == "WORKSHOP_RECEIPT" and location in (None, "", "Workshop receiving"):
-            group, location = STORE, location or "Workshop receiving"
         else:
             continue
         stamp = row["occurred_at"]
@@ -158,7 +155,7 @@ def summarize(now, board, materials, pickups, movements):
                         not t["captain_person_id"] or not staff or (minimum and staff < minimum))):
                     groups[HEADINGS[4]].append(detail)
         if t["progress"] == 100 and not t["complete"] and t["packing_required"]:
-            groups[HEADINGS[9]].append(f"{name} · work reported, packing release pending")
+            groups[HEADINGS[8]].append(f"{name} · work reported, packing release pending")
         for u in t["units"]:
             cid = u["container_id"]
             if not cid or cid in seen_units or u["ready"]:
@@ -174,21 +171,28 @@ def summarize(now, board, materials, pickups, movements):
                 if u["unexpected"]:
                     issues.append("Unexpected — " + ", ".join(d["name"] for d in u["unexpected"]))
             if issues:
-                groups[HEADINGS[9]].append(unit(u) + " · " + " · ".join(issues))
+                groups[HEADINGS[8]].append(unit(u) + " · " + " · ".join(issues))
     stages = {s["stage_id"]:s["stage_name"] for s in materials["stages"]}
     for u in materials["items"]:
         due = [s for s in u["stops"] if (s["delivery_date"] or s["needed_date"] or "9999") <= str(today)]
         if due and u["route"] != "IN_PLACE":
             stops = dict.fromkeys(stages.get(s["stage_id"], "Verify stage") for s in due)
             groups[HEADINGS[5]].append(f"{unit(u)} · {u['route'].replace('_',' ').title()} · {', '.join(stops)}")
-    groups[HEADINGS[10]] = [f"{unit(u)} · {u['count_evidence']}" for u in board["inventory_review"]]
-    groups[HEADINGS[11]] = [f"{unit(u)} · {u['pickup_spot']}" for u in pickups if not u["loaded"]]
+    groups[HEADINGS[9]] = [f"{unit(u)} · {u['count_evidence']}" for u in board["inventory_review"]]
+    groups[HEADINGS[10]] = [f"{unit(u)} · {u['pickup_spot']}" for u in pickups if not u["loaded"]]
+    # Standard Workshop receipts have no rack field. Never infer pending put-away.
+    received = sum(row["action"] == "WORKSHOP_RECEIPT" for row in movements)
+    daily = [t for t in tasks if t["scheduled"] and t["work_date"] == str(today)]
+    day_done = sum(t["complete"] for t in daily)
     summary = [
-        f"{done} of {len(tasks)} complete ({100*done/len(tasks):.0f}%) · {len(tasks)-done} remaining" if tasks else "No tasks",
+        f"Overall Takedown · {done} of {len(tasks)} tasks complete ({100*done/len(tasks):.0f}%) · {len(tasks)-done} remaining" if tasks else "Overall Takedown · No tasks",
         f"{scheduled} scheduled · {len(tasks)-scheduled} outside the schedule · {total_minutes/60:.2f} person-hours to date",
         "Estimated finish · " + forecast(today, tasks),
-        f"{yesterday} reports · {finished} complete · {partial} partial · {pending} awaiting release",
+        f"Today ({today}) · {day_done} of {len(daily)} scheduled tasks complete · {len(daily)-day_done} remaining"
+        if daily else f"Today ({today}) · No tasks scheduled",
+        f"Yesterday ({yesterday}) reports · {finished} complete · {partial} partial · {pending} awaiting release",
         f"{yesterday} · {day_minutes/60:.2f} person-hours · {headcounts} crew entries including captains (people can repeat across reports)",
+        f"Workshop returns · {received} containers or kits with receipt as the latest scan",
         "Last scans show recorded movements. Verify physical location before correcting an exception.",
     ]
     return dict(subject=f"MSB Takedown · 2026 show · {today:%a %b %d, %Y}",
