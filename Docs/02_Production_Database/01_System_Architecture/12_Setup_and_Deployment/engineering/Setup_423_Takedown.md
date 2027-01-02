@@ -850,3 +850,13 @@ Use the governed Setup deployment and existing seasonal manager service
 pattern. Review the protected preview, authorized roster and bounded dates
 before separately approving activation. Verify the timer, recipient receipts
 and inbox delivery. Disable only the Takedown timer to suspend future sends.
+
+### Workshop picks needing location confirmation | #516
+
+Explain what to do below the heading in both manager views. A pick with
+no later movement establishes only the last scan. Use the #512 Inquiry
+projection for intended packing Stages and separate planned stops, including
+overrides, even when no delivery is due today. Preserve holds and shared
+destinations. Never derive a Stage from Home, GPS or the description. If no
+destination is known, ask a manager before moving. Scan at the actual park
+location using Record Location in Takedown mode. No new movement command.
