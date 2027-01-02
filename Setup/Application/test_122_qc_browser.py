@@ -24,6 +24,7 @@ window.qcWrites=[];
 window.fetch=async (url,options={})=>{
  const path=String(url), action=options.body ? JSON.parse(options.body) : null;
  let body={};
+ if(path.includes('api/setup/access')) body={access:{authenticated_email:'fixture@example.org',can_read_setup:true}};
  if(path.includes('api/health')) body={version:'V0.3.159-operator'};
  if(path.includes('qc/intake-candidates')) throw Error('Normal QC requested legacy Intake');
  if(path.includes('api/setup/qc/action')) {
@@ -51,7 +52,7 @@ window.fetch=async (url,options={})=>{
   }
   body={result:{finding_id:71}};
  } else if(path.includes('/annual-hold')) {qcWrites.push(action);qcFixture.final_gates.find(g=>g.task_id===598).readiness_met=action.ready;} else if(path.includes('api/setup/qc?')) body={qc:structuredClone(qcFixture)};
- return {ok:true,status:200,json:async()=>body};
+ return Response.json(body);
 };
 </script>'''
 
@@ -66,7 +67,8 @@ addEventListener('load',()=>setTimeout(async()=>{
   node.click();await wait();
  };
  try {
-  appState.access={can_read_setup:true,can_manage_setup:ROLE,role_name:ROLE?'Manager':'Production Crew'};
+  appState.access={authenticated_email:'fixture@example.org',can_read_setup:true,can_manage_setup:ROLE,role_name:ROLE?'Manager':'Production Crew'};
+  window.msbBindOperator(appState.access);
   appState.seasonYear=2026;
   qcFixture.can_accept_exception=ROLE;qcFixture.work_order_types=[{id:1,name:'Repair'}];
   window.msbSetupEnsureServerBuild=async()=>true;
