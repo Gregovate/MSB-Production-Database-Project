@@ -96,5 +96,5 @@ def test_setup_performance_trace_summarizes_fast_gets_and_keeps_exceptions() -> 
 
 def test_setup_performance_trace_version_is_distinct() -> None:
     text = source()
-    assert 'PRODUCTION_VERSION = "V0.3.157-field-recovery"' in text
+    assert 'PRODUCTION_VERSION = "V0.3.158-container-pack"' in text
 

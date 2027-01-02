@@ -100,7 +100,7 @@ function packingCamera(session,accept){
 
 // A missing display is counted once. Neither a name prefix nor a second
 // scheduled task proves where an unmapped display should be collected.
-function packingStops(unit,task,tasks,confirmed,esc,code){
+function packingStops(unit,task,tasks,confirmed,esc,code,physicalPack=false){
   const scheduled=new Set(unit.scheduled_stages || tasks.filter(t=>t.scheduled &&
     t.units?.some(u=>u.container_id===unit.container_id)).map(t=>t.stage_id));
   const groups=new Map(),unknown=[];
@@ -146,13 +146,13 @@ function packingStops(unit,task,tasks,confirmed,esc,code){
   }else if(!task&&recorded){
     title='Packing incomplete · '+pending.length+(pending.length===1?' location remaining':' locations remaining');
     detail=recorded.scheduled?'If the container is still at '+recorded.name+', resume Pack there.':
-      'The last recorded Stage is unscheduled. Check with the Captain before packing.';
+      physicalPack?'Continue checking the physical contents here. Confirm actual pickup Stage before release.':'The last recorded Stage is unscheduled. Check with the Captain before packing.';
   }else if(available.length){
     title=available.length===1?'Next stop · '+available[0].name:'Packing incomplete · '+pending.length+' locations remaining';
     detail='At the next Stage, record '+code(unit.container_id)+' in Takedown. Switch back to Pack and rescan the container.';
   }else if(other.length){
-    title='More stops · none scheduled';
-    detail='Set aside and ask the Captain to schedule the remaining work.';
+    title=physicalPack?'Packing Stages · unscheduled':'More stops · none scheduled';
+    detail=physicalPack?'Check the actual contents. Confirm the next Stage with the Captain.':'Set aside and ask the Captain to schedule the remaining work.';
   }else{
     title='Next stop unknown';
     detail='Ask the Captain to confirm the pickup Stage before moving.';
@@ -205,6 +205,8 @@ function openPackingScanner(taskId,id,session){
     const {dialog,fields,error,get,getBoard,manager,access,canWrite,esc,code,unitText,
            current,year,tdFieldSave,load,render}=session;
 
+    const physicalPack=Boolean(session.physicalPack);
+    const selectedTask=()=>physicalPack?session.context:getBoard().tasks.find(t=>t.task_id===taskId);
     let scanned=false,queue=[],inFlight,unconfirmed=false;
     dialog.classList.add('td-scanning');
     get('[data-close]').textContent='Cancel';
@@ -241,7 +243,7 @@ function openPackingScanner(taskId,id,session){
     }
     let handoff;
     function paint(){
-      const t=getBoard().tasks.find(t=>t.task_id===taskId);
+      const t=selectedTask();
       if(!id){
         fields.innerHTML=scanInput('Scan the Container or Kit first')+hint+
           t.units.filter(u=>u.container_id).map(u=>`<p>${code(u.container_id)} · ${esc(u.description)} · ${unitText(u)}${u.pack_groups?.length?' · Load by Stage group ('+u.pack_groups.length+' groups)':''}</p>`).join('');
@@ -252,15 +254,16 @@ function openPackingScanner(taskId,id,session){
       if(!u){fields.textContent='Assignment changed. Refresh.';return;}
       const recorded=recordedName(u);
       heading.textContent='Check Packing · '+code(id)+' · Last recorded Stage · '+(recorded||'Unknown');
+      if(physicalPack && (u.trailer_loaded || u.workshop_received)){ fields.textContent=code(id)+' · Already loaded or received. Review the physical unit.';return; }
       if(u.trailer_loaded && u.state!=='READY'){
         fields.textContent=code(id)+' · '+u.description+(u.unverified_load?' · Inventory review required':' · Verified on trailer')+
           (u.workshop_received?' · Received at Workshop':' · Awaiting Workshop receipt');
         return;
       }
-      const authorized=manager||Boolean(t.captain_person_id && t.captain_person_id===access.captain_person_id);
+      const authorized=physicalPack?(manager||Boolean(access.captain_person_id)):manager||Boolean(t.captain_person_id && t.captain_person_id===access.captain_person_id);
       const stops=[...new Set(getBoard().tasks.filter(a=>a.scheduled &&
         a.units?.some(item=>item.container_id===id)).map(a=>a.stage_name))];
-      const editing=canWrite&&scanned&&u.state==='OPEN';
+      const editing=canWrite&&scanned&&u.state==='OPEN'&&!u.trailer_loaded&&!u.workshop_received;
       const confirmed=d=>u.seen.includes(d)&&!(u.holds||[]).some(h=>h.id===d);
       const wrong=u.seen.filter(d=>!u.expected.some(x=>x.id===d));
       const grouped=Boolean(u.pack_groups?.length);
@@ -268,7 +271,7 @@ function openPackingScanner(taskId,id,session){
       const bulkGroups=u.bulk_groups||[];
       const bulkIds=new Set(bulkGroups.flatMap(g=>g.display_ids));
       const individual=u.expected.filter(d=>!bulkIds.has(d.id));
-      const captain=Boolean(t.captain_person_id && Number(t.captain_person_id)===Number(access.captain_person_id));
+      const captain=physicalPack?authorized:Boolean(t.captain_person_id && Number(t.captain_person_id)===Number(access.captain_person_id));
       const countEvidence=u.bulk_count_evidence;
       const savedCounts=countEvidence?.counts||{};
       const bulkMatches=countEvidence?.mode==='BULK'&&bulkGroups.every(g=>savedCounts[g.color]===g.quantity);
@@ -278,14 +281,17 @@ function openPackingScanner(taskId,id,session){
           (canCount?'<input data-captain-count data-index="'+i+'" type="number" min="0" max="100000" step="1" inputmode="numeric" placeholder="Actual count" value="'+
             (countEvidence?.mode==='BULK'&&Number.isInteger(savedCounts[g.color])?savedCounts[g.color]:'')+'">':
             ' · Actual '+(countEvidence?.mode==='BULK'?(savedCounts[g.color]??'Not counted'):'Not counted'))+'</label>').join('')+
-        (canCount?'<button type="button" data-captain-bulk>Save actual counts</button>':'<p>Only the assigned Captain may record these counts.</p>')+
-        (countEvidence?.mode==='BULK'?'<p>'+ (bulkMatches?'Captain counts match expected amounts.':'Count discrepancy · inventory review required; not released.')+'</p>':'')+'</section>':'';
+        (canCount?'<button type="button" data-captain-bulk>Save actual counts</button>':'<p>'+(physicalPack?'Park Captain or Manager required.':'Only the assigned Captain may record these counts.')+'</p>')+
+        (countEvidence?.mode==='BULK'?'<p>'+ (bulkMatches?'Captain counts match expected amounts.':'Count discrepancy · inventory review required; not released.')+'</p>':'')+
+        (physicalPack?'<details><summary>Expected unlabelled items · verify before counting</summary><ul>'+
+          u.expected.filter(d=>bulkIds.has(d.id)).map(d=>'<li>'+esc(d.name)+
+            ((d.stages||[]).length?' · '+esc(d.stages.map(s=>s.stage_name).join(' / ')):'')+'</li>').join('')+'</ul></details>':'')+'</section>':'';
       const exceptionControls=canCount?'<details><summary>Inventory missing or unusable</summary><p>Record the actual count only. This does not verify the manifest or release packing.</p>'+
         '<label>Actual items<input data-exception-count type="number" min="0" max="100000" step="1" inputmode="numeric" value="'+
         (countEvidence?.mode==='INVENTORY_EXCEPTION'?(savedCounts['Actual items']??''):'')+'"></label><button type="button" data-captain-exception>Save inventory exception count</button></details>':'';
-      handoff=editing&&!u.kit?packingStops({...u,expected:individual},t,getBoard().tasks,confirmed,esc,code):null;
+      handoff=editing&&!u.kit?packingStops({...u,expected:individual},physicalPack?null:t,getBoard().tasks,confirmed,esc,code,physicalPack):null;
       fields.innerHTML=`<h3>${code(id)} · ${esc(u.description)} · ${unitText(u)}</h3>
-        <div data-pack-assignment>Scheduled task · ${esc(assignment)}</div>
+        <div data-pack-assignment>${physicalPack?'Physical Container packing · no scheduled assignment':'Scheduled task · '+esc(assignment)}</div>
         ${canWrite && (!scanned||editing&&!u.kit)?scanInput(scanned?(grouped?'Scan individual Display (optional for a complete group)':'Scan each Display'):'Scan '+code(id)+' first'):''}
         ${wrong.length?`<div role="alert" style="border:2px solid #ed9b31;padding:10px;margin:8px 0">
           ${wrong.map(d=>{
@@ -335,7 +341,7 @@ function openPackingScanner(taskId,id,session){
         while(queue.length){
           const entry=queue.shift();
           inFlight=entry.display_id||entry.op;
-          const t=getBoard().tasks.find(t=>t.task_id===taskId);
+          const t=selectedTask();
           const u=t.units.find(u=>u.container_id===id);
           const corrected=entry.op==='SCAN' && (u.holds||[]).some(h=>h.id===entry.display_id && h.container);
           const duplicate=entry.op==='SCAN' && u.seen.includes(entry.display_id) && !(u.holds||[]).some(h=>h.id===entry.display_id);
@@ -364,7 +370,7 @@ function openPackingScanner(taskId,id,session){
       if(!b||session.busy)return;
       if(b.hasAttribute('data-captain-bulk')||b.hasAttribute('data-captain-exception')){
         if(unconfirmed||get('[data-scan]')?.value.trim()){error.textContent='Finish pending scans first.';return;}
-        const unit=getBoard().tasks.find(t=>t.task_id===taskId).units.find(u=>u.container_id===id);
+        const unit=selectedTask().units.find(u=>u.container_id===id);
         const bulk=b.hasAttribute('data-captain-bulk');
         const inputs=bulk?[...fields.querySelectorAll('[data-captain-count]')]:[get('[data-exception-count]')];
         if(!inputs.length||inputs.some(x=>!x||x.value===''||!x.checkValidity()||!Number.isInteger(Number(x.value)))){
@@ -382,7 +388,7 @@ function openPackingScanner(taskId,id,session){
         if(unconfirmed||get('[data-scan]')?.value.trim()){
           error.textContent='Finish or verify pending scans first.';return;
         }
-        const unit=getBoard().tasks.find(t=>t.task_id===taskId).units.find(u=>u.container_id===id);
+        const unit=selectedTask().units.find(u=>u.container_id===id);
         const selected=new Set([...fields.querySelectorAll('[data-group-stage]:checked')].map(c=>Number(c.dataset.groupStage)));
         const groups=(unit.pack_groups||[]).filter(g=>selected.has(g.stage_id))
             .map(({stage_id,display_ids})=>({stage_id,display_ids}));
@@ -449,24 +455,24 @@ function openPackingScanner(taskId,id,session){
       // Wedge readers can send the first Display before BEGIN_CHECK returns.
       // Queue behind that write only. A failed begin discards the queue.
       if(!scanned&&session.busy&&inFlight==='BEGIN_CHECK'&&match[1].toUpperCase()==='DISP'){
-        if(!getBoard().tasks.find(t=>t.task_id===taskId).units.find(u=>u.container_id===id)?.kit)void record('SCAN',n,null);
+        if(!selectedTask().units.find(u=>u.container_id===id)?.kit)void record('SCAN',n,null);
         return;
       }
       if(!scanned){
-        const assigned=getBoard().tasks.find(t=>t.task_id===taskId).units;
+        const assigned=selectedTask().units;
         if(match[1].toUpperCase()!=='CONT'||(id && n!==id)||!assigned.some(u=>u.container_id===n)){
           error.textContent=id?'Scan '+code(id)+' first.':'Scan a Container or Kit assigned to this task first.';
           return;
         }
         if(session.busy)return;
         id=n;
-        const u=getBoard().tasks.find(t=>t.task_id===taskId).units.find(x=>x.container_id===id);
+        const u=selectedTask().units.find(x=>x.container_id===id);
         if(u.state==='NEW' && !u.trailer_loaded)void record('BEGIN_CHECK',null,null);
         else{scanned=true;error.textContent='Unit matched';paint();}
       }else if(match[1].toUpperCase()==='DISP'){
-        const u=getBoard().tasks.find(t=>t.task_id===taskId).units.find(x=>x.container_id===id);
+        const u=selectedTask().units.find(x=>x.container_id===id);
         if((u.bulk_groups||[]).some(g=>g.display_ids.includes(n))){
-          error.textContent='Unlabelled inventory is counted by the assigned Captain.';return;
+          error.textContent='Unlabelled inventory requires an authorized Captain count.';return;
         }
         void record('SCAN',n,null);
       }
@@ -478,7 +484,7 @@ function openPackingScanner(taskId,id,session){
 
     // Record Location already received the Container label before choosing a task.
     if(session.containerScanned && canWrite){
-      const unit=getBoard().tasks.find(t=>t.task_id===taskId)?.units.find(u=>u.container_id===id);
+      const unit=selectedTask()?.units.find(u=>u.container_id===id);
       if(!unit)return;
       if(unit.state==='NEW' && !unit.trailer_loaded)void record('BEGIN_CHECK',null,null);
       else{scanned=true;paint();}

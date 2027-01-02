@@ -1,11 +1,11 @@
 'use strict';
 
-const CACHE_NAME = 'msb-setup-record-location-v51-field-recovery';
+const CACHE_NAME = 'msb-setup-record-location-v52-container-pack';
 const SHELL = [
   './',
   'assets/setup_record_location.css?v=2027-01-01.156',
-  'assets/setup_pack_scanner.js?v=2027-01-01.157',
-  'assets/setup_record_location.js?v=2027-01-01.157',
+  'assets/setup_pack_scanner.js?v=2027-01-01.158',
+  'assets/setup_record_location.js?v=2027-01-01.158',
   'location-references.json'
 ];
 
@@ -45,7 +45,7 @@ async function cacheable(request,response) {
   if(path.endsWith('location-references.json'))return !type.includes('text/html');
   if(!type.includes('text/html'))return false;
   const html=await response.clone().text();
-  return html.includes('id="movement-queue"') && html.includes('V0.3.157-field-recovery');
+  return html.includes('id="movement-queue"') && html.includes('V0.3.158-container-pack');
 }
 
 async function networkFirst(request) {

@@ -48,8 +48,8 @@ def test_day_and_crew_identity_and_visible_actions():
 def test_version_and_asset_pins_change_together():
     html = source("production.html")
     assert "setup_scheduling_board.css?v=2027-01-01.156.3" in html
-    assert "V0.3.157-field-recovery" in source("production_backend.py")
-    assert "V0.3.157-field-recovery" in source("setup_catalog_dirty_guard.js")
+    assert "V0.3.158-container-pack" in source("production_backend.py")
+    assert "V0.3.158-container-pack" in source("setup_catalog_dirty_guard.js")
 
 
 def test_new_crew_move_preserves_captain_inside_one_guarded_transaction():

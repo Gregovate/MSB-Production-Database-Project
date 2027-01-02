@@ -2201,8 +2201,37 @@
         ? packingStops(packUnit,null,tasks,d => packUnit.seen.includes(d) &&
             !(packUnit.holds||[]).some(h => h.id===d),esc,code) : null;
       if (!tasks.length) {
-        if (progress) fields.innerHTML = progress.html;
-        throw new Error('No scheduled packing assignment for this unit. Use Inquiry or contact a manager.');
+        // GAL 2027-01-01 #512: Add & Pick is not a work assignment.
+        // A physically scanned Container may still be packed against its
+        // canonical master manifest. Do not fabricate a scheduled task.
+        const endpoint='../api/setup/movements/physical-pack/'+id;
+        const loadPhysical=async()=>{
+          const data=await apiJson(endpoint+'?season_year='+year);
+          if(data.unit?.container_id!==id||data.unit.scheduled)throw new Error('Packing assignment changed. Close and rescan.');
+          if(data.unit.dedicated_trailer)throw new Error('Use Trailer Loading to pack this dedicated trailer.');
+          session.context={units:[data.unit]};
+          session.physicalStages=data.stages||[];
+        };
+        await loadPhysical();
+        if(!current())return;
+        const savePhysical=async(_year,_context,action,data)=>{
+          if(!current()||!navigator.onLine||trainingMode||!canPack())throw new Error('Live packing unavailable.');
+          const payload={season_year:year,action,check_revision:data.check_revision,
+            display_id:data.display_id??null,notes:data.notes??null,container_capture_method:captureMethod};
+          if(action==='CAPTAIN_COUNT')Object.assign(payload,{count_mode:data.count_mode,counts:data.counts});
+          const result=await apiJson(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-MSB-Setup-Command':'1'},
+            body:JSON.stringify(payload)});
+          if(!result.saved||result.unit?.container_id!==id)throw new Error('Physical packing save not confirmed.');
+        };
+        title.textContent='Physical Container packing · '+code(id);
+        openPackingScanner(null,id,Object.assign(session,{
+          physicalPack:true,dialog:tool,fields,error,get,
+          getBoard:()=>({tasks:[],stages:session.physicalStages}),
+          manager:access.can_manage_setup,access,canWrite:true,esc,code,
+          unitText:u=>u.workshop_received?'Received at Workshop':u.trailer_loaded?'On return trailer':u.ready?'Ready for pickup':u.issue?'Exception':u.state,
+          current,year,tdFieldSave:savePhysical,load:loadPhysical,render:()=>{},containerScanned:true
+        }));
+        return;
       }
       async function save(season,task,action,data) {
         if (!current() || !navigator.onLine || trainingMode || !canPack()) throw new Error('Live packing unavailable.');

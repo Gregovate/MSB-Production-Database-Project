@@ -574,6 +574,43 @@ def api_setup_container_pickup_record():
     return jsonify(pickup_event_id=event_id), 201
 
 
+@setup_movement_api.route("/api/setup/movements/physical-pack/<int:cid>", methods=["GET","POST"])
+def api_physical_pack(cid):
+    """GAL 2027-01-01 #512 — an unscheduled physical packing check."""
+    if not 0 < cid <= 2147483647:
+        raise SetupCommandError("Invalid Container identity.")
+    if request.method=="GET":
+        require_reader()
+        response=jsonify(repo().physical_pack_unit(positive_int(request.args.get("season_year"),"season_year"),cid))
+        response.headers["Cache-Control"]="no-store"
+        return response
+    require_setup_command()
+    _,email,_access=require_reader()
+    data=json_body()
+    action=data.get("action")
+    allowed={"season_year","check_revision","action","display_id","notes","container_capture_method"}
+    if action=="CAPTAIN_COUNT":
+        allowed|={"counts","count_mode"}
+    if (set(data)!=allowed or not isinstance(action,str) or action not in
+        {"BEGIN_CHECK","SCAN","REMOVE","END_CHECK","READY","KIT","ISSUE","RESOLVE","REOPEN","CAPTAIN_COUNT"}
+        or data["container_capture_method"] not in ("HID_SCAN","CAMERA_SCAN")
+        or type(data["season_year"]) is not int or not 2000<data["season_year"]<=9999
+        or type(data["check_revision"]) is not int or not 0<=data["check_revision"]<=2147483647
+        or (action in ("SCAN","REMOVE") and (type(data["display_id"]) is not int or not 0<data["display_id"]<=2147483647))
+        or (action not in ("SCAN","REMOVE") and data["display_id"] is not None)
+        or (data["notes"] is not None and (not isinstance(data["notes"],str) or len(data["notes"])>500))):
+        raise SetupCommandError("Check physical Container, packing action, and revision.")
+    if action=="CAPTAIN_COUNT" and (data["count_mode"] not in ("BULK","INVENTORY_EXCEPTION")
+        or not isinstance(data["counts"],dict) or not data["counts"]
+        or any(not isinstance(k,str) or type(v) is not int or not 0<=v<=100000
+               for k,v in data["counts"].items())):
+        raise SetupCommandError("Enter actual whole-item counts.")
+    result=repo().save_physical_pack(data["season_year"],cid,email,data)
+    response=jsonify(saved=True,**result)
+    response.headers["Cache-Control"]="no-store"
+    return response
+
+
 @setup_movement_api.route("/api/setup/movements/trailer/<int:cid>/scan", methods=["POST"])
 def api_loader_scan(cid):
     """Persist one scanner observation against the current shared packing revision."""
