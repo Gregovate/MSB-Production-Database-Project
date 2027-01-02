@@ -855,14 +855,18 @@ function installNextTabs() {
   management.className = 'view manager-only';
   management.hidden = !appState.access?.can_manage_setup;
   management.innerHTML = '<div class="card">' +
-    '<div class="section-title"><div><div class="eyebrow">Management · 2026 Setup</div>' +
-    '<h2>Setup Action Center</h2></div>' +
+    '<div class="section-title"><div><div class="eyebrow">Management · Setup and Takedown</div>' +
+    '<h2>Manager Action Center</h2></div>' +
     (appState.access?.can_admin_setup
       ? '<a class="small secondary" href="notifications/" id="setup205-email-admin-link">Email recipients &amp; preview</a>' : '') +
     '<button type="button" class="secondary" id="setup205-actions-refresh">Refresh current actions</button></div>' +
+    '<section id="takedown-brief" class="card" aria-live="polite" hidden></section>' +
+    '<details id="setup205-panel" class="card" open>' +
+    '<summary style="cursor:pointer;padding:8px 0"><strong>Setup Action Center</strong>' +
+    '<span id="setup205-counts"></span></summary>' +
     '<p class="muted">Review original missing reports, unfinished work, and upcoming scheduling risks. ' +
     'Use the actions to open the exact work or crew. Planning and actual work stay separate.</p>' +
-    '<div id="setup205-manager-report" aria-live="polite"></div></div>';
+    '<div id="setup205-manager-report" aria-live="polite"></div></details></div>';
   main.appendChild(management);
   management.querySelector('#setup205-actions-refresh').addEventListener('click', () => {
     void loadSetup205ActionCenter();
@@ -2136,7 +2140,8 @@ function setup205ManagementReportHtml(board, year) {
   // A schedule is an operational workspace, not a dashboard report.
   // Keep the season-wide progress and deadline always visible but place detailed
   // KPI reasons / Manager actions behind a CLOSED disclosure by default.
-  const glance = '<div class="setup205-kpi-glance" aria-label="Whole Setup progress at a glance">' +
+  const glance = '<div class="setup205-kpi-glance" aria-label="Whole Setup progress at a glance" ' +
+    'data-setup-counts="' + k.complete.length + ' of ' + k.tasks.length + ' complete · ' + k.incomplete.length + ' remaining">' +
     '<span>Total <strong>' + k.tasks.length + '</strong></span>' +
     '<span>Completed <strong>' + k.complete.length + '</strong></span>' +
     '<span>Remaining <strong>' + k.incomplete.length + '</strong></span>' +
@@ -2220,22 +2225,85 @@ function setup205DeadlineKpiHtml(board, year) {
     '</div></section>';
 }
 
+// GAL 2027-01-01 #512. A failure here must not hide Setup actions.
+async function loadTakedownBrief() {
+  const target = document.getElementById('takedown-brief');
+  if (!target) return;
+  const ticket = String(Number(target.dataset.ticket || 0) + 1);
+  target.dataset.ticket = ticket;
+  target.hidden = !appState.access?.can_manage_setup || Number(appState.seasonYear) !== 2026;
+  target.replaceChildren();
+  if (target.hidden) return;
+  target.textContent = 'Loading Takedown…';
+  try {
+    const data = await api('api/setup/notifications/takedown');
+    if (target.dataset.ticket !== ticket || !appState.access?.can_manage_setup ||
+        Number(appState.seasonYear) !== 2026) return;
+    target.replaceChildren();
+    const add = (parent, tag, value) => {
+      const el = document.createElement(tag);
+      el.textContent = value;
+      parent.appendChild(el);
+      return el;
+    };
+    add(target, 'h2', 'Takedown · 2026 show');
+    add(target, 'small', data.as_of);
+    for (const line of data.summary) add(target, 'p', line);
+    const links = add(target, 'div', '');
+    links.className = 'action-row';
+    for (const [name, url] of Object.entries(data.links)) {
+      if (name !== 'Manager Action Center') add(links, 'a', name).href = url;
+    }
+    if (appState.access.can_admin_setup) {
+      add(links, 'a', 'Preview Takedown email').href = 'api/setup/notifications/takedown-preview';
+    }
+    for (const section of data.sections) {
+      const box = add(target, 'details', '');
+      add(box, 'summary', section.title + ' · ' + section.rows.length);
+      if (section.help) add(box, 'p', section.help);
+      const list = add(box, 'ul', '');
+      for (const row of section.rows) add(list, 'li', row);
+    }
+  } catch (error) {
+    if (target.dataset.ticket === ticket) target.textContent = 'Takedown unavailable. Refresh current actions to retry.';
+  }
+}
+
 async function loadSetup205ActionCenter() {
   if (!appState.access?.can_manage_setup) return;
+  void loadTakedownBrief();
   const target = document.getElementById('setup205-manager-report');
   if (!target) return;
+  // #516 Keep Setup available beneath the brief. Refresh only the contents.
+  const panel = document.getElementById('setup205-panel');
+  const counts = document.getElementById('setup205-counts');
+  const season = String(appState.seasonYear);
+  if (panel.dataset.season !== season) {
+    panel.dataset.season = season;
+    panel.open = season !== '2026';
+  }
+  const ticket = String(Number(panel.dataset.ticket || 0) + 1);
+  panel.dataset.ticket = ticket;
+  const current = () => panel.dataset.ticket === ticket && String(appState.seasonYear) === season &&
+    appState.access?.can_manage_setup;
+  counts.textContent = ' · Loading…';
   target.textContent = 'Loading current Setup actions…';
   try {
     const payload = await api('api/setup/scheduling-board?season_year=' +
       encodeURIComponent(appState.seasonYear));
-    if (!appState.access?.can_manage_setup) return;
+    if (!current()) return;
     const board = payload.board || {};
     const qcPayload = await api('api/setup/qc?season_year=' + encodeURIComponent(appState.seasonYear));
+    if (!current()) return;
     board.management_metrics = {...board.management_metrics, ...qcPayload.management_metrics};
     setup205WireActionCenter(target);
     target.innerHTML = setup205ManagementReportHtml(board, appState.seasonYear) +
       setup205ActionCenterHtml(board);
+    const progress = target.querySelector('[data-setup-counts]');
+    counts.textContent = progress ? ' · ' + progress.dataset.setupCounts : '';
   } catch (error) {
+    if (!current()) return;
+    counts.textContent = ' · Unable to load. Refresh current actions.';
     target.textContent = 'Unable to load current Setup actions: ' + (error.message || error);
     setAlert(error.message || error, 'error');
   }

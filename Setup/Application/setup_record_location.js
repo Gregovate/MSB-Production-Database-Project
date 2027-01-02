@@ -73,6 +73,8 @@
   let verifiedSeasons = [];
   const parkStaging = () => movementMode.value === 'park';
   let pendingIdentity = null;
+  let parkGuideIdentity = null;
+  let referenceUnavailable = false;
   let pendingCaptureMethod = 'HID_SCAN';
   let pendingContents = null;
   let pendingStateRow = null;
@@ -105,6 +107,7 @@
   function setSeason(year) {
     if (!verifiedSeasons.some(row => Number(row.season_year) === year))
       throw new Error('Select an available Setup season.');
+    setParkGuide(null);
     activeSeasonYear = year;
     inquirySnapshot = null;
     seasonSelect.value = String(year);
@@ -423,6 +426,7 @@
   }
 
   function inquiryStatus(message) {
+    paintParkGuide();
     const cached = readDownloadedInquiry();
     el('inquiry-download-status').textContent = message || (cached
       ? 'Downloaded staging reference · ' + new Date(cached.generated_at).toLocaleString()
@@ -460,6 +464,7 @@
         }
         // Do not report downloaded if durable browser storage fails.
         localStorage.setItem(key,JSON.stringify(data.snapshot));
+        referenceUnavailable = false;
         inquirySnapshot = data.snapshot;
         inquiryStatus();
         return inquirySnapshot;
@@ -471,6 +476,7 @@
           inquiryStatus('Staging reference unavailable · ' + error.message);
           return null;
         }
+        referenceUnavailable = true;
         const saved = readDownloadedInquiry();
         inquiryStatus(saved ? 'Server unavailable · downloaded reference from '+new Date(saved.generated_at).toLocaleString()
           : 'Download failed · connect before leaving Wi-Fi.');
@@ -482,6 +488,58 @@
     })();
     inquiryRequest={key,promise};
     return promise;
+  }
+
+  // #516 Route is guidance only. Never write it into location evidence.
+  function parkRoute(unit) {
+    if (!unit) return ['Destination unavailable', 'Refresh the staging reference on Wi-Fi or ask a manager.'];
+    if (unit.route === 'HOLD') return ['HOLD · Do not move', unit.route_note || 'Check with a manager.'];
+    const names = rows => [...new Set((rows || []).map(s => s?.stage_name).filter(Boolean))];
+    const stops = names(unit.stops);
+    const linked = names(unit.stages);
+    if (unit.route === 'SHARED' || (!stops.length && linked.length > 1)) {
+      return ['Confirm next stop with the Captain', (stops.length ? stops : linked).join(' / ')];
+    }
+    if (unit.stops?.length && !unit.stops[0]?.stage_name) {
+      return ['Next stop unknown', 'Confirm the destination with a manager.'];
+    }
+    // The Inquiry projection puts a selected override before all planned stops.
+    if (stops.length) return ['Next stop · ' + stops[0],
+      stops.length > 1 ? 'Also needed at ' + stops.slice(1).join(' / ') : ''];
+    if (linked.length) return ['Packing Stage · ' + linked[0], 'No scheduled stop. Confirm before moving.'];
+    return ['No destination assigned', 'Ask a manager before moving.'];
+  }
+
+  function setParkGuide(identity) {
+    parkGuideIdentity = identity;
+    paintParkGuide();
+  }
+
+  function paintParkGuide() {
+    const panel = el('park-destination');
+    if (!panel) return;
+    const identity = parkGuideIdentity;
+    panel.hidden = !identity || !parkStaging() || !modeAllowed('inquiry') || trainingMode;
+    el('park-help').hidden = !parkStaging() || !panel.hidden;
+    const snapshot = panel.hidden ? null : readDownloadedInquiry();
+    const unit = snapshot?.items.find(u => Number(u.container_id) === Number(identity.asset_id));
+    el('inquiry-download').hidden = movementMode.value !== 'inquiry' &&
+      (!parkStaging() || Boolean(unit));
+    if (panel.hidden) {
+      for (const id of ['park-unit', 'park-target', 'park-route-detail', 'park-route-time']) {
+        if (el(id)) el(id).textContent = '';
+      }
+      return;
+    }
+    const [heading, detail] = parkRoute(unit);
+    el('park-unit').textContent = 'C' + String(identity.asset_id).padStart(3, '0') +
+      (unit?.description ? ' · ' + unit.description : '');
+    el('park-target').textContent = heading;
+    el('park-route-detail').textContent = detail;
+    el('park-route-time').textContent = snapshot
+      ? (!navigator.onLine || referenceUnavailable ? 'Offline copy · ' : 'Downloaded · ') +
+        new Date(snapshot.generated_at).toLocaleString() + ' · Record where it stands now.'
+      : 'Record the actual location only.';
   }
 
   function stagingReferenceHtml(unit,snapshot) {
@@ -840,7 +898,8 @@
   function showParkControls() {
     if (!parkStaging() || !pendingIdentity || reviewing || recording) return;
     const top = document.querySelector('.compact-status-shell')?.offsetHeight || 0;
-    const target = knownReference.closest('label') || knownReference;
+    const guide = el('park-destination');
+    const target = guide && !guide.hidden ? guide : knownReference.closest('label') || knownReference;
     window.scrollBy(0, target.getBoundingClientRect().top - top - 16);
   }
 
@@ -1088,6 +1147,7 @@
   }
 
   function clearPending() {
+    setParkGuide(null);
     clearPackingPanel();
     selectionGeneration += 1;
     contentsDecision = null;
@@ -2281,6 +2341,7 @@
   let stagedLabel = null;
   function clearStageActions() {
     stagedLabel = null;
+    if (!pendingIdentity) setParkGuide(null);
     el('park-actions').hidden = true;
   }
   function offerStageActions(identity, method, destination) {
@@ -2334,6 +2395,7 @@
     placementStageId = null;
     clearPackingPanel();
     pendingIdentity = identity;
+    if (parkStaging()) setParkGuide(identity);
     pendingCaptureMethod = captureMethod;
     renderScannerLayoutState();
     pendingContents = null;
@@ -2354,6 +2416,7 @@
     } catch (error) {
       if (generation !== selectionGeneration) return;
       if (navigator.onLine) {
+        if ([401,403].includes(error.httpStatus)) discardInquiry();
         clearPending();
         setFeedback('warning', identity.identity + ' — ' + (error.message || error));
         return;
@@ -2540,6 +2603,10 @@
 
       const method = pendingCaptureMethod;
       resetAssetEntryForNextScan();
+      if (parkStaging()) {
+        setParkGuide(identity);
+        el('park-destination')?.scrollIntoView({block:'center'});
+      }
       if (parkStaging() && !result.queued && result.movement?.setup_movement_event_id &&
           result.movement.asset_id === identity.asset_id && result.movement.movement_action === 'CONTAINER_MOVE') {
         offerStageActions(identity,method,payload.destination_location_note);
@@ -2880,8 +2947,8 @@
     renderScannerLayoutState();
     locationPanel.hidden = isTool();
     el('mode-help').hidden = !isTool();
-    el('inquiry-download').hidden = value !== 'inquiry';
-    if (value==='inquiry') { inquiryStatus(); void refreshInquiry(); }
+    el('inquiry-download').hidden = value !== 'inquiry' && value !== 'park';
+    if (value==='inquiry' || value==='park') { inquiryStatus(); void refreshInquiry(); }
     el('mode-help').textContent = value === 'load' ? 'Scan each unit as it goes onto the trailer. Verify missed packing checks here or pause to set aside.' : value === 'receive' ? 'Scan once at unloading. Each released Container or Kit records arrival automatically and shows Home.' : value === 'pack' ? 'Online packing · scan the Container or Kit first.' : 'Read only · scan a Container or Kit to see packing destinations and expected contents.';
     el('park-help').hidden = !parkStaging();
     el('park-next').hidden = true;
@@ -2999,7 +3066,7 @@
     void refreshInquiry();
     if (parkStaging() && !knownReference.value) void loadParkStages();
   });
-  window.addEventListener('offline', updateNetwork);
+  window.addEventListener('offline', () => { updateNetwork(); paintParkGuide(); });
   window.addEventListener('pagehide', function () {
     stopScanner();
     void stopCamera();
