@@ -86,14 +86,20 @@ def pick_destination(item, setup_stages=()):
         if item.get("route") == "SHARED":
             parts.append("Confirm stop order · " + " / ".join(stops))
         else:
-            parts.append(("Next stop · " if linked != stops else "Destination Stage · ") + stops[0])
+            parts.append(("Next stop · " if len(stops) > 1 or linked != stops else "Destination Stage · ") + stops[0])
             if len(stops) > 1:
                 parts.append("Other stops · " + " / ".join(stops[1:]))
-    if linked and linked != stops:
-        parts.append(("Packing Stage · " if len(linked) == 1 else "Packing Stages · ") + " / ".join(linked))
-    if not linked and setup_stages and list(setup_stages) != stops:
-        prefix = "Setup Stage · " if len(setup_stages) == 1 else "Setup Stages · Confirm order · "
-        parts.append(prefix + " / ".join(setup_stages))
+    # A display may add a non-delivery link, such as an Elf animation.
+    # Never repeat a planned stop or turn that extra link into a second delivery.
+    extra = [stage for stage in (linked or setup_stages or ()) if stage not in stops]
+    if extra:
+        if stops:
+            prefix = "Inquiry only · " if linked else "Setup reference only · "
+        elif linked:
+            prefix = "Packing Stage · " if len(extra) == 1 else "Packing Stages · "
+        else:
+            prefix = "Setup Stage · " if len(extra) == 1 else "Setup Stages · Confirm order · "
+        parts.append(prefix + " / ".join(extra))
     return " · ".join(parts) or "Stage unassigned · Ask a manager before moving"
 
 

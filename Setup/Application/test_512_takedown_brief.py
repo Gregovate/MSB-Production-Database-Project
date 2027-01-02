@@ -172,7 +172,7 @@ def test_pick_route_and_scan_instructions():
     report = brief.summarize(NOW, dict(tasks=[], inventory_review=[]), dict(items=[item]), [], [row])
     for body in brief.render(report):
         assert "Record Location → Takedown" in body
-        assert "Next stop · Override · Other stops · A · Packing Stages · A / B" in body
+        assert "Next stop · Override · Other stops · A · Inquiry only · B" in body
         assert "Home rack" not in body
     assert report["sections"][6]["help"] == brief.PICK_HELP
     assert "Confirm stop order" in brief.pick_destination(dict(item,route="SHARED"))
@@ -206,3 +206,12 @@ def test_reusable_setup_stage_without_issued_task():
     assert "Stage A" not in brief.pick_destination({"route":"HOLD"}, ["Stage A"])
     assert "Stage B" not in brief.pick_destination({"stages":[{"stage_name":"Stage A"}]}, ["Stage B"])
     assert "Next stop · Override" in brief.pick_destination({"stops":[{"stage_name":"Override"}]}, ["Stage B"])
+
+def test_january_pick_destinations():
+    def route(stops, links):
+        return brief.pick_destination(dict(route="IN_TRANSIT",
+            stops=[dict(stage_name=x) for x in stops], stages=[dict(stage_name=x) for x in links]))
+    assert route(["Sledders", "Sledders", "Polar Bear"], ["Sledders", "Polar Bear"]) == (
+        "Next stop · Sledders · Other stops · Polar Bear")
+    assert route(["Food Collection"], []) == "Next stop · Food Collection"
+    assert route(["Elf Choir"], ["Elf Choir", "Animation"]) == "Next stop · Elf Choir · Inquiry only · Animation"
