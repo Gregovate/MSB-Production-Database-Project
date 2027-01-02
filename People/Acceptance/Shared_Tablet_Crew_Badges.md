@@ -5,10 +5,10 @@ Review build only. People V0.2.4-crew, Setup V0.3.160-crew and People migration 
 | Tablet | Cloudflare account | Deployment |
 | --- | --- | --- |
 | 01–05 | tablet-01 through tablet-05 at sheboyganlights.org | Existing shared fleet, including 04 |
-| 06 | tablet-06@sheboyganlights.org | Rich's former configuration. Pending reset and shared provisioning |
+| 06 | tablet-06@sheboyganlights.org | Reset complete. Homepage set to https://my.sheboyganlights.org/ on January 2. Cloudflare identity and scanner checks pending |
 | 07 | Reserved for Rick H. | Deferred. Preserve current setup. Excluded from badge login |
 
-Before resetting 06, reconcile any local offline work with server receipts. Preserve files and scanner profiles off-device. Confirm access to existing accounts and device management. Remove the former Google account from the device before using Android Settings to reset. Set up 06 with its own device identity. Check Chrome, Cloudflare identity, scanner suffix and camera permissions against a known working tablet. Never record unlock codes or personal PINs here.
+On 06, confirm that Cloudflare identifies the tablet as tablet-06@sheboyganlights.org before testing any operator sign-in. Check Chrome, Cloudflare identity, scanner suffix and camera permissions against a known working tablet. Never record unlock codes or personal PINs here.
 
 ## Workflow
 
