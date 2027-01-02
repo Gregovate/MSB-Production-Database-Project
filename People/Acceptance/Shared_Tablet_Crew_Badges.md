@@ -7,10 +7,10 @@ All tablets use https://my.sheboyganlights.org/ as the homepage. Homepage config
 | Tablet | Cloudflare account | Deployment |
 | --- | --- | --- |
 | 01–05 | tablet-01 through tablet-05 at sheboyganlights.org | Existing shared fleet, including 04 |
-| 06 | tablet-06@sheboyganlights.org | Reset and homepage complete January 2. Cloudflare identity and scanner checks pending |
+| 06 | tablet-06@sheboyganlights.org | Reset and homepage complete January 2. Greg confirmed Cloudflare sign-in as tablet-06@sheboyganlights.org. Scanner and badge handoff tests pending |
 | 07 | Reserved for Rick H. | Deferred. Preserve current setup. Excluded from badge login |
 
-On 06, confirm that Cloudflare identifies the tablet as tablet-06@sheboyganlights.org before testing any operator sign-in. Check Chrome, Cloudflare identity, scanner suffix and camera permissions against a known working tablet. Never record unlock codes or personal PINs here.
+On 06, check scanner suffix and camera permissions against a known working tablet. Test the two-person handoff once the badge build is available. Never record unlock codes or personal PINs here.
 
 ## Workflow
 
