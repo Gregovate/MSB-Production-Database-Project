@@ -392,6 +392,7 @@
       access = JSON.parse(cached);
     }
 
+    window.msbBindOperator?.(access);
     operatorBadge.textContent = (access.display_name || access.authenticated_email || 'Signed in')
       + ' · ' + (access.role_name || 'Setup');
     if (!access.can_move_setup_assets && !access.can_read_setup && !canPack()) {
@@ -1014,7 +1015,8 @@
       },
       body: JSON.stringify(payload)
     });
-    return data.movement || {};
+    if (!data.movement?.setup_movement_event_id) throw new Error('Movement not acknowledged');
+    return data.movement;
   }
 
   async function queueMovement(payload) {
@@ -2869,6 +2871,12 @@
     try {
       const rows = await queueRows();
       for (const row of rows) {
+        // Never replay a former operator's queue under a different session.
+        const owner = String(row.captured_operator_email || '').trim().toLowerCase();
+        if (!owner || owner !== String(access?.authenticated_email || '').trim().toLowerCase()) {
+          setFeedback('blocked', 'Queue held for the original operator. Switch operator before retrying.');
+          break;
+        }
         try {
           await postMovement(Object.assign({}, row, {offline_captured: true}));
           await deleteQueue(row.client_event_id);
@@ -3083,7 +3091,7 @@
     await refreshQueueState();
     void registerServiceWorker();
     try {
-      await loadAccess();
+      try { await loadAccess(); } finally { await reviewQueue(); }
       await resolveSeason();
     } catch (error) {
       setFeedback('blocked', error.message || error);

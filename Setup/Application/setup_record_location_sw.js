@@ -1,11 +1,12 @@
 'use strict';
 
-const CACHE_NAME = 'msb-setup-record-location-v53-park-destination';
+const CACHE_NAME = 'msb-setup-record-location-v54-operator';
 const SHELL = [
   './',
+  'assets/setup_operator.js?v=2027-01-02.159',
   'assets/setup_record_location.css?v=2027-01-01.156',
   'assets/setup_pack_scanner.js?v=2027-01-01.158',
-  'assets/setup_record_location.js?v=2027-01-01.159',
+  'assets/setup_record_location.js?v=2027-01-02.159',
   'location-references.json'
 ];
 
@@ -45,7 +46,7 @@ async function cacheable(request,response) {
   if(path.endsWith('location-references.json'))return !type.includes('text/html');
   if(!type.includes('text/html'))return false;
   const html=await response.clone().text();
-  return html.includes('id="movement-queue"') && html.includes('V0.3.158-container-pack');
+  return html.includes('id="movement-queue"') && html.includes('V0.3.159-operator');
 }
 
 async function networkFirst(request) {
