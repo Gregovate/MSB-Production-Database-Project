@@ -47,7 +47,7 @@ def test_read_only_cache_and_queue_export_contract():
     assert "JSON.stringify(backup,null,2)" in export
     assert all(x not in export for x in ["deleteQueue(", "putQueue(", "postMovement("])
     assert "if (!response.ok || response.redirected) return false" in sw
-    assert "V0.3.159-operator" in sw
+    assert "V0.3.160-crew" in sw
     assert 'camera barcode' in (APP/"setup_pack_scanner.js").read_text().lower()
 
 

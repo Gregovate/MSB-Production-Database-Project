@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MSB · Crew sign-in</title>
+<style>
+body{background:#102638;color:white;font:20px system-ui;margin:0}
+main{max-width:460px;padding:24px;margin:5vh auto}
+input,button{display:block;box-sizing:border-box;width:100%;margin:8px 0 24px;padding:16px;font:inherit;border:0;border-radius:9px}
+button{background:#83e6d3;font-weight:bold;color:#102638}small{color:#83e6d3}p{color:#ffd896}
+</style></head><body><main>
+<small>MSB • SETUP AND TAKEDOWN</small><h1>Crew sign-in</h1>
+<form autocomplete="off">
+<label>1 · Scan your badge<input id="badge" type="password" autocomplete="off" autofocus required></label>
+<label>2 · Personal PIN<input id="pin" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="off" required></label>
+<button>Sign in</button></form><p role="alert"></p></main>
+<script src="setup_operator.js?v=2027-01-02.160" data-login></script></body></html>

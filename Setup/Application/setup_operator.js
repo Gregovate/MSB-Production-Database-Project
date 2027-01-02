@@ -9,6 +9,57 @@
   const original = window.fetch.bind(window);
   const key = 'msb.setup.operator.switch';
   const clean = value => String(value || '').trim().toLowerCase();
+  // On fleet tablets Cloudflare continues to identify the physical device.
+  // Use a separate page so a badge scan never reaches an asset scanner.
+  const shift = async body => {
+    const r = await original(new URL('api/setup/crew-shift',root),{
+      method:'POST',cache:'no-store',redirect:'error',
+      headers:{'Content-Type':'application/json','X-MSB-Setup-Command':'1','X-Requested-With':'XMLHttpRequest'},
+      body:JSON.stringify(body)
+    });
+    if (!r.ok || (await r.json()).ok !== true) throw Error('Sign-in failed');
+    localStorage.removeItem('msb.setup.movement.access');
+    localStorage.setItem(key,String(Date.now()));
+  };
+  if (source.hasAttribute('data-login')) {
+    const badge=document.querySelector('#badge'), pin=document.querySelector('#pin');
+    const form=document.querySelector('form'), submit=form.querySelector('button');
+    badge.onkeydown=e=>{
+      if (e.key==='Enter') { e.preventDefault(); pin.focus(); }
+    };
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if (submit.disabled) return;
+      submit.disabled=true;
+      try {
+        await shift({badge:badge.value,pin:pin.value});
+        const screen=new URLSearchParams(location.search).get('screen');
+        const dest=new URL('operator',root);
+        if (['pick-list','record-location'].includes(screen)) dest.searchParams.set('screen',screen);
+        location.replace(dest.href);
+      } catch (_) {
+        document.querySelector('[role=alert]').textContent='Check badge, PIN and connection. Repeated failures temporarily pause sign-in.';
+        form.reset(); badge.focus(); submit.disabled=false;
+      }
+    };
+    return;
+  }
+  let shared=false;
+  function login() {
+    const dest=new URL('crew',root);
+    const screen=landing ? new URLSearchParams(location.search).get('screen') : location.pathname.slice(root.pathname.length).split('/')[0];
+    if (['pick-list','record-location'].includes(screen)) dest.searchParams.set('screen',screen);
+    location.replace(dest.href);
+  }
+  function checkDevice(response) {
+    if (response.headers.get('X-MSB-Tablet')!=='1') return;
+    shared=true;
+    switchButton.textContent='Switch captain';
+    if (response.status===401 && !locked) {
+      lock('Scan your badge to continue.');
+      login();
+    }
+  }
   let operator = '', locked = false, pending = 0;
   const bar = document.createElement('div');
   bar.className = 'no-print';
@@ -34,9 +85,18 @@
   }
   const reload = button('Reload', () => location.reload());
   reload.hidden = true;
-  button('Switch operator', () => {
+  const switchButton=button('Switch operator', async () => {
     if (!navigator.onLine) return alert('Reconnect before switching operators.');
     if (pending) return alert('Wait for saving to finish before switching.');
+    if (shared) {
+      if (!confirm('End this shift? Queued scans stay with their original operator.')) return;
+      try {
+        await shift({action:'end'});
+        lock('Shift ended.');
+        login();
+      } catch (_) { lock('Could not confirm sign-out. Reload before handing over.'); }
+      return;
+    }
     if (!confirm('Switch operator? Save unfinished work in all tabs first. Queued scans stay on this tablet. Cloudflare signs you out of all Access applications. Choose your own MSB email on return.')) return;
     // Clear only the cached scanner identity. Leave both IndexedDB queues intact.
     localStorage.removeItem('msb.setup.movement.access');
@@ -58,6 +118,7 @@
     if (locked || !navigator.onLine) return;
     try {
       const result = await original(access, {cache:'no-store', headers:{'X-Requested-With':'XMLHttpRequest','X-MSB-Identity-Check':'1'}});
+      checkDevice(result);
       if (result.redirected || [401,403].includes(result.status)) return lock('Sign in again.');
       if (!result.ok) return;
       const account = (await result.json()).access;
@@ -77,7 +138,7 @@
     if (locked || !email) return;
     if (operator && operator !== email) return lock('Operator changed. Reload before working.');
     operator = email;
-    label.textContent = email + (account.can_read_setup ? '' : ' · No Setup access');
+    label.textContent = (shared && account.display_name ? account.display_name + " · " : "") + email + (account.can_read_setup ? '' : ' · No Setup access');
   }
   window.msbBindOperator = bind;
   window.addEventListener('pageshow', event => { if (event.persisted) verify(); });
@@ -101,6 +162,7 @@
     }
     try {
       const res = await original(input,{...options,headers,cache:'no-store'});
+      checkDevice(res);
       if (res.status === 401 || (res.redirected && res.headers.get('content-type')?.includes('text/html'))) {
         lock('Sign-in expired. Switch operator to sign in again.');
         return Response.json({error:label.textContent},{status:401});

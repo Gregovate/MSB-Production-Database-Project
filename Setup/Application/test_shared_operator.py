@@ -66,3 +66,51 @@ def test_cloudflare_switch_and_stale_tab():
         a.get_by_text('Continue as tom@example.org').click()
         a.wait_for_url('**/setup/record-location/')
         browser.close()
+
+
+def test_tablet04_badge_to_scanner_and_back():
+    """Browser only. The disposable PostgreSQL test covers credential checks."""
+    pw = pytest.importorskip('playwright.sync_api')
+    from production_backend import app
+    from urllib.parse import urlparse
+    import json
+    with pw.sync_playwright() as p:
+        exe=os.getenv('MSB_TEST_CHROMIUM') or p.chromium.executable_path
+        if not Path(exe).exists():
+            pytest.skip('No browser installed')
+        browser=p.chromium.launch(executable_path=exe)
+        tab=browser.new_page()
+        tab.set_default_timeout(4500)
+        logged_in=False
+        def serve(route):
+            nonlocal logged_in
+            req=route.request
+            path=urlparse(req.url).path.removeprefix('/setup')
+            headers={'X-MSB-Tablet':'1'}
+            if path=='/api/setup/crew-shift':
+                data=json.loads(req.post_data)
+                logged_in=data.get('action')!='end'
+                return route.fulfill(json={'ok':True},headers=headers)
+            if path=='/api/setup/access':
+                if not logged_in:
+                    return route.fulfill(status=401,headers=headers,json={})
+                return route.fulfill(headers=headers,json={'access':dict(authenticated_email='crew@example.org',display_name='Crew Test',can_read_setup=True)})
+            if path=='/record-location/':
+                return route.fulfill(content_type='text/html',body='<body><script src="assets/setup_operator.js" data-root="../" data-verify></script>')
+            res=app.test_client().get(path)
+            return route.fulfill(status=res.status_code,content_type=res.content_type,body=res.data)
+        tab.route('**/*',serve)
+        tab.goto('https://test.invalid/setup/operator?screen=record-location')
+        tab.wait_for_url('**/crew?screen=record-location')
+        tab.fill('#badge','MSB1:00000000-0000-4000-8000-000000000001')
+        tab.press('#badge','Enter')
+        assert tab.evaluate('document.activeElement.id')=='pin'
+        tab.fill('#pin','847203')
+        tab.press('#pin','Enter')
+        tab.get_by_text('Continue as Crew Test').click()
+        tab.wait_for_url('**/record-location/')
+        tab.on('dialog',lambda d:d.accept())
+        tab.get_by_text('Switch captain').click()
+        tab.wait_for_url('**/crew?screen=record-location')
+        assert not logged_in
+        browser.close()

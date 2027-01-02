@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Crew badges · MSB People</title>
+<script defer src="static/qrcode.min.js"></script>
+<script defer src="static/crew_badges.js"></script>
+<style>
+body{font:17px system-ui;color:#132b40;background:#eef4f7;margin:0}
+main{max-width:940px;margin:auto;padding:24px}
+h1{margin-bottom:6px}button,input{font:inherit;padding:11px;border-radius:8px}
+button{background:#005e76;color:white;border:0;cursor:pointer}button:disabled{opacity:.5}
+input[type=checkbox]{width:25px;height:25px}article,nav{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+article{background:white;padding:14px;margin:8px 0;border-radius:10px}article span{flex:1;min-width:160px}
+small{display:block;color:#466074}.danger{background:#93232a}
+#print{display:none}
+@media print{main{display:none}#print{display:flex;flex-wrap:wrap;gap:4mm}
+section{width:82mm;height:49mm;break-inside:avoid;border:1px dashed #555;display:flex;gap:4mm;align-items:center;padding:2mm;box-sizing:border-box}
+section img{width:30mm;height:30mm;margin:3mm}strong{overflow-wrap:anywhere;font-size:12pt}}
+</style></head>
+<body><main><a href="./">← People Manager</a><h1>Crew badges</h1>
+<p>Issue badges individually. Select issued badges to print or reprint. Revoke lost badges before issuing replacements.</p>
+<nav><input id="search" type="search" placeholder="Find a person" aria-label="Find a person"><button id="select">Select visible badges</button><button id="run" disabled>Print selected</button></nav>
+<p role="status" id="status">Checking roster…</p><div id="list"></div><dialog id="enroll"><form method="dialog" autocomplete="off">
+<h2 id="who"></h2><p>Have the operator choose a personal six-digit PIN. Keep it separate from the device PIN.</p>
+<p><input type="password" inputmode="numeric" required maxlength="6" pattern="[0-9]{6}" id="pin" autocomplete="new-password" placeholder="Personal PIN"></p>
+<p><input type="password" inputmode="numeric" required maxlength="6" pattern="[0-9]{6}" id="repeat" autocomplete="new-password" placeholder="Repeat PIN"></p>
+<button value="cancel" formnovalidate>Cancel</button> <button value="save">Issue</button></form></dialog></main><div id="print"></div></body></html>

@@ -67,8 +67,8 @@ def test_release_version_and_assets_are_exact():
     backend = read(APP / "production_backend.py")
     client = read(APP / "setup_catalog_dirty_guard.js")
     html = read(APP / "production.html")
-    assert 'PRODUCTION_VERSION = "V0.3.159-operator"' in backend
-    assert "CLIENT_BUILD = 'V0.3.159-operator'" in client
+    assert 'PRODUCTION_VERSION = "V0.3.160-crew"' in backend
+    assert "CLIENT_BUILD = 'V0.3.160-crew'" in client
     for filename in ("setup_pack_scanner.js","setup_scheduling_board.js","setup_scheduling_board.css",
                      "setup_next_pass.js","setup_next_pass.css"):
         pin = ("2027-01-01.156.3" if filename in ("setup_scheduling_board.js","setup_scheduling_board.css") else

@@ -5,7 +5,7 @@ import os
 from typing import Any
 
 import psycopg2
-from flask import Blueprint, Response, jsonify, request, send_file
+from flask import Blueprint, g, Response, jsonify, request, send_file
 
 from backend import (
     ConfigError,
@@ -51,6 +51,8 @@ def setup_repository() -> SetupRepository:
 
 
 def authenticated_email() -> str:
+    if getattr(g, "crew_email", None):
+        return g.crew_email
     email = (request.headers.get(CLOUDFLARE_EMAIL_HEADER) or "").strip().lower()
     if not email:
         raise SetupAuthenticationError("Cloudflare Access operator identity is missing")

@@ -337,8 +337,8 @@ def test_identity_reconciliation_report_surfaces_safe_and_conflict_states() -> N
         assert disposition in SQL_005
 
 
-def test_people_release_version_is_v023() -> None:
-    assert 'APP_VERSION = "V0.2.3"' in BACKEND
+def test_people_release_version_is_v024_crew() -> None:
+    assert 'APP_VERSION = "V0.2.4-crew"' in BACKEND
 
 
 def test_people_health_exposes_identity_reconciliation_contract() -> None:

@@ -25,7 +25,7 @@ window.fetch=async (url,options={})=>{
  const path=String(url), action=options.body ? JSON.parse(options.body) : null;
  let body={};
  if(path.includes('api/setup/access')) body={access:{authenticated_email:'fixture@example.org',can_read_setup:true}};
- if(path.includes('api/health')) body={version:'V0.3.159-operator'};
+ if(path.includes('api/health')) body={version:'V0.3.160-crew'};
  if(path.includes('qc/intake-candidates')) throw Error('Normal QC requested legacy Intake');
  if(path.includes('api/setup/qc/action')) {
   qcWrites.push(action);

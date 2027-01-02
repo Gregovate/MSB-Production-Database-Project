@@ -43,7 +43,7 @@ from setup_display_ownership import install_setup_display_ownership
 from setup_assignment_layer import install_setup_assignment_layer
 from setup_kit_box_catalog_fix import install_setup_kit_box_catalog_fix
 
-PRODUCTION_VERSION = "V0.3.159-operator"
+PRODUCTION_VERSION = "V0.3.160-crew"
 
 # #222 lightweight Production request instrumentation.
 #
@@ -333,6 +333,11 @@ def _setup_maybe_gzip_json(response):
     return response
 
 
+@app.get("/crew")
+def crew_login():
+    return _no_store(send_from_directory(BASE_DIR, "crew_login.html"))
+
+
 @app.get("/operator")
 def operator_return():
     # Fixed landing page after Cloudflare login. No commands or automatic replay.
@@ -341,7 +346,12 @@ def operator_return():
 <title>Confirm MSB operator</title></head><body style="margin:0;font:20px system-ui">
 <main id="operator-confirm" style="padding:20px">Check your email above.
 If it is incorrect, switch operator and select your own MSB account.</main>
-<script src="setup_operator.js?v=2027-01-02.159"></script></body></html>""", mimetype="text/html"))
+<script src="setup_operator.js?v=2027-01-02.160"></script></body></html>""", mimetype="text/html"))
+
+
+from crew_tablet import install as install_crew_tablet
+from setup_api import setup_repository
+install_crew_tablet(app, setup_repository)
 
 
 @app.before_request
@@ -351,7 +361,7 @@ def check_expected_operator():
     if (expected is not None and request.method not in ("GET", "HEAD", "OPTIONS")
             and request.path.startswith("/api/")
             and (not expected.strip() or expected.strip().lower() !=
-                 request.headers.get(_SETUP_OPERATOR_HEADER, "").strip().lower())):
+                 (getattr(g, "crew_email", None) or request.headers.get(_SETUP_OPERATOR_HEADER, "")).strip().lower())):
         return jsonify(error="Operator changed. Reload before saving."), 409, {"X-MSB-Operator-Changed": "1"}
 
 

@@ -1,14 +1,14 @@
 'use strict';
 
-const CACHE_NAME = 'msb-setup-pick-mode-v33-operator';
+const CACHE_NAME = 'msb-setup-pick-mode-v34-crew';
 const SHELL = [
   './',
-  'assets/setup_operator.js?v=2027-01-02.159',
+  'assets/setup_operator.js?v=2027-01-02.160',
   'assets/setup_pick_list.css?v=2026-12-30.428',
   'assets/setup_pick_mode.css?v=2026-10-01.5',
   'assets/qrcode.min.js?v=1',
   'assets/setup_pick_list.js?v=2026-12-30.428',
-  'assets/setup_pick_mode.js?v=2027-01-02.159'
+  'assets/setup_pick_mode.js?v=2027-01-02.160'
 ];
 
 self.addEventListener('install', function (event) {

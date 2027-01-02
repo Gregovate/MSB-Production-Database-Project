@@ -273,3 +273,7 @@ another operator's row. The original operator must sign back in and retry.
 Do not rescan or clear site data. Verify event receipts against the movement
 report. Existing open tabs from earlier releases must reload after deployment.
 Test a two-person handoff on an online tablet before fleet rollout.
+
+### Pending shared-device revision • January 2, 2027
+
+The shared fleet is 01–05 plus Rich's 06 after reprovisioning. Rick H.'s 07 is reserved and must stay unchanged. The planned device session uses Cloudflare for the tablet and a People badge plus personal PIN for the operator. The personal login path remains for other devices. See People/Acceptance/Shared_Tablet_Crew_Badges.md for current scope, tests and release restrictions. The logout-only change in #518 is on deployment hold.

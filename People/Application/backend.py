@@ -29,7 +29,7 @@ from directus_identity_bootstrap import (
     DirectusIdentityBootstrapError,
 )
 
-APP_VERSION = "V0.2.3"
+APP_VERSION = "V0.2.4-crew"
 BASE_DIR = Path(__file__).resolve().parent
 PEOPLE_COMMAND_HEADER = "X-MSB-People-Command"
 IDENTITY_BOOTSTRAP_HEADER = "X-MSB-Identity-Bootstrap"
@@ -262,6 +262,49 @@ def js() -> Response:
 @app.get("/static/<path:name>")
 def static_asset(name: str) -> Response:
     return send_from_directory(BASE_DIR / "static", name)
+
+
+# GAL 2027-01-02 | Manager-only badge inventory. Never accept an actor from JS.
+@app.get("/crew-badges")
+def crew_badges():
+    require_people_manager()
+    return send_from_directory(BASE_DIR, "crew_badges.html")
+
+
+@app.route("/api/crew-badges", methods=["GET", "POST"])
+def crew_badge_api():
+    from uuid import UUID
+    manager = require_people_manager()
+    with database() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+        if request.method == "POST":
+            require_command_request()
+            body = json_body()
+            ensure_allowed(body, {"action", "person_id", "expected", "pin"})
+            person = body.get("person_id")
+            action = body.get("action")
+            expected = body.get("expected")
+            if type(person) is not int or not 0 < person <= 2147483647 or action not in ("issue", "revoke"):
+                raise PeopleApiError("Invalid badge request.")
+            if action == "revoke":
+                try:
+                    expected = str(UUID(str(expected)))
+                except ValueError:
+                    raise PeopleApiError("Select the current badge.")
+            elif expected is not None:
+                raise PeopleApiError("Revoke the previous badge first.")
+            pin_hash = None
+            if action == "issue":
+                from werkzeug.security import generate_password_hash
+                pin = body.get("pin")
+                if not isinstance(pin, str) or not pin.isascii() or not pin.isdigit() or len(pin) != 6 or len(set(pin)) == 1:
+                    raise PeopleApiError("Choose a personal six-digit PIN.")
+                pin_hash = generate_password_hash(pin, method="scrypt")
+            cur.execute("SELECT ref.manage_crew_badge(%s,%s,%s,%s::uuid,%s)", (manager, person, action, expected, pin_hash))
+        cur.execute("SELECT * FROM ref.crew_badge_roster(%s)", (manager,))
+        result = jsonify(roster=rows(cur))
+        conn.commit()
+    result.headers["Cache-Control"] = "private, no-store"
+    return result
 
 
 @app.get("/api/health")
