@@ -841,7 +841,9 @@ from catalog backlog, current completion from reported labor and pickup from
 physical storage. Forecast only with dated evidence. Show shared units once.
 Use the current movement pointer across the season, including unscheduled
 units. Display scan age and evidence for outstanding picks, trailer loads
-and receiving without storage. Keep unverified inventory visible after receipt.
+and outstanding returns. A Workshop receipt closes the return even without a rack code.
+Count current receipts as information. Keep unverified inventory visible after receipt.
+Separate overall task progress from work scheduled today and reports for yesterday.
 Never correct history or infer a missed scan from elapsed time.
 
 Use the governed Setup deployment and existing seasonal manager service
