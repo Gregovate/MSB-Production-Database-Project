@@ -860,3 +860,16 @@ overrides, even when no delivery is due today. Preserve holds and shared
 destinations. Never derive a Stage from Home, GPS or the description. If no
 destination is known, ask a manager before moving. Scan at the actual park
 location using Record Location in Takedown mode. No new movement command.
+
+### Named crews and reusable Setup assignments | #516
+
+Use the unfiltered day board's first-seen captain order across both shifts.
+Show the assigned first name and surname initial alongside the crew letter.
+Number technicians separately by issued specialist per day. Preserve TBD.
+The 2026 network specialist Rich is Rich N. Keep historical labor associated
+with its reported captain even after a schedule change.
+
+When Inquiry has no packing Stage, show the active reusable Setup task's
+container support links as Setup references, including tasks outside this
+annual plan. Show all such links. Never override issued stops, create demand,
+bypass a hold or use the last recorded location as a destination.
