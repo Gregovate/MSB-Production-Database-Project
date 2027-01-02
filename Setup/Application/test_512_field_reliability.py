@@ -106,3 +106,76 @@ def test_offline_stage_inquiry_and_device_preference_browser():
         assert "Last recorded · Earlier Stage" in p.inner_text("#container-tool")
         assert not posts
         browser.close()
+
+
+def test_park_scan_destination_without_inquiry_switch():
+    """GAL #516. C070 override and actual Food Collection scan are independent."""
+    pw = pytest.importorskip("playwright.sync_api")
+    sled = dict(stage_name="11-Sledders-SL")
+    bear = dict(stage_name="21-Polar Bear Playground-PB")
+    food = dict(stage_name="04-Food Collection-FC")
+    unit = dict(container_id=70, description="Sledders Kit including spacers",
+                stages=[sled, bear], stops=[sled, sled, bear], route="IN_TRANSIT")
+    session = dict(season_year=2026, active_flag=True, setup_session_id=2, session_status="PLANNING")
+    snapshot = dict(format_version=1, operator_email="test@example.org", session=session,
+                    generated_at="2027-01-01T22:00:00Z", items=[unit,
+                        dict(unit, container_id=25, route="SHARED"),
+                        dict(unit, container_id=134, route="HOLD"),
+                        dict(unit, container_id=144, stages=[], stops=[food])])
+    posts = []
+    def reply(route):
+        path = route.request.url.split("?")[0]
+        if path.endswith("/record-location/"):
+            return route.fulfill(path=APP/"record_location.html")
+        if "/assets/" in path:
+            return route.fulfill(path=APP/path.rsplit("/", 1)[-1])
+        if route.request.method == "POST":
+            posts.append(route.request.post_data_json)
+            return route.fulfill(json={"movement": {}})
+        data = {"access":dict(access=dict(can_move_setup_assets=True,authenticated_email="test@example.org")),
+                "seasons":dict(seasons=[session]), "inquiry-snapshot":dict(snapshot=snapshot),
+                "stages":dict(stages=[food,sled,bear]), "state":dict(state={"label":"Sledders Kit including spacers"})}
+        return route.fulfill(json=data.get(path.rsplit("/",1)[-1], {}))
+
+    with pw.sync_playwright() as engine:
+        exe = os.getenv("MSB_TEST_CHROMIUM") or engine.chromium.executable_path
+        if not Path(exe).exists():
+            pytest.skip("Chromium unavailable")
+        browser = engine.chromium.launch(executable_path=exe)
+        p = browser.new_page(service_workers="block", viewport=dict(width=768, height=1024))
+        p.set_default_timeout(4000)
+        p.route("**/*", reply)
+        p.goto("https://test.invalid/setup/record-location/?season_year=2026")
+        p.wait_for_function("Object.keys(localStorage).some(k=>k.startsWith('msb.setup.inquiry.v1.'))")
+        p.select_option("#movement-mode","park")
+        def scan(cid):
+            p.fill("#movement-manual-input",f"CONT:{cid}")
+            p.click("#movement-manual-go")
+            p.wait_for_selector("#movement-pending")
+            return p.inner_text("#park-target")
+        p.click("#movement-scanner-toggle")
+        p.keyboard.type("CONT:070")
+        p.keyboard.press("Enter")
+        p.wait_for_selector("#movement-pending")
+        assert p.inner_text("#park-target") == "Next stop · 11-Sledders-SL"
+        assert p.locator("#park-target").evaluate("e=>e.getBoundingClientRect().top>=0 && e.getBoundingClientRect().bottom<=innerHeight")
+        assert p.inner_text("#park-route-detail") == "Also needed at 21-Polar Bear Playground-PB"
+        assert not posts and not p.input_value("#movement-known-reference")
+        p.select_option("#movement-known-reference", food["stage_name"])
+        p.click("#movement-record-here")
+        p.click("#movement-review-confirm")
+        p.wait_for_selector("#movement-pending", state="hidden")
+        assert len(posts)==1 and "04-Food Collection-FC" in posts[0]["notes"]
+        assert "destination_stage_id" not in posts[0] and "Sledders" not in str(posts[0])
+        assert "11-Sledders-SL" in p.inner_text("#park-target")
+        p.click("#movement-scanner-toggle")
+        p.select_option("#movement-mode", "park")
+        p.context.set_offline(True)
+        assert scan(70) == "Next stop · 11-Sledders-SL"
+        assert "Offline copy" in p.inner_text("#park-route-time")
+        for cid, expected in [(25,"Confirm next stop"),(134,"HOLD"),(144,"Next stop · 04-Food"),(99,"Destination unavailable")]:
+            p.click("#movement-clear-pending")
+            assert p.is_hidden("#park-destination")
+            assert expected in scan(cid)
+        assert len(posts)==1 and p.input_value("#movement-mode")=="park"
+        browser.close()

@@ -1,11 +1,11 @@
 'use strict';
 
-const CACHE_NAME = 'msb-setup-record-location-v52-container-pack';
+const CACHE_NAME = 'msb-setup-record-location-v53-park-destination';
 const SHELL = [
   './',
   'assets/setup_record_location.css?v=2027-01-01.156',
   'assets/setup_pack_scanner.js?v=2027-01-01.158',
-  'assets/setup_record_location.js?v=2027-01-01.158',
+  'assets/setup_record_location.js?v=2027-01-01.159',
   'location-references.json'
 ];
 
