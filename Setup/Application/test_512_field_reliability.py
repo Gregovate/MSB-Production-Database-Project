@@ -179,3 +179,40 @@ def test_park_scan_destination_without_inquiry_switch():
             assert expected in scan(cid)
         assert len(posts)==1 and p.input_value("#movement-mode")=="park"
         browser.close()
+
+
+def test_setup_panel_preserves_manager_choice_during_takedown():
+    """Exercise the actual tab markup and refresh handler against a disposable board."""
+    pw = pytest.importorskip("playwright.sync_api")
+    js = (APP / "setup_next_pass.js").read_text(encoding="utf-8")
+    markup = js[js.index("  const management = document.createElement('section');"):js.index("  const perform = document.createElement('section');", js.index("  const management = document.createElement('section');"))]
+    loaders = js[js.index("async function loadTakedownBrief()"):js.index("function setup205WireManagementNavigation(")]
+    with pw.sync_playwright() as engine:
+        exe = os.getenv("MSB_TEST_CHROMIUM") or engine.chromium.executable_path
+        if not Path(exe).exists():
+            pytest.skip("Chromium unavailable")
+        browser = engine.chromium.launch(executable_path=exe)
+        page = browser.new_page()
+        page.set_content("<main></main>")
+        page.add_script_tag(content="""
+            const main = document.querySelector('main');
+            const appState = {seasonYear:2026, access:{can_manage_setup:true}};
+            const api = async () => ({summary:[], links:{}, sections:[], as_of:'Today'});
+            const setup205WireActionCenter = () => {};
+            const setup205ManagementReportHtml = () => '<div data-setup-counts="260 of 262 complete · 2 remaining">Progress</div>';
+            const setup205ActionCenterHtml = () => '<button>Review readiness</button>';
+        """ + markup + loaders)
+        page.evaluate("loadSetup205ActionCenter()")
+        panel = page.locator("#setup205-panel")
+        actions = page.get_by_text("Review readiness")
+        assert page.locator("#takedown-brief").is_visible()
+        assert "2 remaining" in panel.inner_text() and actions.is_hidden()
+        panel.locator("summary").click()
+        page.click("#setup205-actions-refresh")
+        assert actions.is_visible()
+        panel.locator("summary").press("Enter")
+        page.click("#setup205-actions-refresh")
+        assert actions.is_hidden()
+        page.evaluate("appState.seasonYear=2027; loadSetup205ActionCenter()")
+        assert actions.is_visible() and page.locator("#takedown-brief").is_hidden()
+        browser.close()
