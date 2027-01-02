@@ -1,0 +1,14 @@
+{
+  "profile": "514-field-reliability",
+  "release_tag": "PR514-512",
+  "candidate": "3908a628b193206b75bdfb78367a241bb5d57341",
+  "target": "3908a628b193206b75bdfb78367a241bb5d57341",
+  "tree": "08bf64b10c008489427350de9d04db56fcfbec1d",
+  "old_setup": "e4d2726ffabe7bc432795d6b045add01a1d798e5",
+  "shared": "b463f10d852d30b24aacf8e9657622ef93ed08de",
+  "version": "V0.3.158-container-pack",
+  "old_version": "V0.3.156-bulk-trailer-load",
+  "migrations": [
+    "Setup/Database/423_takedown_container_pack.sql"
+  ]
+}
