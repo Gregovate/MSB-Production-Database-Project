@@ -65,6 +65,8 @@ jobs:
         run: python -m pytest -q Setup/Acceptance/test_setup_505_release.py
       - name: PR506 emergency Workshop bounded release profile
         run: python -m pytest -q Setup/Acceptance/test_setup_506_release.py
+      - name: PR514 physical packing bounded release profile
+        run: python -m pytest -q Setup/Acceptance/test_setup_514_release.py
       - name: Full unchanged Setup regression
         run: python -m pytest -q -p no:cacheprovider Setup/Application
   windows-transport:
@@ -165,3 +167,8 @@ jobs:
           if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
           python Setup/Acceptance/setup_505_transport.py $PWD (Join-Path $env:RUNNER_TEMP 'msb505-package')
           if ($LASTEXITCODE -ne 0) { throw 'PR505 committed transport failed' }
+
+          [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'Setup/Acceptance/run_setup_514_release.ps1'), [ref]$tokens, [ref]$parseErrors) | Out-Null
+          if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
+          python Setup/Acceptance/setup_514_transport.py $PWD (Join-Path $env:RUNNER_TEMP 'msb514-package')
+          if ($LASTEXITCODE -ne 0) { throw 'PR514 committed transport failed' }
