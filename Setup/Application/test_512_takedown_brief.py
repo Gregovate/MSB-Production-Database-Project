@@ -180,3 +180,29 @@ def test_pick_route_and_scan_instructions():
     assert "HOLD" in brief.pick_destination(dict(item,route="HOLD"))
     assert "Packing Stage · A" == brief.pick_destination(dict(stages=[stop("A")]))
     assert "Ask a manager" in brief.pick_destination({})
+
+
+def test_labels_follow_board_and_retain_reported_person():
+    base = dict(task_id=1, scheduled=True, captain_display_name="Rick Hoffmann",
+                captain_person_id=15, work_date="2027-01-02", staffing_class="GENERAL")
+    tech = dict(base, task_id=3, staffing_class="TECHNICIAN", phase="NETWORK",
+                task_snapshot={"specialist": "Rich"})
+    labels = brief.daily_labels([base, dict(base, task_id=2, captain_person_id=7,
+                               captain_display_name="Fred Engelhardt"), tech, dict(base, task_id=4),
+                               dict(tech, task_id=5, phase="CONTROLLER", task_snapshot={"specialist":"Unassigned"})])
+    assert labels[1] == labels[4] == "Captain A – Rick H"
+    assert labels[2] == "Captain B – Fred E"
+    assert labels[3] == "Technician A – Rich N"
+    assert labels[5] == "Technician B – TBD"
+    assert brief.reported_owner(base, dict(captain_person_id=7), labels[1], {7:"Fred E"}) == "Captain – Fred E"
+
+
+def test_reusable_setup_stage_without_issued_task():
+    assert "ref.setup_task_container_support" in brief.CURRENT
+    row = dict(action="WORKSHOP_PICK", container_id=70, description="Sledders Kit",
+               occurred_at=NOW, destination_location_note=None, setup_stages=["11-Sledders-SL"])
+    assert "Setup Stage · 11-Sledders-SL" in brief.reconcile([row], NOW)[brief.PICK][0]
+    assert "Confirm order" in brief.pick_destination({}, ["Stage A","Stage B"])
+    assert "Stage A" not in brief.pick_destination({"route":"HOLD"}, ["Stage A"])
+    assert "Stage B" not in brief.pick_destination({"stages":[{"stage_name":"Stage A"}]}, ["Stage B"])
+    assert "Next stop · Override" in brief.pick_destination({"stops":[{"stage_name":"Override"}]}, ["Stage B"])

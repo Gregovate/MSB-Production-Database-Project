@@ -33,7 +33,12 @@ HEADINGS = (
 # A later movement supersedes an earlier one even if the earlier one synced last.
 CURRENT = """
 SELECT c.container_id, c.description, e.occurred_at, e.destination_location_note,
-       split_part(e.notes,' | ',2) AS action
+       split_part(e.notes,' | ',2) AS action,
+       ARRAY(SELECT DISTINCT s.stage_name
+             FROM ref.setup_task_container_support k
+             JOIN ref.setup_task t ON t.setup_task_id=k.setup_task_id AND t.active_flag
+             JOIN ref.stage s ON s.stage_id=t.stage_id
+             WHERE k.container_id=e.container_id ORDER BY s.stage_name) AS setup_stages
 FROM ops.setup_container_state cs
 JOIN ops.setup_movement_event e ON e.setup_movement_event_id=cs.last_movement_event_id
  AND e.container_id=cs.container_id AND e.setup_session_id=cs.setup_session_id
@@ -70,7 +75,7 @@ def unit(row):
     return f"C{row['container_id']:03d} · {row['description']}"
 
 
-def pick_destination(item):
+def pick_destination(item, setup_stages=()):
     """Inquiry keeps the issued route distinct from all intended packing Stages."""
     if item.get("route") == "HOLD":
         return "HOLD · " + (item.get("route_note") or "Check with a manager before moving")
@@ -86,6 +91,9 @@ def pick_destination(item):
                 parts.append("Other stops · " + " / ".join(stops[1:]))
     if linked and linked != stops:
         parts.append(("Packing Stage · " if len(linked) == 1 else "Packing Stages · ") + " / ".join(linked))
+    if not linked and setup_stages and list(setup_stages) != stops:
+        prefix = "Setup Stage · " if len(setup_stages) == 1 else "Setup Stages · Confirm order · "
+        parts.append(prefix + " / ".join(setup_stages))
     return " · ".join(parts) or "Stage unassigned · Ask a manager before moving"
 
 
@@ -96,7 +104,7 @@ def reconcile(rows, now, destinations=None):
         kind = row["action"]
         if kind == "WORKSHOP_PICK":
             group = PICK
-            location = pick_destination((destinations or {}).get(row["container_id"], {}))
+            location = pick_destination((destinations or {}).get(row["container_id"], {}), row.get("setup_stages"))
         elif kind == "TRAILER_LOAD":
             group, location = LOAD, location or "Return trailer"
         else:
@@ -127,6 +135,46 @@ def forecast(today, tasks):
     return f"{finish:%b %d, %Y} at the average task pace, excluding Sundays"
 
 
+def short_name(name):
+    words = (name or "").split()
+    return f"{words[0]} {words[-1][0]}" if len(words) > 1 else "".join(words)
+
+
+def specialist(t):
+    issued = t["task_snapshot"] if t["scheduled"] else t
+    name = (issued.get("specialist") or "").strip()
+    # The 2026 network snapshot stores only the configured first name.
+    if t["phase"] == "NETWORK" and name in ("", "Rich"):
+        return "Rich N"
+    return "" if name.lower() in ("unassigned", "tbd", "technician tbd") else name
+
+
+def daily_labels(tasks):
+    """Follow the full board's day order before sorting report rows by shift."""
+    groups = {}
+    labels = {}
+    for t in tasks:
+        if not t["scheduled"]:
+            continue
+        tech = t["staffing_class"] == "TECHNICIAN"
+        role = "Technician" if tech else "Captain"
+        key = specialist(t) if tech else t["captain_person_id"]
+        roster = groups.setdefault((t["work_date"], role), {})
+        letter = roster.setdefault(key, chr(65 + len(roster)))
+        name = short_name(key if tech else t["captain_display_name"])
+        labels[t["task_id"]] = f"{role} {letter} – {name or 'TBD'}"
+    return labels
+
+
+def reported_owner(t, report, owner, people):
+    if t["staffing_class"] == "TECHNICIAN":
+        return owner
+    captain = report.get("captain_person_id")
+    if t["scheduled"] and captain == t["captain_person_id"] and report.get("work_date") == t["work_date"]:
+        return owner
+    return "Captain – " + (people.get(captain) or (f"Person {captain}" if captain else "TBD"))
+
+
 def summarize(now, board, materials, pickups, movements):
     now = now.astimezone(CHICAGO)
     today = now.date()
@@ -138,14 +186,17 @@ def summarize(now, board, materials, pickups, movements):
     scheduled = sum(bool(t["scheduled"]) for t in tasks)
     total_minutes = day_minutes = headcounts = 0
     finished = partial = pending = 0
+    labels = daily_labels(tasks)
+    people = {p["person_id"]: short_name(p["display_name"]) for p in board.get("captains", [])}
     seen_units = set()
     for t in sorted(tasks, key=lambda t: (t["shift"] or "", t["captain_display_name"] or "",
                                            t.get("shift_position") or 0, t["task_id"])):
         issued = t["task_snapshot"] if t["scheduled"] else t
         name = f"{t['stage_name']} · {issued['task_name']} (#{t['task_id']})"
         tech = t["staffing_class"] == "TECHNICIAN"
-        owner = ((issued.get("specialist") or ("Rich" if t["phase"] == "NETWORK" else "Technician TBD"))
-                 if tech else t["captain_display_name"] or "Captain TBD")
+        owner = labels.get(t["task_id"])
+        if not owner:
+            owner = "Technician – " + (short_name(specialist(t)) or "TBD") if tech else "Captain TBD"
         label = f"{t['shift']} · {owner} · {name}"
         prior = [r for r in t["reports"] if r["actual_date"] == yesterday]
         for r in t["reports"]:
@@ -163,7 +214,8 @@ def summarize(now, board, materials, pickups, movements):
                 detail += " · complete" if t["complete"] else " · awaiting release"
             else:
                 partial += 1
-            groups[HEADINGS[0]].append(f"{name} · {detail} · {sum(r['minutes']*r['actual_crew'] for r in prior)/60:.2f} person-hours")
+            owners = " / ".join(dict.fromkeys(reported_owner(t, r, owner, people) for r in prior))
+            groups[HEADINGS[0]].append(f"{owners} · {name} · {detail} · {sum(r['minutes']*r['actual_crew'] for r in prior)/60:.2f} person-hours")
         if t["scheduled"] and not t["complete"]:
             if t["work_date"] < str(today) and not any(
                 r["work_date"] == t["work_date"] and r["shift"] == t["shift"]
@@ -177,11 +229,11 @@ def summarize(now, board, materials, pickups, movements):
                 if not tech:
                     detail += f" · crew with captain {staff or 'TBD'}"
                 groups[HEADINGS[3 if tech else 2]].append(detail)
-                if (tech and owner == "Technician TBD") or (not tech and (
+                if (tech and not specialist(t)) or (not tech and (
                         not t["captain_person_id"] or not staff or (minimum and staff < minimum))):
                     groups[HEADINGS[4]].append(detail)
         if t["progress"] == 100 and not t["complete"] and t["packing_required"]:
-            groups[HEADINGS[8]].append(f"{name} · work reported, packing release pending")
+            groups[HEADINGS[8]].append(f"{owner} · {name} · work reported, packing release pending")
         for u in t["units"]:
             cid = u["container_id"]
             if not cid or cid in seen_units or u["ready"]:
