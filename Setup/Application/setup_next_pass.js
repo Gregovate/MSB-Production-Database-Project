@@ -2257,6 +2257,7 @@ async function loadTakedownBrief() {
     for (const section of data.sections) {
       const box = add(target, 'details', '');
       add(box, 'summary', section.title + ' · ' + section.rows.length);
+      if (section.help) add(box, 'p', section.help);
       const list = add(box, 'ul', '');
       for (const row of section.rows) add(list, 'li', row);
     }

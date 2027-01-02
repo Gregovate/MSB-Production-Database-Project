@@ -160,3 +160,23 @@ def test_daily_and_overall_use_different_scopes():
         assert "Overall Takedown · 0 of 4 tasks complete" in body
         assert "Today (2027-01-02) · 0 of 3 scheduled tasks complete" in body
         assert "Yesterday (2027-01-01) reports" in body
+
+
+def test_pick_route_and_scan_instructions():
+    row = dict(action="WORKSHOP_PICK", container_id=12, description="Shared kit",
+               destination_location_note="Home rack", occurred_at=NOW)
+    def stop(name):
+        return dict(stage_name=name, delivery_date="2027-01-10")
+    item = dict(container_id=12, route="IN_TRANSIT", stages=[stop("A"),stop("B")],
+                stops=[stop("Override"),stop("A"),stop("A")])
+    report = brief.summarize(NOW, dict(tasks=[], inventory_review=[]), dict(items=[item]), [], [row])
+    for body in brief.render(report):
+        assert "Record Location → Takedown" in body
+        assert "Next stop · Override · Other stops · A · Packing Stages · A / B" in body
+        assert "Home rack" not in body
+    assert report["sections"][6]["help"] == brief.PICK_HELP
+    assert "Confirm stop order" in brief.pick_destination(dict(item,route="SHARED"))
+    assert "Next stop" not in brief.pick_destination(dict(item,route="SHARED"))
+    assert "HOLD" in brief.pick_destination(dict(item,route="HOLD"))
+    assert "Packing Stage · A" == brief.pick_destination(dict(stages=[stop("A")]))
+    assert "Ask a manager" in brief.pick_destination({})

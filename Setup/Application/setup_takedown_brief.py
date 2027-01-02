@@ -14,7 +14,13 @@ LINKS = {
     "Takedown Pick List": "https://my.sheboyganlights.org/setup/pick-list/?operation=TAKEDOWN&season_year=2026",
     "Pickup List": "https://my.sheboyganlights.org/setup/container-pickups/?season_year=2026",
 }
-PICK = "Workshop picks awaiting another scan"
+PICK = "Picked at Workshop · Confirm location"
+PICK_HELP = (
+    "The Workshop pick is the last scan on file. Locate each container or kit. "
+    "If it’s in the park, use Record Location → Takedown to scan it where it stands, "
+    "confirm the location and save. If it’s still at the Workshop or on the truck, "
+    "scan it after unloading. Check with a manager before moving a shared or unassigned unit."
+)
 LOAD = "Trailer loads awaiting Workshop receipt"
 HEADINGS = (
     "Yesterday’s work", "Missing reports", "Today’s crews", "Technicians today",
@@ -53,7 +59,7 @@ def read_brief(dsn, now):
         session = board["session"]
         if not session or session["session_status"] in ("COMPLETE", "HISTORICAL_VERIFICATION"):
             raise ValueError("No open 2026 Takedown session")
-        materials = repo.takedown_materials(YEAR)
+        materials = repo.takedown_materials(YEAR, inquiry=True)
         pickups = movements.takedown_pickups(YEAR)
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute(CURRENT, (session["setup_session_id"],))
@@ -64,13 +70,33 @@ def unit(row):
     return f"C{row['container_id']:03d} · {row['description']}"
 
 
-def reconcile(rows, now):
+def pick_destination(item):
+    """Inquiry keeps the issued route distinct from all intended packing Stages."""
+    if item.get("route") == "HOLD":
+        return "HOLD · " + (item.get("route_note") or "Check with a manager before moving")
+    stops = list(dict.fromkeys(s.get("stage_name") or "Stage unknown" for s in item.get("stops", [])))
+    linked = list(dict.fromkeys(s["stage_name"] for s in item.get("stages", []) if s.get("stage_name")))
+    parts = []
+    if stops:
+        if item.get("route") == "SHARED":
+            parts.append("Confirm stop order · " + " / ".join(stops))
+        else:
+            parts.append(("Next stop · " if linked != stops else "Destination Stage · ") + stops[0])
+            if len(stops) > 1:
+                parts.append("Other stops · " + " / ".join(stops[1:]))
+    if linked and linked != stops:
+        parts.append(("Packing Stage · " if len(linked) == 1 else "Packing Stages · ") + " / ".join(linked))
+    return " · ".join(parts) or "Stage unassigned · Ask a manager before moving"
+
+
+def reconcile(rows, now, destinations=None):
     groups = {PICK: [], LOAD: []}
     for row in rows:
         location = row["destination_location_note"]
         kind = row["action"]
         if kind == "WORKSHOP_PICK":
-            group, location = PICK, location or "Workshop"
+            group = PICK
+            location = pick_destination((destinations or {}).get(row["container_id"], {}))
         elif kind == "TRAILER_LOAD":
             group, location = LOAD, location or "Return trailer"
         else:
@@ -106,7 +132,7 @@ def summarize(now, board, materials, pickups, movements):
     today = now.date()
     yesterday = str(today - timedelta(days=1))
     groups = {key: [] for key in HEADINGS}
-    groups.update(reconcile(movements, now))
+    groups.update(reconcile(movements, now, {u["container_id"]: u for u in materials["items"]}))
     tasks = [t for t in board["tasks"] if t["active"] or t["scheduled"] or t["reports"]]
     done = sum(t["complete"] for t in tasks)
     scheduled = sum(bool(t["scheduled"]) for t in tasks)
@@ -172,11 +198,10 @@ def summarize(now, board, materials, pickups, movements):
                     issues.append("Unexpected — " + ", ".join(d["name"] for d in u["unexpected"]))
             if issues:
                 groups[HEADINGS[8]].append(unit(u) + " · " + " · ".join(issues))
-    stages = {s["stage_id"]:s["stage_name"] for s in materials["stages"]}
     for u in materials["items"]:
         due = [s for s in u["stops"] if (s["delivery_date"] or s["needed_date"] or "9999") <= str(today)]
         if due and u["route"] != "IN_PLACE":
-            stops = dict.fromkeys(stages.get(s["stage_id"], "Verify stage") for s in due)
+            stops = dict.fromkeys(s.get("stage_name") or "Verify stage" for s in due)
             groups[HEADINGS[5]].append(f"{unit(u)} · {u['route'].replace('_',' ').title()} · {', '.join(stops)}")
     groups[HEADINGS[9]] = [f"{unit(u)} · {u['count_evidence']}" for u in board["inventory_review"]]
     groups[HEADINGS[10]] = [f"{unit(u)} · {u['pickup_spot']}" for u in pickups if not u["loaded"]]
@@ -197,7 +222,7 @@ def summarize(now, board, materials, pickups, movements):
     ]
     return dict(subject=f"MSB Takedown · 2026 show · {today:%a %b %d, %Y}",
                 as_of=f"{now:%Y-%m-%d %H:%M %Z}", summary=summary,
-                sections=[dict(title=k, rows=v) for k,v in groups.items()], links=LINKS)
+                sections=[dict(title=k, rows=v, help=PICK_HELP if k == PICK else "") for k,v in groups.items()], links=LINKS)
 
 
 def render(report):
@@ -209,8 +234,12 @@ def render(report):
             '<h2>'+escape(lines[0])+'</h2></div>', *('<p>'+escape(x)+'</p>' for x in lines[1:])]
     for s in report["sections"]:
         heading = f"{s['title']} ({len(s['rows'])})"
-        lines.extend(["", heading, *s["rows"]])
+        lines.extend(["", heading])
         html.append('<h3 style="background:#edf4f8;padding:8px;border-left:4px solid #12658a">'+escape(heading)+"</h3>")
+        if s.get("help"):
+            lines.append(s["help"])
+            html.append("<p>"+escape(s["help"])+"</p>")
+        lines.extend(s["rows"])
         if s["rows"]:
             html.append("<ul>"+''.join("<li>"+escape(x)+"</li>" for x in s["rows"])+"</ul>")
     for name, url in report["links"].items():
