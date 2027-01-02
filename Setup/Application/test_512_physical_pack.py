@@ -2,6 +2,7 @@
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from flask import Flask
 import setup_api
 import setup_movement_api as api
@@ -55,15 +56,16 @@ def test_physical_pack_shared_ledger_and_no_movement_writer():
     assert 'openPackingScanner(null,id' in js
 
 
-def test_unscheduled_container_browser():
-    """The real pack dialog records counts without a task or movement request."""
+@pytest.mark.parametrize("bulk",[False,True],ids=["C111-labelled","unlabelled-bulk"])
+def test_unscheduled_container_browser(bulk):
+    """Real Pack dialog verifies labelled scans or bulk counts without a task/movement."""
     import os
-    import pytest
     pw=pytest.importorskip('playwright.sync_api')
     stage=dict(stage_id=4,stage_name='04-Food Collection-FC')
+    ids=[653,678,681,726,736,745,1147,1148]  # verified actual C111 canonical assignment
     unit=dict(container_id=111,description='Eight LED lights',kit=False,revision=0,
-              state='NEW',seen=[],expected=[dict(id=i,name=f'LED light {i}',stages=[stage]) for i in range(1,9)],
-              bulk_groups=[dict(color='White',quantity=8,display_ids=list(range(1,9)))],
+              state='NEW',seen=[],expected=[dict(id=i,name=f'FC-SponsorSign {i}',stages=[stage]) for i in ids],
+              bulk_groups=[dict(color='White',quantity=8,display_ids=ids)] if bulk else [],
               accurate=False,ready=False,scheduled=False,recorded_stage_id=4,
               holds=[],unexpected=[],pack_groups=[],kit_confirmed=False)
     session=dict(season_year=2026,active_flag=True,setup_session_id=2,session_status='PLANNING')
@@ -88,6 +90,10 @@ def test_unscheduled_container_browser():
                 assert body['check_revision']==unit['revision']
                 unit['revision']+=1
                 if body['action']=='BEGIN_CHECK':unit['state']='OPEN'
+                if body['action']=='SCAN':
+                    assert not bulk and body['display_id'] in ids
+                    unit['seen']=sorted(set(unit['seen']+[body['display_id']]))
+                    unit['accurate']=unit['seen']==ids
                 if body['action']=='CAPTAIN_COUNT':
                     unit['bulk_count_evidence']=dict(mode='BULK',counts=body['counts'])
                     unit['accurate']=body['counts']=={'White':8}
@@ -112,19 +118,32 @@ def test_unscheduled_container_browser():
         p.wait_for_selector('#running-mode')
         p.keyboard.type('CONT:111')
         p.keyboard.press('Enter')
-        p.wait_for_selector('[data-captain-count]')
+        p.wait_for_selector('[data-scan]')
+        p.wait_for_selector('text=Scan each Display')
         assert 'no scheduled assignment' in p.inner_text('[data-pack-assignment]')
         assert not p.locator('[data-command=END_CHECK]').count()
-        p.fill('[data-captain-count]','7')
-        p.click('[data-captain-bulk]')
-        p.wait_for_selector('text=Count discrepancy')
-        assert not p.locator('[data-command=END_CHECK]').count()
-        p.fill('[data-captain-count]','8')
-        p.click('[data-captain-bulk]')
+        if bulk:
+            p.wait_for_selector('[data-captain-count]')
+            p.fill('[data-captain-count]','7')
+            p.click('[data-captain-bulk]')
+            p.wait_for_selector('text=Count discrepancy')
+            assert not p.locator('[data-command=END_CHECK]').count()
+            p.fill('[data-captain-count]','8')
+            p.click('[data-captain-bulk]')
+        else:
+            assert not p.locator('[data-captain-count]').count()
+            for n,did in enumerate(ids,1):
+                p.keyboard.type(f'DISP:{did}')
+                p.keyboard.press('Enter')
+                p.wait_for_selector(f'text={n} of 8 Displays scanned')
+                if n<8:
+                    assert not p.locator('[data-command=END_CHECK]').count()
+            assert 'Choose an assignment to finish' not in p.inner_text('[data-stops]')
         p.click('[data-command=END_CHECK]')
         p.select_option('[data-pickup-stage]',stage['stage_name'])
         p.click('[data-command=READY]')
         p.wait_for_selector('text=Pickup location')
-        assert [x['action'] for x in posts]==['BEGIN_CHECK','CAPTAIN_COUNT','CAPTAIN_COUNT','END_CHECK','READY']
+        expected_actions=['BEGIN_CHECK']+(['CAPTAIN_COUNT']*2 if bulk else ['SCAN']*8)+['END_CHECK','READY']
+        assert [x['action'] for x in posts]==expected_actions
         assert all('task_id' not in x for x in posts)
         browser.close()

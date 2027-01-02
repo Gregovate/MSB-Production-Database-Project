@@ -158,7 +158,7 @@ function packingStops(unit,task,tasks,confirmed,esc,code,physicalPack=false){
     detail='Ask the Captain to confirm the pickup Stage before moving.';
   }
   if(unit.state==='CHECKED'&&unit.accurate)detail='Captain · open Pack to select the pickup Stage and release.';
-  else if(!task&&unit.accurate)detail='Choose an assignment to finish the check or review the release.';
+  else if(!task&&unit.accurate&&!physicalPack)detail='Choose an assignment to finish the check or review the release.';
   // A text label keeps the location recognizable without relying on color.
   const summary=rows.map(g=>{
     const status=g.done===g.total?'Complete':(g.total-g.done)+' left · '+
