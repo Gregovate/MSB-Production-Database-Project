@@ -855,11 +855,13 @@ function installNextTabs() {
   management.className = 'view manager-only';
   management.hidden = !appState.access?.can_manage_setup;
   management.innerHTML = '<div class="card">' +
-    '<div class="section-title"><div><div class="eyebrow">Management · 2026 Setup</div>' +
-    '<h2>Setup Action Center</h2></div>' +
+    '<div class="section-title"><div><div class="eyebrow">Management · Setup and Takedown</div>' +
+    '<h2>Manager Action Center</h2></div>' +
     (appState.access?.can_admin_setup
       ? '<a class="small secondary" href="notifications/" id="setup205-email-admin-link">Email recipients &amp; preview</a>' : '') +
     '<button type="button" class="secondary" id="setup205-actions-refresh">Refresh current actions</button></div>' +
+    '<section id="takedown-brief" class="card" aria-live="polite" hidden></section>' +
+    '<h2>Setup Action Center</h2>' +
     '<p class="muted">Review original missing reports, unfinished work, and upcoming scheduling risks. ' +
     'Use the actions to open the exact work or crew. Planning and actual work stay separate.</p>' +
     '<div id="setup205-manager-report" aria-live="polite"></div></div>';
@@ -2220,8 +2222,52 @@ function setup205DeadlineKpiHtml(board, year) {
     '</div></section>';
 }
 
+// GAL 2027-01-01 #512. A failure here must not hide Setup actions.
+async function loadTakedownBrief() {
+  const target = document.getElementById('takedown-brief');
+  if (!target) return;
+  const ticket = String(Number(target.dataset.ticket || 0) + 1);
+  target.dataset.ticket = ticket;
+  target.hidden = !appState.access?.can_manage_setup || Number(appState.seasonYear) !== 2026;
+  target.replaceChildren();
+  if (target.hidden) return;
+  target.textContent = 'Loading Takedown…';
+  try {
+    const data = await api('api/setup/notifications/takedown');
+    if (target.dataset.ticket !== ticket || !appState.access?.can_manage_setup ||
+        Number(appState.seasonYear) !== 2026) return;
+    target.replaceChildren();
+    const add = (parent, tag, value) => {
+      const el = document.createElement(tag);
+      el.textContent = value;
+      parent.appendChild(el);
+      return el;
+    };
+    add(target, 'h2', 'Takedown · 2026 show');
+    add(target, 'small', data.as_of);
+    for (const line of data.summary) add(target, 'p', line);
+    const links = add(target, 'div', '');
+    links.className = 'action-row';
+    for (const [name, url] of Object.entries(data.links)) {
+      if (name !== 'Manager Action Center') add(links, 'a', name).href = url;
+    }
+    if (appState.access.can_admin_setup) {
+      add(links, 'a', 'Preview Takedown email').href = 'api/setup/notifications/takedown-preview';
+    }
+    for (const section of data.sections) {
+      const box = add(target, 'details', '');
+      add(box, 'summary', section.title + ' · ' + section.rows.length);
+      const list = add(box, 'ul', '');
+      for (const row of section.rows) add(list, 'li', row);
+    }
+  } catch (error) {
+    if (target.dataset.ticket === ticket) target.textContent = 'Takedown unavailable. Refresh current actions to retry.';
+  }
+}
+
 async function loadSetup205ActionCenter() {
   if (!appState.access?.can_manage_setup) return;
+  void loadTakedownBrief();
   const target = document.getElementById('setup205-manager-report');
   if (!target) return;
   target.textContent = 'Loading current Setup actions…';

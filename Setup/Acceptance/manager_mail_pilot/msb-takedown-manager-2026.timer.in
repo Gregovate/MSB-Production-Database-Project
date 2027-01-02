@@ -1,0 +1,11 @@
+[Unit]
+Description=MSB 2026 Takedown approved Chicago mornings
+
+[Timer]
+@CALENDAR@
+AccuracySec=1min
+Persistent=false
+Unit=msb-takedown-manager-2026.service
+
+[Install]
+WantedBy=timers.target

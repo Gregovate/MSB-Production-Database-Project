@@ -149,3 +149,31 @@ def _preview_stop(_exc):
         error=f"STOP: Preview failed at {stage}. Reference {reference}. No messages sent.",
         failure_stage=stage, reference=reference,
     )), 503
+
+
+# GAL 2027-01-01 #512. Managers see operations only. The roster stays admin-only.
+@setup_manager_mail_admin_api.get("/api/setup/notifications/takedown")
+def takedown_actions():
+    from setup_api import require_manager
+    from setup_takedown_brief import read_brief
+    require_manager()
+    return _no_store(jsonify(read_brief(setup_database_dsn(), datetime.now(CHICAGO))))
+
+
+@setup_manager_mail_admin_api.get("/api/setup/notifications/takedown-preview")
+def takedown_preview():
+    from html import escape
+    from setup_takedown_brief import read_brief, render
+    require_admin()
+    dsn = setup_database_dsn()
+    roster = _piloted_digest_module().manager_directory(dsn)
+    people = ''.join('<li>' + escape(str(p.get("email") or p["display_name"])) +
+                     (' · eligible' if p["send_eligible"] else ' · check eligibility') +
+                     '</li>' for p in roster)
+    _, body = render(read_brief(dsn, datetime.now(CHICAGO)))
+    resp = make_response('<!doctype html><meta charset="utf-8"><title>Takedown email preview</title>'
+                         '<h1>Preview only · no email sent</h1>'
+                         '<p>The sender also requires exact roster approval.</p><ul>' +
+                         people + '</ul><hr>' + body)
+    resp.headers["Content-Security-Policy"] = "default-src 'none'; base-uri 'none'; style-src 'unsafe-inline'; img-src https://webassets.sheboyganlights.org"
+    return _no_store(resp)

@@ -1,0 +1,17 @@
+[Unit]
+Description=MSB 2026 Takedown daily manager brief
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=fieldwiring
+WorkingDirectory=/opt/msb-setup/Setup/Application
+EnvironmentFile=/etc/msb-setup/setup.env
+EnvironmentFile=/etc/msb-setup/takedown_manager_2026.env
+Environment=HOME=/var/lib/fieldwiring
+Environment=PGPASSFILE=/var/lib/fieldwiring/.pgpass
+Environment=PYTHONPATH=/opt/msb-setup/Setup/Application
+ExecStart=/opt/fieldwiring/.venv/bin/python /opt/msb-setup/Setup/Acceptance/manager_mail_pilot/takedown_manager_daily.py --daily
+Restart=no
+UMask=0077
+NoNewPrivileges=true
