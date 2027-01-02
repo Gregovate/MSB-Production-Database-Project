@@ -65,6 +65,11 @@ def test_work_and_packing():
 
 def test_forecast():
     tasks = [dict(complete=True,reports=[dict(actual_date=f"2027-01-0{i}")]) for i in (1,2)]
+    # Two completions on one day or a second date today do not establish a pace.
+    for history in ([tasks[0], tasks[0]], tasks):
+        message = brief.forecast(date(2027,1,2), history + [dict(complete=False)])
+        assert "Insufficient data to estimate a finish date" in message
+        assert "two different workdays before today" in message
     assert "Jan 04" in brief.forecast(date(2027,1,3),tasks+[dict(complete=False)])
 
 

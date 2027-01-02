@@ -130,7 +130,8 @@ def forecast(today, tasks):
     dates = [date.fromisoformat(t["reports"][-1]["actual_date"]) for t in tasks
              if t["complete"] and t["reports"] and t["reports"][-1]["actual_date"] < str(today)]
     if len(set(dates)) < 2 or all(d.weekday() == 6 for d in dates):
-        return "Need two days of completed work"
+        return ("Insufficient data to estimate a finish date. "
+                "The forecast uses completed tasks from at least two different workdays before today.")
     start = min(dates)
     days = sum((start + timedelta(days=i)).weekday() != 6 for i in range((today-start).days))
     needed = ceil(remaining * days / len(dates))
