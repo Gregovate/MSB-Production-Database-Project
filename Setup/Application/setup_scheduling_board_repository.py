@@ -1851,12 +1851,12 @@ class SetupSchedulingBoardRepository:
                 cur.execute("SELECT ops.plan_takedown(%s,%s,%s::jsonb)", (email,year,Json(data)))
             conn.commit()
 
-    def takedown_materials(self, year: int, *, manager: bool = False) -> dict[str, Any]:
+    def takedown_materials(self, year: int, *, manager: bool = False, inquiry: bool = False) -> dict[str, Any]:
         """#423 material demand. Never borrow Setup's manual requests or treat Home as a scan."""
         with self.connect() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute("SELECT setup_session_id,season_year,session_status FROM ops.setup_session WHERE season_year=%s", (year,))
             session = cur.fetchone()
-            if not session:
+            if not session or (inquiry and session["session_status"] in ("COMPLETE", "HISTORICAL_VERIFICATION")):
                 return dict(session=None,items=[],stages=[])
             sid = session["setup_session_id"]
             cur.execute("SELECT stage_id,stage_name FROM ref.stage ORDER BY stage_name")
@@ -1905,14 +1905,60 @@ class SetupSchedulingBoardRepository:
             # assignment creates demand. Never create a stop from a link alone.
             links = [dict(row) for row in cur.fetchall()]
             reasons = [row for row in links if row["needed_date"]]
-            if manager:
+            if manager or inquiry:
                 linked = {}
                 for row in links:
                     if row["stage_id"] is not None:
                         linked.setdefault(row["container_id"], set()).add(row["stage_id"])
                 for unit in units:
                     unit["linked_stage_ids"] = sorted(linked.get(unit["container_id"], ()))
+            if inquiry:
+                # GAL 2027-01-01 #512: include every active assigned Display,
+                # even when none of its packing tasks has been scheduled.
+                cur.execute("""
+                    SELECT d.container_id,d.display_id AS id,d.display_name AS name,
+                           coalesce(jsonb_agg(DISTINCT jsonb_build_object(
+                               'stage_id',a.stage_id,'stage_name',a.stage_name))
+                               FILTER (WHERE a.stage_id IS NOT NULL),'[]'::jsonb) AS stages
+                    FROM ref.display d JOIN ref.display_status st USING(display_status_id)
+                    LEFT JOIN ops.takedown_display_stages a
+                      ON a.display_id=d.display_id AND a.setup_session_id=%s
+                    WHERE d.container_id IS NOT NULL AND upper(st.display_status_name)='ACTIVE'
+                    GROUP BY d.container_id,d.display_id,d.display_name
+                    ORDER BY d.container_id,d.display_id
+                """,(sid,))
+                contents = [dict(row) for row in cur.fetchall()]
+                return dict(session=dict(session),items=staging_inquiry_items(
+                    takedown_routes(units,reasons,True,year),stages,contents))
         return dict(session=session,stages=stages,items=takedown_routes(units,reasons,manager,year))
+
+
+def staging_inquiry_items(units, stages, contents):
+    """Read-only projection; do not expose Manager-only override metadata."""
+    names = {s["stage_id"]: s["stage_name"] for s in stages}
+    by_id = {}
+    for d in contents:
+        by_id.setdefault(d["container_id"], []).append({
+            "id": d["id"], "name": d["name"], "stages": d["stages"]})
+    result = []
+    for u in units:
+        expected = by_id.get(u["container_id"], [])
+        linked = set(u.get("linked_stage_ids", []))
+        linked.update(s["stage_id"] for d in expected for s in d["stages"])
+        result.append({
+            "container_id": u["container_id"], "description": u["description"],
+            "kit": u["container_type_id"] == 2, "expected": expected,
+            "home": u["location_code"], "current_stage": u["current_stage"],
+            "current_location_note": u["current_location_note"],
+            "last_movement_at": u["last_movement_at"],
+            "stages": [{"stage_id": k, "stage_name": names[k]} for k in
+                       sorted(linked,key=lambda k: names.get(k,"")) if k in names],
+            "stops": [{"stage_id": s["stage_id"], "stage_name": names.get(s["stage_id"]),
+                       "needed_date": s["needed_date"], "delivery_date": s["delivery_date"]}
+                      for s in u["stops"]],
+            "route": u["route"], "route_note": u.get("route_note")
+        })
+    return result
 
 
 def takedown_routes(units, reasons, manager=False, season_year=None):
@@ -1978,3 +2024,4 @@ def takedown_completion(task):
     ready = bool(task["units"]) and all(u.get("ready") for u in task["units"])
     task.update(progress=progress,packing_required=required,
                 complete=bool((task["scheduled"] or task["phase"]=="NETWORK") and progress==100 and (not required or ready)))
+

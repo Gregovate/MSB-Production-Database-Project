@@ -62,7 +62,7 @@ def test_theme_safe_qc_and_fresh_asset_pins():
     assert ".next-qc-row" in CSS
     assert 'setup_next_pass.js?v=2026-12-30.147' in HTML
     assert 'setup_next_pass.css?v=2026-11-14.123.1' in HTML
-    assert "V0.3.156-bulk-trailer-load" in (APP / "production_backend.py").read_text()
+    assert "V0.3.157-field-recovery" in (APP / "production_backend.py").read_text()
 
 
 def test_final_qc_regex_and_multiword_search_are_executable_javascript_patterns():
@@ -101,3 +101,4 @@ def test_qc_writes_are_narrow_governed_commands_not_scheduling_rows():
     assert 'INSERT INTO ops.setup_work_day_task' not in sql
     assert 'INSERT INTO ops.work_order' not in sql
     assert 'UPDATE stage.work_order_intake' not in sql
+

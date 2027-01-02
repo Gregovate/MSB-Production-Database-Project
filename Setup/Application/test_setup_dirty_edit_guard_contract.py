@@ -15,7 +15,7 @@ def guard_source() -> str:
 def test_dirty_guard_asset_is_loaded_and_protected_before_layout_refinement():
     html = read("production.html")
     host = read("production_backend.py")
-    guard_index = html.index("setup_catalog_dirty_guard.js?v=2027-01-01.156")
+    guard_index = html.index("setup_catalog_dirty_guard.js?v=2027-01-01.157")
     compact_index = html.index("setup_task_detail_compact.js?v=2026-09-11.1")
     effort_index = html.index("setup_catalog_effort.js?v=2026-09-24.5")
     assert guard_index > effort_index
@@ -89,7 +89,7 @@ def test_reusable_save_preserves_pending_annual_fields_across_reload():
 
 def test_client_build_is_visible_and_write_paths_fail_closed_on_mismatch():
     js = guard_source()
-    assert "V0.3.156-bulk-trailer-load" in js
+    assert "V0.3.157-field-recovery" in js
     assert "const CLIENT_BADGE = `Client ${CLIENT_BUILD.split('-')[0]}`;" in js
     assert "badge.textContent = CLIENT_BADGE;" in js
     assert "badge.textContent = ok ? CLIENT_BADGE" in js
@@ -155,3 +155,4 @@ def test_existing_save_handlers_are_preempted_at_window_capture_boundary():
     assert "event.stopImmediatePropagation();" in js
     assert "replayDepth" in js
     assert "installSelectionRefreshWrapper" in js
+

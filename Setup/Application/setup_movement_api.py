@@ -1,7 +1,7 @@
 """Protected API for Setup #88 physical movement capture."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -239,6 +239,24 @@ def api_setup_movement_state() -> Response:
     if state is None:
         return jsonify(error="Movement asset was not found"), 404
     return jsonify(state=state)
+
+
+@setup_movement_api.get("/api/setup/movements/inquiry-snapshot")
+def api_inquiry_snapshot() -> Response:
+    """GAL 2027-01-01 #512 — reader-scoped, all-unit staging reference."""
+    _, email, _ = require_reader()
+    raw_year = request.args.get("season_year", "").strip()
+    if not raw_year.isdigit() or len(raw_year) != 4:
+        raise SetupCommandError("A four-digit season_year is required")
+    from setup_scheduling_board_repository import SetupSchedulingBoardRepository
+    data = SetupSchedulingBoardRepository(setup_database_dsn()).takedown_materials(
+        int(raw_year), inquiry=True)
+    if not data["session"]:
+        return jsonify(error="No eligible Setup Session exists for this season"), 404
+    response = jsonify(snapshot=dict(format_version=1, operator_email=email,
+        generated_at=datetime.now(timezone.utc).isoformat(), **data))
+    response.headers["Cache-Control"] = "no-store, max-age=0"
+    return response
 
 
 @setup_movement_api.get("/api/setup/movements/expected/<int:container_id>")
@@ -650,3 +668,4 @@ def api_workshop_receiving(cid, loading=False):
     response = jsonify(unit=unit, manager=manager)
     response.headers["Cache-Control"] = "no-store"
     return response
+

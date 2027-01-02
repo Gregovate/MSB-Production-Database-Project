@@ -53,6 +53,10 @@
   const ACCESS_CACHE_KEY = 'msb.setup.movement.access';
   const REFERENCE_CACHE_KEY = 'msb.setup.record-location.references';
   const SEASON_CACHE_KEY = 'msb.setup.record-location.verified-seasons';
+  // GAL 2027-01-01 #512: independent read cache; never replace the movement queue.
+  const INQUIRY_CACHE_PREFIX = 'msb.setup.inquiry.v1.';
+  const INPUT_PREFERENCE_KEY = 'msb.setup.scan-input';
+  let inquirySnapshot = null, inquiryRequest = null;
   const GPS_CURRENT_MS = 15000;
   const SCAN_RESET_MS = 5000;
 
@@ -102,6 +106,7 @@
     if (!verifiedSeasons.some(row => Number(row.season_year) === year))
       throw new Error('Select an available Setup season.');
     activeSeasonYear = year;
+    inquirySnapshot = null;
     seasonSelect.value = String(year);
     const url = new URL(location.href);
     url.searchParams.set('season_year', String(year));
@@ -120,7 +125,7 @@
     } catch (error) {
       // Offline work may use only a previously verified explicit season.
       // Never guess the current show or treat a network failure as an empty list.
-      if (navigator.onLine || !Number.isInteger(requested) || requested <= 2000) throw error;
+      if ((error.httpStatus && error.httpStatus < 500) || !Number.isInteger(requested) || requested <= 2000) throw error;
       seasons = JSON.parse(localStorage.getItem(SEASON_CACHE_KEY) || '[]');
     }
     verifiedSeasons = seasons.filter(row => Number.isInteger(Number(row.season_year))
@@ -340,6 +345,7 @@
     try {
       const rows = await queueRows();
       queueState.textContent = 'Offline queue: ' + rows.length;
+      if (access) void reviewQueue();
       return rows;
     } catch (_error) {
       queueState.textContent = 'Offline queue unavailable';
@@ -352,7 +358,13 @@
     let data = {};
     try {
       data = await response.json();
-    } catch (_error) {}
+    } catch (_error) {
+      if (response.ok) {
+        const error = new Error('Server did not return Setup data. Check connection or sign-in.');
+        error.httpStatus = response.redirected ? 401 : 502;
+        throw error;
+      }
+    }
     if (!response.ok) {
       const error = new Error(data.error || ('HTTP ' + response.status));
       error.httpStatus = response.status;
@@ -367,6 +379,11 @@
       access = data.access || {};
       localStorage.setItem(ACCESS_CACHE_KEY, JSON.stringify(access));
     } catch (error) {
+      if (error.httpStatus && error.httpStatus < 500) {
+        localStorage.removeItem(ACCESS_CACHE_KEY);
+        access = null;
+        throw error;
+      }
       const cached = localStorage.getItem(ACCESS_CACHE_KEY);
       if (!cached) throw error;
       access = JSON.parse(cached);
@@ -378,6 +395,159 @@
       setFeedback('blocked', 'This signed-in account is not authorized to record Setup locations.');
       throw new Error('Setup asset movement is not authorized for this account.');
     }
+  }
+
+  function inquiryCacheKey() {
+    const email = String(access?.authenticated_email || '').trim().toLowerCase();
+    return email && seasonYear() ? INQUIRY_CACHE_PREFIX + encodeURIComponent(email) + '.' + seasonYear() : null;
+  }
+
+  function validSnapshot(snapshot) {
+    const expected = verifiedSeasons.find(s=>Number(s.season_year)===seasonYear());
+    return Boolean(inquiryCacheKey() && snapshot?.format_version===1
+      && Number(snapshot.session?.season_year)===seasonYear()
+      && String(snapshot.session?.setup_session_id)===String(expected?.setup_session_id)
+      && String(snapshot.operator_email || '').trim().toLowerCase()===String(access.authenticated_email).trim().toLowerCase()
+      && Number.isFinite(Date.parse(snapshot.generated_at)) && Array.isArray(snapshot.items));
+  }
+
+  function readDownloadedInquiry() {
+    if (validSnapshot(inquirySnapshot)) return inquirySnapshot;
+    const key = inquiryCacheKey();
+    if (!key) return null;
+    try {
+      const cached = JSON.parse(localStorage.getItem(key) || 'null');
+      if (validSnapshot(cached)) inquirySnapshot = cached;
+    } catch (_error) {}
+    return validSnapshot(inquirySnapshot) ? inquirySnapshot : null;
+  }
+
+  function inquiryStatus(message) {
+    const cached = readDownloadedInquiry();
+    el('inquiry-download-status').textContent = message || (cached
+      ? 'Downloaded staging reference · ' + new Date(cached.generated_at).toLocaleString()
+        + (navigator.serviceWorker?.controller ? ' · offline page ready' : ' · offline page not yet confirmed')
+      : 'No staging reference downloaded. Connect before leaving Wi-Fi.');
+  }
+
+  async function boundedInquiryJson(url) {
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),7000);
+    try { return await apiJson(url,{cache:'no-store',signal:controller.signal}); }
+    finally { clearTimeout(timer); }
+  }
+  function discardInquiry() {
+    const key=inquiryCacheKey();
+    if(key)localStorage.removeItem(key);
+    inquirySnapshot=null;
+  }
+
+  async function refreshInquiry() {
+    const key = inquiryCacheKey();
+    if (!key || !modeAllowed('inquiry')) return null;
+    if (!navigator.onLine) { inquiryStatus(); return readDownloadedInquiry(); }
+    if (inquiryRequest?.key===key) return inquiryRequest.promise;
+    const year = seasonYear();
+    const button = el('inquiry-refresh');
+    button.disabled = true;
+    const promise = (async()=>{
+      try {
+        const data=await boundedInquiryJson('../api/setup/movements/inquiry-snapshot?season_year='+year);
+        if (key!==inquiryCacheKey()) return null;
+        if (!validSnapshot(data.snapshot)) {
+          discardInquiry();
+          throw new Error('Staging reference identity is not verified.');
+        }
+        // Do not report downloaded if durable browser storage fails.
+        localStorage.setItem(key,JSON.stringify(data.snapshot));
+        inquirySnapshot = data.snapshot;
+        inquiryStatus();
+        return inquirySnapshot;
+      } catch (error) {
+        if (key!==inquiryCacheKey()) return null;
+        if (error.httpStatus && error.httpStatus<500) {
+          localStorage.removeItem(key);
+          inquirySnapshot = null;
+          inquiryStatus('Staging reference unavailable · ' + error.message);
+          return null;
+        }
+        const saved = readDownloadedInquiry();
+        inquiryStatus(saved ? 'Server unavailable · downloaded reference from '+new Date(saved.generated_at).toLocaleString()
+          : 'Download failed · connect before leaving Wi-Fi.');
+        return saved;
+      } finally {
+        button.disabled = false;
+        if (inquiryRequest?.key===key) inquiryRequest=null;
+      }
+    })();
+    inquiryRequest={key,promise};
+    return promise;
+  }
+
+  function stagingReferenceHtml(unit,snapshot) {
+    if (!unit) return '<p>Packing Stages unavailable. Refresh staging reference while connected.</p>';
+    const esc=escapeHtml;
+    const names=(unit.stages||[]).map(s=>s.stage_name);
+    const stops=(unit.stops||[]).map(s=>esc(s.stage_name||'Unknown Stage')+
+      (s.delivery_date?' · deliver '+esc(s.delivery_date):'')+(s.needed_date?' · work '+esc(s.needed_date):''));
+    return '<section><strong>Downloaded packing destinations · '+esc(new Date(snapshot.generated_at).toLocaleString())+
+      '</strong><h3>'+ (unit.route==='HOLD'?'HOLD · do not deliver as an empty':names.length===1?esc(names[0]):names.length?'Multiple packing Stages':'Packing Stage unknown')+'</h3>'+
+      (unit.route_note?'<p>'+esc(unit.route_note)+'</p>':'')+
+      (names.length>1?'<ul>'+names.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ul><p>Confirm the next actual Stage with the Captain.</p>':'')+
+      (stops.length?'<p>Planned stops (not current location)</p><ul>'+stops.map(s=>'<li>'+s+'</li>').join('')+'</ul>':
+        '<p>No scheduled/override stop. Stage links are packing context only.</p>')+
+      '</section>';
+  }
+
+  // Read/export is separate from replay. A non-manager can only download
+  // their own records; cross-account queue recovery requires Manager access.
+  async function reviewQueue() {
+    if (trainingMode || !access) return;
+    const panel=el('queue-review');
+    try {
+      const all=await queueRows();
+      panel.hidden=!all.length;
+      const own=String(access.authenticated_email||'').trim().toLowerCase();
+      const rows=all.filter(r=>access.can_manage_setup || (own && String(r.captured_operator_email||'').trim().toLowerCase()===own));
+      el('queue-review-status').textContent=all.length+' pending · '+rows.length+' available to this operator. No records removed by export.';
+      el('queue-export').disabled=!rows.length;
+      el('queue-review-rows').innerHTML=rows.map(r=>'<p><strong>'+escapeHtml(r.asset_type)+':'+escapeHtml(r.asset_id)+'</strong> · Show '+escapeHtml(r.season_year)+' · '+escapeHtml(r.occurred_at)+
+        '<br>'+escapeHtml(r.last_error||r.queue_status||'Pending')+'<br>'+escapeHtml(r.client_event_id)+'</p>').join('');
+      return rows;
+    }catch(error){panel.hidden=false;el('queue-review-status').textContent='Queue review failed · '+error.message;}
+  }
+
+  el('queue-export').onclick=async()=>{
+    const rows=await reviewQueue();
+    if (!rows?.length) return;
+    const backup={exported_at:new Date().toISOString(),origin:location.origin,database:DB_NAME,store:STORE_NAME,count:rows.length,rows};
+    const url=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}));
+    const a=document.createElement('a');
+    a.href=url;a.download='MSB-OfflineQueue-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';
+    document.body.append(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+    el('queue-review-status').textContent='Backup requested · '+rows.length+' original records. Verify the saved file; queue unchanged.';
+  };
+  el('queue-retry').onclick=()=>void syncQueue();
+  el('inquiry-refresh').onclick=()=>void refreshInquiry();
+
+  // #512: preference is explicit, not Bluetooth pairing detection.
+  const preference=el('scan-preference');
+  preference.value=localStorage.getItem(INPUT_PREFERENCE_KEY)==='HID_SCAN'?'HID_SCAN':'CAMERA_SCAN';
+  function showInputPreference() {
+    const hid=preference.value==='HID_SCAN';
+    scannerToggle.classList.toggle('primary',hid);
+    cameraToggle.classList.toggle('primary',!hid);
+    const first=hid?scannerToggle:cameraToggle, status=hid?scannerStatus:cameraStatus;
+    first.parentElement.prepend(first,status);
+  }
+  preference.onchange=()=>{localStorage.setItem(INPUT_PREFERENCE_KEY,preference.value);showInputPreference();};
+  showInputPreference();
+  function notePhysicalInput(method,identity) {
+    if (!['HID_SCAN','CAMERA_SCAN'].includes(method)) return;
+    preference.value=method;preference.onchange();
+    el('last-scan-input').textContent=(method==='HID_SCAN'?'Handheld / keyboard input':'Camera')+
+      ' received '+identity+' · '+new Date().toLocaleTimeString();
   }
 
   // #171/#88: The operational drop picker consumes approved maintained
@@ -1572,7 +1742,7 @@
     const receiving = movementMode.value === 'receive';
     const inquiry = movementMode.value === 'inquiry';
     if (identity.asset_type !== 'CONTAINER') return setFeedback('blocked','Scan a Container or Kit first.');
-    if (!navigator.onLine) return setFeedback('blocked','Reconnect to read current assignments.');
+    if (!navigator.onLine && !inquiry) return setFeedback('blocked','Reconnect to read current assignments.');
     if (!inquiry && !['HID_SCAN','CAMERA_SCAN'].includes(captureMethod)) {
       return setFeedback('blocked',(loading || receiving) ? 'Scan the physical Container or Kit.' : 'Pack requires a Container scan. Use Inquiry for manual lookup.');
     }
@@ -1581,7 +1751,7 @@
     const get = q => tool.querySelector(q);
     const fields = get('[data-fields]'), error = get('p[role=alert]'), close = get('[data-close]');
     const title = get('h2');
-    const session = {busy:false};
+    const session = {busy:false,captureMethod};
     // A paused Pack can carry its real label to a new location review only.
     // Closing a dialog never submits a movement or a trailer command.
     if (movementMode.value === 'pack' && scannerActive && modeAllowed('park')) {
@@ -1957,32 +2127,60 @@
         return;
       }
       if (inquiry) {
-        const {unit} = await apiJson('../api/setup/movements/expected/' + id);
-        if (!current()) return;
+        let snapshot=readDownloadedInquiry(), cachedUnit, unit, state, live=true;
+        if (navigator.onLine) {
+          // Current Inquiry remains authoritative online; a failed API read
+          // can fall back to downloaded reference, never to a guessed location.
+          try {
+            const parts=await Promise.all([
+              boundedInquiryJson('../api/setup/movements/expected/'+id),
+              boundedInquiryJson('../api/setup/movements/state?season_year='+year+'&asset_type=CONTAINER&asset_id='+id)
+            ]);
+            unit=parts[0].unit;state=parts[1].state;
+            if(!unit||Number(unit.container_id)!==id)throw new Error('Container not verified by live server.');
+          }catch(err){
+            if(err.httpStatus && err.httpStatus<500) {
+              if([401,403].includes(err.httpStatus))discardInquiry();
+              throw err;
+            }
+            live=false;
+            if(navigator.onLine)networkState.textContent='SERVER UNREACHABLE · downloaded reference only';
+          }
+        }else live=false;
+        if (!snapshot && navigator.onLine) snapshot=await refreshInquiry();
+        snapshot=readDownloadedInquiry();
+        cachedUnit=snapshot?.items.find(u=>Number(u.container_id)===id);
+        if (!current())return;
+        if (!live) {
+          if (!cachedUnit) throw new Error('Container not in downloaded staging reference. Reconnect and refresh; no current assignment verified.');
+          unit=cachedUnit;
+          state={home_location_code:unit.home,current_location_note:unit.current_location_note,stage_name:unit.current_stage,last_movement_at:unit.last_movement_at};
+        }
         title.textContent += ' · ' + unit.description;
-        // Keep expected contents available even if location history is unavailable.
-        const state = await fetchState(identity).catch(() => null);
-        if (!current()) return;
-        // A prior observation may have a timestamp without a usable location.
-        // Keep the assigned storage Home separate from physical evidence.
-        const gps = state?.gps_latitude != null && state?.gps_longitude != null
-          ? 'GPS ' + state.gps_latitude + ', ' + state.gps_longitude : '';
-        const last = state?.current_location_note?.trim() || state?.stage_name?.trim() || gps;
-        const history = !state ? 'Location unavailable' : last ? 'Last recorded · ' + last
-          : state.last_movement_at ? 'Previous scan recorded — location unknown' : 'No location recorded';
-        fields.innerHTML = packingNotice(state?.packing) + '<h3>Assigned Home · ' + esc(state?.home_location_code || 'Unknown') + '</h3>' +
-          '<p>' + esc(history) +
-          (state?.last_movement_at ? ' · ' + esc(new Date(state.last_movement_at).toLocaleString()) : '') +
-          '</p><p>Expected contents · read only</p><ul>' +
-          unit.expected.map(d => '<li>Display ' + d.id + ' · ' + esc(d.name) + '</li>').join('') + '</ul>';
-        if (unit.kit) {
-          const result = await apiJson('../api/setup/containers/' + id + '/extra-materials');
-          if (!current()) return;
-          fields.innerHTML += '<h3>Kit inventory</h3>' + (result.contents?.length
-            ? '<ul>' + result.contents.map(m => '<li>' + esc(m.material_name) + ' · ' +
-              esc(m.expected_quantity ?? 'Quantity unverified') + ' ' + esc(m.quantity_uom) + '</li>').join('') + '</ul>'
-            : '<p>No kit items listed.</p>');
-        } else if (!unit.expected.length) fields.innerHTML += '<p>No active Displays assigned.</p>';
+        const gps=state?.gps_latitude!=null&&state?.gps_longitude!=null
+          ? 'GPS '+state.gps_latitude+', '+state.gps_longitude:'';
+        const last=state?.current_location_note?.trim()||state?.stage_name?.trim()||gps;
+        const history=!state?'Location unavailable':last?'Last recorded · '+last:
+          state.last_movement_at?'Previous scan recorded — location unknown':'No location recorded';
+        fields.innerHTML=(live?'':'<p><strong>OFFLINE · downloaded reference only; current location not confirmed.</strong></p>')+
+          stagingReferenceHtml(cachedUnit,snapshot)+packingNotice(state?.packing)+
+          '<h3>Assigned Home · '+esc(state?.home_location_code||'Unknown')+'</h3><p>'+esc(history)+
+          (state?.last_movement_at?' · '+esc(new Date(state.last_movement_at).toLocaleString()):'')+
+          '</p><p>Expected contents · read only</p><ul>'+
+          unit.expected.map(d=>{
+            const linked=cachedUnit?.expected.find(x=>x.id===d.id)?.stages||[];
+            return '<li>Display '+d.id+' · '+esc(d.name)+(linked.length?' · '+esc(linked.map(a=>a.stage_name).join(' / ')):'')+'</li>';
+          }).join('')+'</ul>';
+        if (unit.kit && live) {
+          try {
+            const result=await apiJson('../api/setup/containers/'+id+'/extra-materials');
+            if(!current())return;
+            fields.innerHTML+='<h3>Kit inventory</h3>'+(result.contents?.length
+              ? '<ul>'+result.contents.map(m=>'<li>'+esc(m.material_name)+' · '+esc(m.expected_quantity??'Quantity unverified')+' '+esc(m.quantity_uom)+'</li>').join('')+'</ul>'
+              : '<p>No kit items listed.</p>');
+          }catch(err){if(current())fields.innerHTML+='<p>Live kit inventory unavailable.</p>';}
+        }else if(unit.kit)fields.innerHTML+='<p>Kit item detail requires connection.</p>';
+        else if(!unit.expected.length)fields.innerHTML+='<p>No active Displays assigned.</p>';
         return;
       }
       let board;
@@ -2336,6 +2534,7 @@
       restoreScannerCapture();
       return;
     }
+    notePhysicalInput(captureMethod,identity.identity);
     manualInput.value = identity.identity;
     await selectIdentity(identity, captureMethod);
     restoreScannerCapture();
@@ -2587,6 +2786,7 @@
         }
       }
       await refreshQueueState();
+      await reviewQueue();
     } finally {
       syncing = false;
     }
@@ -2649,7 +2849,9 @@
     renderScannerLayoutState();
     locationPanel.hidden = isTool();
     el('mode-help').hidden = !isTool();
-    el('mode-help').textContent = value === 'load' ? 'Scan each unit as it goes onto the trailer. Verify missed packing checks here or pause to set aside.' : value === 'receive' ? 'Scan once at unloading. Each released Container or Kit records arrival automatically and shows Home.' : value === 'pack' ? 'Online packing · scan the Container or Kit first.' : 'Read only · scan a Container or Kit to see its expected contents.';
+    el('inquiry-download').hidden = value !== 'inquiry';
+    if (value==='inquiry') { inquiryStatus(); void refreshInquiry(); }
+    el('mode-help').textContent = value === 'load' ? 'Scan each unit as it goes onto the trailer. Verify missed packing checks here or pause to set aside.' : value === 'receive' ? 'Scan once at unloading. Each released Container or Kit records arrival automatically and shows Home.' : value === 'pack' ? 'Online packing · scan the Container or Kit first.' : 'Read only · scan a Container or Kit to see packing destinations and expected contents.';
     el('park-help').hidden = !parkStaging();
     el('park-next').hidden = true;
     pendingPanel.querySelector('.eyebrow').textContent = parkStaging() ? '3 · Review park location' : '3 · Contents, review and record';
@@ -2763,6 +2965,7 @@
     updateNetwork();
     void syncQueue();
     void loadReferenceSet();
+    void refreshInquiry();
     if (parkStaging() && !knownReference.value) void loadParkStages();
   });
   window.addEventListener('offline', updateNetwork);
@@ -2787,6 +2990,8 @@
       setFeedback('blocked', error.message || error);
       return;
     }
+    void reviewQueue();
+    void refreshInquiry();
     await loadReferenceSet();
     if (navigator.onLine && !trainingMode) void syncQueue();
 
@@ -2803,3 +3008,4 @@
 
   void initialize();
 })();
+

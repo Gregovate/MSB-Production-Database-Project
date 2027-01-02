@@ -38,6 +38,66 @@ function captureDialogLabel(dialog,selector,accept){
   dialog.addEventListener('close',()=>document.removeEventListener('keydown',capture,true),{once:true});
 }
 
+// GAL 2027-01-01 #512: camera input shares the physical label callback.
+// Keep video outside fields so successful writes do not destroy the stream.
+function packingCamera(session,accept){
+  const {dialog,fields,error,current}=session;
+  const panel=document.createElement('section');
+  const button=document.createElement('button');
+  button.type='button';button.textContent='Scan with camera';
+  const video=document.createElement('video');
+  video.muted=true;video.playsInline=true;video.hidden=true;video.style.width='100%';
+  panel.append(button,video);
+  fields.before(panel);
+  let stream=null, generation=0, starting=false;
+  function stop(){
+    generation++;starting=false;
+    stream?.getTracks().forEach(t=>t.stop());stream=null;
+    video.srcObject=null;video.hidden=true;button.textContent='Scan with camera';
+  }
+  session.stopVideo=stop;
+  dialog.addEventListener('close',()=>{stop();panel.remove();},{once:true});
+  async function start(){
+    if (starting||stream){stop();return;}
+    if(!window.BarcodeDetector||!navigator.mediaDevices?.getUserMedia){
+      error.textContent='Camera barcode detection is unavailable on this browser. Use a compatible camera browser or handheld scanner.';
+      return;
+    }
+    if(!current())return;
+    starting=true;
+    const token=++generation;
+    button.textContent='Starting camera…';
+    try {
+      const formats=await window.BarcodeDetector.getSupportedFormats();
+      if(!formats.includes('qr_code'))throw new Error('QR detection is not supported');
+      const detector=new window.BarcodeDetector({formats:['qr_code']});
+      const acquired=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+      if(token!==generation||!current()){acquired.getTracks().forEach(t=>t.stop());return;}
+      stream=acquired;starting=false;video.srcObject=stream;video.hidden=false;
+      button.textContent='Stop camera';
+      await video.play();
+      let previous='';
+      while(token===generation&&current()&&stream){
+        const input=fields.querySelector('[data-scan]');
+        if(!input||input.disabled){
+          if(!session.busy)break;
+        }else if(!session.busy){
+          const [result]=await detector.detect(video);
+          if(token!==generation||!current())break;
+          const raw=String(result?.rawValue||'');
+          if(raw&&raw!==previous){accept(raw);previous=raw;}
+          else if(!raw)previous='';
+        }
+        await new Promise(resolve=>setTimeout(resolve,150));
+      }
+    }catch(err){
+      if(token===generation&&current())error.textContent='Camera unavailable · '+err.message;
+    }finally{if(token===generation)stop();}
+  }
+  button.onclick=()=>void start();
+  return {start,stop};
+}
+
 // A missing display is counted once. Neither a name prefix nor a second
 // scheduled task proves where an unmapped display should be collected.
 function packingStops(unit,task,tasks,confirmed,esc,code){
@@ -294,6 +354,7 @@ function openPackingScanner(taskId,id,session){
         render();
       }catch(err){
         unconfirmed=true;
+        session.stopVideo?.();
         error.textContent=err.message+' · Refresh and verify before continuing. Unconfirmed entries: '+[inFlight,...queue.map(x=>x.display_id||x.op)].join(', ');
         queue=[];
       }finally{session.busy=false;get('[data-close]').disabled=false;}
@@ -337,6 +398,7 @@ function openPackingScanner(taskId,id,session){
         }
         // Keep the handoff visible until acknowledged. Pausing makes no
         // movement or release and leaves the last committed scans intact.
+        session.stopVideo?.();
         session.message=code(id)+' · Saved · '+handoff.title;
         fields.innerHTML=`<h3>${code(id)} · Paused · saved scans kept</h3>${handoff.html}
           ${session.moveToStage?'<button type="button" class="primary" style="min-height:56px" data-move-stage>Move to another Stage</button>':''}
@@ -379,7 +441,7 @@ function openPackingScanner(taskId,id,session){
       }
       void record(op,null,note);
     };
-    captureDialogLabel(dialog,'[data-scan]',raw=>{
+    const acceptLabel=raw=>{
       const match=raw.match(/^(?:https?:\/\/[^/]+\/scan\/)?(CONT|DISP)[:/](\d+)\/?$/i);
       if(!match){error.textContent='Scan a Container or Display QR label.';return;}
       const n=Number(match[2]);
@@ -409,7 +471,9 @@ function openPackingScanner(taskId,id,session){
         void record('SCAN',n,null);
       }
       else error.textContent='Scan a Display for '+code(id);
-    });
+    };
+    captureDialogLabel(dialog,'[data-scan]',acceptLabel);
+    const camera=canWrite?packingCamera(session,acceptLabel):null;
     paint();
 
     // Record Location already received the Container label before choosing a task.
@@ -419,4 +483,6 @@ function openPackingScanner(taskId,id,session){
       if(unit.state==='NEW' && !unit.trailer_loaded)void record('BEGIN_CHECK',null,null);
       else{scanned=true;paint();}
     }
+    if(session.captureMethod==='CAMERA_SCAN' && camera)void camera.start();
 }
+
