@@ -873,3 +873,14 @@ When Inquiry has no packing Stage, show the active reusable Setup task's
 container support links as Setup references, including tasks outside this
 annual plan. Show all such links. Never override issued stops, create demand,
 bypass a hold or use the last recorded location as a destination.
+
+### Phase 4 correction · destination at the point of scan
+
+In Takedown Park Staging, display the scoped Inquiry reference on the first
+Container or Kit scan, including when offline. Preserve the destination after
+saving until the next scan, clear, stop or mode change. Show the reference
+timestamp. Use the first planned stop for a directed route and keep the other
+stops visible. Show unresolved shared routes, holds and missing data explicitly.
+Never choose the observed Stage from the plan, record a delivery automatically,
+or make location capture wait for a destination lookup. Preserve #512 queue,
+GPS, confirmation, packing and receipt behavior.
